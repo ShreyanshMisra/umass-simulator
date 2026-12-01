@@ -6,7 +6,7 @@ Not affiliated with or endorsed by UMass. Just a cool project.
 
 ## Features
 
-- Explore UMass Amherst in golden-hour October colors with real terrain elevation and drifting autumn leaves.
+- Explore UMass Amherst in the fall with real terrain elevation and drifting autumn leaves.
 - Walk around or hop on a bike anytime to explore the campus, residential areas, or downtown. 
 - Visit iconic landmarks like the W.E.B. Du Bois Library, Old Chapel, and Mullins Center.
 - Enjoy the Pond Fire event's bonfires along the Campus Pond shore
@@ -27,12 +27,12 @@ Not affiliated with or endorsed by UMass. Just a cool project.
 
 ## Inspiration
 
-Huge shoutout to the people who sparked this whole wave of browser-based 3D campus sims. [@thijs](https://x.com/thijs) popularized bringing real-world places to life in browser simulators and [@matthewyuart](https://x.com/matthewyuart) created [Stanford Simulator](https://stanfordsimulator.com/) which kicked off the university simulator trend and inspired building one for UMass. There's a couple other 
+Huge shoutout to the people who sparked this whole wave of browser-based 3D campus sims. [@thijs](https://x.com/thijs) popularized bringing real-world places to life in browser simulators and [@matthewyuart](https://x.com/matthewyuart) created [Stanford Simulator](https://stanfordsimulator.com/) which kicked off the university simulator trend and inspired building one for UMass. There's a couple other popular ones floating around but I've really enjoyed [MIT Simulator](https://x.com/AydenSoderblom/status/2127856396805021737), [Berkeley Simulator](https://x.com/rikh1l/status/2127312116453687791), [Vanderbuilt Simulator](https://x.com/sefika_ozturk_/status/2127309992768508332), [UW Madison Simulator](https://x.com/caden_mcmann/status/2127500234121183513), and of course my life inspiration [Grand Theft Allston](https://gta7.sebland.com/). 
 
 ## Tech Stack
 Three.js, TypeScript, Vite, OpenStreetMap, aUSGS elevation data
 
 
 ## Feedback
-- Feel free to open an issue to report bugs, request features, or share ideas. I'm very unemployed so I'll definitely get around to it. 
-- Feel free to reach out to me directly if you'd like to contribute or just open a PR!
+- Feel free to open an issue to report bugs, request features, or share ideas.
+- Reach out to me directly if you'd like to contribute or just open a PR!

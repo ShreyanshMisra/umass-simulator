@@ -1,0 +1,69 @@
+// Positions are local metres east (+x) and south (+z) of the configured origin.
+export type Point = [x: number, z: number];
+/** Open rings. The first is the exterior and the rest are courtyard/island holes. */
+export type Polygon = Point[][];
+
+export interface HeightmapMetadata {
+  bounds: { north: number; south: number; east: number; west: number };
+  origin: { lat: number; lon: number };
+  width: number;
+  height: number;
+  xMin: number;
+  zMin: number;
+  stepX: number;
+  stepZ: number;
+  baseElevationM: number;
+  format: 'float32-le-north-to-south';
+  source: string;
+}
+
+export type Archetype = 'southwest_tower' | 'southwest_lowrise' | 'northeast_brick'
+  | 'central_ohill_dorm' | 'academic_brutalist' | 'downtown_storefront' | 'generic_campus';
+
+export interface BuildingFootprint {
+  id: string;
+  name?: string;
+  polygon: Polygon;
+  height: number;
+  archetype: Archetype;
+  use?: string;
+  roof?: string;
+  material?: string;
+}
+
+export interface RoadsPathsData {
+  roads: { id: string; kind: string; name?: string; surface?: string; points: Point[] }[];
+  pond: Polygon[];
+}
+
+export interface ZoneDef {
+  id: string;
+  name: string;
+  kind: 'residential' | 'woodland' | 'downtown';
+  polygon: Polygon;
+}
+
+export interface LandmarkAnchor {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  rotY: number;
+  sourceId: string;
+  footprintIds: string[];
+}
+
+/** A reserved hero outline. Height is the OSM or archetype estimate used by the stand-in. */
+export interface LandmarkFootprint {
+  id: string;
+  polygon: Polygon;
+  height: number;
+}
+
+export interface ZonesData {
+  mappedTrees?: Point[];
+  treeClearings?: Polygon[];
+  zones: ZoneDef[];
+  landmarks: LandmarkAnchor[];
+  landmarkFootprints: LandmarkFootprint[];
+}

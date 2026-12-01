@@ -1,0 +1,118 @@
+import {
+  Color,
+  DoubleSide,
+  Group,
+  InstancedMesh,
+  MeshLambertMaterial,
+  Object3D,
+  PlaneGeometry,
+  ShaderChunk,
+  Vector3,
+} from 'three';
+import type { Point } from '../geodata';
+import type { TerrainData } from '../load-terrain';
+import { autumnRandom, forestSites } from './placement';
+import { SPECIES, canopyColor } from './palette';
+import { createTreeGeometry } from './species';
+
+export function createFoliage(
+  data: TerrainData,
+  ground: (x: number, z: number) => number,
+  clearings: Point[] = [],
+) {
+  const group = new Group(),
+    time = { value: 0 },
+    random = autumnRandom(1017);
+  const material = new MeshLambertMaterial({ vertexColors: true });
+  material.onBeforeCompile = (s) => {
+    s.uniforms.autumnTime = time;
+    s.vertexShader =
+      'uniform float autumnTime; attribute float canopy;\n' +
+      s.vertexShader
+        .replace(
+          '#include <color_vertex>',
+          ShaderChunk.color_vertex.replace(
+            'vColor.xyz *= instanceColor.xyz;',
+            'vColor.xyz *= mix(vec3(1.),instanceColor.xyz,canopy);',
+          ),
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+        vec2 site=instanceMatrix[3].xz;
+        transformed.x += canopy * position.y * .014 * sin(autumnTime*1.4 + dot(site,vec2(.061,.083)) + position.y*.17);
+      `,
+        );
+  };
+  const trees = forestSites(data, clearings).map((site) => {
+    const pick = random();
+    if (pick < 0.42) return { ...site, species: 'sugarMaple' };
+    if (pick < 0.71) return { ...site, species: 'redOak' };
+    if (pick < 0.91) return { ...site, species: 'goldenBirch' };
+    return { ...site, species: 'pine' };
+  });
+  const pose = new Object3D();
+  const meshes = SPECIES.map((species) => {
+    const batch = trees.filter((t) => t.species === species);
+    const mesh = new InstancedMesh(createTreeGeometry(species), material, batch.length);
+    batch.forEach(({ x, z }, i) => {
+      pose.position.set(x, ground(x, z) - 0.15, z);
+      pose.rotation.y = random() * Math.PI * 2;
+      pose.scale.setScalar(0.65 + 0.48 * random());
+      pose.updateMatrix();
+      mesh.setMatrixAt(i, pose.matrix);
+      mesh.setColorAt(i, canopyColor(species, random));
+    });
+    mesh.name = species;
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  });
+  const leafMaterial = new MeshLambertMaterial({ side: DoubleSide });
+  const focus = { value: new Vector3() };
+  leafMaterial.onBeforeCompile = (s) => {
+    s.uniforms.autumnTime = time;
+    s.uniforms.leafFocus = focus;
+    s.vertexShader =
+      'uniform float autumnTime; uniform vec3 leafFocus;\n' +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+      vec3 seed=instanceMatrix[3].xyz;
+      float phase=seed.x+autumnTime*2.4;
+      transformed.x *= cos(phase);
+      transformed.z += position.x*sin(phase);
+      vec2 delta=mod(seed.xz+vec2(autumnTime*.7+sin(phase)*.5,cos(phase*.7)*.4)-leafFocus.xz+60.,120.)-60.;
+      transformed *= 1.-smoothstep(48.,60.,length(delta));
+      transformed += vec3(leafFocus.x+delta.x,leafFocus.y+mod(seed.y-autumnTime*.95,15.),leafFocus.z+delta.y)-seed;
+    `,
+      );
+  };
+  const leaves = new InstancedMesh(new PlaneGeometry(0.16, 0.09), leafMaterial, 640);
+  leaves.name = 'Falling leaves';
+  leaves.frustumCulled = false;
+  pose.rotation.set(0, 0, 0);
+  pose.scale.setScalar(1);
+  for (let i = 0; i < leaves.count; i++) {
+    pose.position.set(random() * 120, random() * 15, random() * 120);
+    pose.updateMatrix();
+    leaves.setMatrixAt(i, pose.matrix);
+    leaves.setColorAt(i, new Color().setHSL(0.015 + random() * 0.095, 0.84, 0.43));
+  }
+  group.add(leaves);
+  return {
+    group,
+    update(seconds: number, target: Vector3) {
+      time.value = seconds;
+      focus.value.copy(target);
+    },
+    dispose() {
+      for (const mesh of [...meshes, leaves]) {
+        mesh.geometry.dispose();
+        mesh.dispose();
+      }
+      material.dispose();
+      leafMaterial.dispose();
+    },
+  };
+}

@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import type { BuildingFootprint, HeightmapMetadata, Point, RoadsPathsData, ZonesData } from '../src/world/geodata';
+import { sampleHeight } from '../src/world/elevation';
+import { world } from './files';
+import { bounds, origin, project, xMax, xMin, zMax, zMin } from './geography';
+import { contains } from './geometry';
+
+async function json<T>(file: string): Promise<T> {
+  return JSON.parse(await readFile(join(world, file), 'utf8'));
+}
+const buildings = await json<BuildingFootprint[]>('buildings.json');
+const { roads, pond } = await json<RoadsPathsData>('roads-paths.json');
+const { zones, landmarks, landmarkFootprints } = await json<ZonesData>('zones.json');
+
+test('heightmap covers the exact bounds at 10 m spacing and preserves measured terrain relief', async () => {
+  const meta = await json<HeightmapMetadata>('heightmap.json');
+  const buffer = await readFile(join(world, 'heightmap.bin'));
+  assert.deepEqual(meta.bounds, bounds);
+  assert.deepEqual(meta.origin, origin);
+  assert.equal(buffer.length, meta.width * meta.height * 4);
+  assert.ok(meta.stepX > 9.9 && meta.stepX <= 10 && meta.stepZ > 9.9 && meta.stepZ <= 10);
+  assert.ok(Math.abs(meta.xMin + meta.stepX * (meta.width - 1) - xMax) < 1e-7);
+  assert.ok(Math.abs(meta.zMin + meta.stepZ * (meta.height - 1) - zMax) < 1e-7);
+  const grid = Float32Array.from({ length: buffer.length / 4 }, (_, i) => buffer.readFloatLE(i * 4));
+  assert.ok(grid.every(n => Number.isFinite(n) && n >= 0));
+  assert.ok(grid.includes(0));
+  const elevation = (lon: number, lat: number) => sampleHeight(grid, meta, ...project(lon, lat)) + meta.baseElevationM;
+  const pondM = elevation(-72.5264, 42.3897);
+  assert.ok(pondM > 60 && pondM < 72);
+  assert.ok(elevation(-72.51883, 42.39227) - pondM > 35); // Orchard Hill, Grayson Hall
+  assert.ok(elevation(-72.51835, 42.38985) - elevation(-72.5226, 42.38931) > 20); // Central slope
+});
+
+test('roads, pond island, woods, residential areas and seven building archetypes survived baking', () => {
+  for (const name of ['North Pleasant Street', 'Massachusetts Avenue', 'Commonwealth Avenue', 'Orchard Hill Drive'])
+    assert.ok(roads.some(r => r.name === name), name);
+  assert.ok(roads.some(r => r.kind === 'footway'));
+  assert.ok(pond.some(p => p.length > 1 && contains(project(-72.5264, 42.3897), p)));
+  assert.ok(zones.some(z => z.kind === 'woodland'));
+  assert.equal(new Set(zones.filter(z => z.kind === 'residential').map(z => z.name)).size, 7);
+  assert.equal(new Set(buildings.map(b => b.archetype)).size, 7);
+  assert.ok(buildings.some(b => b.name === 'Coolidge Hall' && b.archetype === 'southwest_tower' && b.height > 40));
+});
+
+test('all 11 landmark anchors reference reserved footprints and retain distinct generic building IDs', () => {
+  assert.equal(new Set(landmarks.map(a => a.id)).size, 11);
+  const reserved = new Set(landmarkFootprints.map(b => b.id));
+  assert.ok(buildings.every(b => !reserved.has(b.id) && b.height > 0));
+  assert.equal(new Set(buildings.map(b => b.id)).size, buildings.length);
+  for (const anchor of landmarks) {
+    assert.ok(anchor.footprintIds.length && anchor.footprintIds.every(id => reserved.has(id)), anchor.name);
+    assert.ok([anchor.x, anchor.z, anchor.rotY].every(Number.isFinite));
+    assert.ok(anchor.rotY >= 0 && anchor.rotY <= Math.PI);
+  }
+});
+
+test('all serialized geometry fits the map and combined world assets fit the 2 MB budget', async () => {
+  const check = ([x, z]: Point) => assert.ok(x >= xMin - 0.051 && x <= xMax + 0.051 &&
+    z >= zMin - 0.051 && z <= zMax + 0.051);
+  for (const road of roads) { assert.ok(road.points.length >= 2); road.points.forEach(check); }
+  for (const polygon of [...buildings, ...landmarkFootprints, ...zones].map(b => b.polygon).concat(pond)) {
+    for (const ring of polygon) { assert.ok(ring.length >= 3); ring.forEach(check); }
+  }
+  const files = ['heightmap.bin', 'heightmap.json', 'buildings.json', 'roads-paths.json', 'zones.json', 'attribution.txt', 'surroundings.bin', 'surroundings.json'];
+  const sizes = await Promise.all(files.map(file => stat(join(world, file))));
+  assert.ok(sizes.reduce((sum, f) => sum + f.size, 0) < 2_000_000);
+});

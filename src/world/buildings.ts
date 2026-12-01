@@ -1,0 +1,131 @@
+import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, ShapeUtils, Vector2 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildingAtlas } from './building-atlas';
+import type { BuildingFootprint, Point } from './geodata';
+
+type Ground = (x:number,z:number)=>number;
+type Vertex = [number,number,number];
+export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
+  // Positive XZ area on the exterior, opposite winding on courtyard walls.
+  const rings = b.polygon.map((ring,i)=>{
+    const points = ring.map(([x,z])=>new Vector2(x,z));
+    return (ShapeUtils.area(points)>0) === (i===0) ? points : points.reverse();
+  });
+  const outer = rings[0]!, points = rings.flat();
+  let base = Infinity, high = -Infinity, longest = 0, axisX = 1, axisZ = 0;
+  for (const ring of rings) for (const [i,p] of ring.entries()) {
+    const q = ring[(i+1)%ring.length]!, dx=q.x-p.x, dz=q.y-p.y;
+    const length=Math.hypot(dx,dz), steps=Math.max(1,Math.ceil(length/5));
+    if (ring===outer && length>longest) { longest=length; axisX=dx/length; axisZ=dz/length; }
+    for (let j=0;j<steps;j++) {
+      const h=ground(p.x+dx*j/steps,p.y+dz*j/steps);
+      base=Math.min(base,h); high=Math.max(high,h);
+    }
+  }
+  const area=Math.abs(ShapeUtils.area(outer));
+  const dorm=['central_ohill_dorm','northeast_brick','southwest_lowrise'].includes(b.archetype);
+  const small=/^(shed|garage|garages|outbuilding|hut)$/.test(b.use??'') || (area<52 && b.use==='yes');
+  const house=/^(house|detached|residential|semidetached_house|terrace)$/.test(b.use??'') ||
+    (b.archetype==='generic_campus' && area<250 && b.height<=10 && !small && b.use==='yes');
+  const pitched=b.roof ? /gabled|hipped|pyramidal|gambrel/.test(b.roof) : dorm || house || small;
+  let seed=0; for(const c of b.id) seed=(Math.imul(seed,31)+c.charCodeAt(0))>>>0;
+  const wall=small?5:house?4:b.archetype==='southwest_tower'?1:dorm || b.material==='brick' || b.archetype==='downtown_storefront'?0:
+    b.material==='concrete'?2:[0,2,2,4][seed%4]!;
+  const widthCoord=(p:Vector2)=>-axisZ*p.x+axisX*p.y;
+  const offsets=outer.map(widthCoord), low=Math.min(...offsets), upper=Math.max(...offsets);
+  const ridge=(low+upper)/2, half=Math.max(0.01,(upper-low)/2);
+  const rise=pitched?Math.min(half*0.5,b.height*0.32,5):0;
+  const floor=(base+high)/2, roof=Math.max(high+1,floor+b.height), eave=roof-rise;
+  const roofY=(p:Vector2)=>roof-rise*Math.min(1,Math.abs(widthCoord(p)-ridge)/half);
+  const pos:number[]=[], uv:number[]=[], colors:number[]=[], rows:number[]=[];
+  const tint=new Color().setScalar(0.78+(seed%23)/100);
+  function vertex(p:Vector2,y:number,u:number,v:number,row:number) {
+    pos.push(p.x,y,p.y); uv.push(u,v); colors.push(tint.r,tint.g,tint.b); rows.push(row);
+  }
+  // Split faces at the ridge so concave outlines and holes keep their original roofs.
+  function split(poly:Vector2[],side:number) {
+    const out:Vector2[]=[];
+    for(const [i,p] of poly.entries()){
+      const q=poly[(i+1)%poly.length]!, a=side*(widthCoord(p)-ridge), c=side*(widthCoord(q)-ridge);
+      if(a>=0) out.push(p);
+      if(a*c<0) out.push(p.clone().lerp(q,a/(a-c)));
+    }
+    return out;
+  }
+  for(const tri of ShapeUtils.triangulateShape(outer,rings.slice(1))){
+    const poly=tri.map(i=>points[i]!);
+    for(const face of rise?[split(poly,1),split(poly,-1)]:[poly]){
+      for(let j=1;j+1<face.length;j++) for(const p of [face[0]!,face[j+1]!,face[j]!])
+        vertex(p,roofY(p),p.x/4,p.y/4,6);
+    }
+  }
+  // A raised mechanical enclosure gives the five Southwest towers their stepped skyline.
+  if (b.archetype==='southwest_tower') {
+    const along=outer.map(p=>axisX*p.x+axisZ*p.y);
+    const span=Math.max(...along)-Math.min(...along), mid=(Math.max(...along)+Math.min(...along))/2;
+    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{
+      const a=mid+u!*span*0.23, w=ridge+v!*half*0.42;
+      return new Vector2(axisX*a-axisZ*w,axisZ*a+axisX*w);
+    });
+    const top=roof+2.2;
+    for(const [i,p] of corners.entries()){
+      const q=corners[(i+1)%4]!;
+      for(const [pt,y] of [[p,roof],[p,top],[q,top],[p,roof],[q,top],[q,roof]] as const)
+        vertex(pt,y,pt.x/4,y/3,7);
+    }
+    for(const i of [0,2,1,0,3,2]) vertex(corners[i]!,top,0.5,0.5,6);
+  }
+  const floors=Math.max(1,Math.round((eave-floor)/3.25));
+  for(const ring of rings) for(const [i,p] of ring.entries()){
+    const q=ring[(i+1)%ring.length]!, bays=Math.max(1,Math.round(p.distanceTo(q)/(house?4:3.4)));
+    function band(lo:number,hi:number,tile:number,repeats:number){
+      const verts:Vertex[]=[[0,lo,0],[0,hi,repeats],[1,hi,repeats],[0,lo,0],[1,hi,repeats],[1,lo,0]];
+      for(const [end,y,v] of verts) vertex(end?q:p,y,end*bays,v,tile);
+    }
+    band(base-1,floor,7,1);
+    const shop=b.archetype==='downtown_storefront';
+    const firstTop=shop?Math.min(eave,floor+3.5):floor;
+    if(shop) band(floor,firstTop,3,1);
+    if(firstTop<eave) band(firstTop,eave,wall,Math.max(1,floors-Number(shop)));
+    if(rise){
+      const hits=[p,q], a=widthCoord(p)-ridge,c=widthCoord(q)-ridge;
+      if(a*c<0) hits.splice(1,0,p.clone().lerp(q,a/(a-c)));
+      for(let j=1;j<hits.length;j++){
+        const l=hits[j-1]!,r=hits[j]!;
+        for(const [pt,y] of [[l,eave],[l,roofY(l)],[r,roofY(r)],[l,eave],[r,roofY(r)],[r,eave]] as const)
+          vertex(pt,y,p.distanceTo(pt)/4,(y-eave)/3,7);
+      }
+    }
+  }
+  const g=new BufferGeometry();
+  for(const [name,data,size] of [['position',pos,3],['color',colors,3],['uv',uv,2],['atlasRow',rows,1]] as const)
+    g.setAttribute(name,new Float32BufferAttribute(data,size));
+  g.computeVertexNormals();
+  return g;
+}
+
+export function createBuildings(buildings: BuildingFootprint[], ground: Ground){
+  const group=new Group(), texture=buildingAtlas();
+  const material=new MeshLambertMaterial({map:texture,vertexColors:true});
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader='attribute float atlasRow; varying float vAtlasRow;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vAtlasRow=atlasRow;');
+    shader.fragmentShader='varying float vAtlasRow;\n'+shader.fragmentShader.replace('#include <map_fragment>',
+      'vec2 tileUV=vec2(vMapUv.x,(7.0-vAtlasRow+mix(0.015625,0.984375,fract(vMapUv.y)))/8.0); diffuseColor*=textureGrad(map,tileUV,dFdx(vMapUv)*vec2(1.,0.125),dFdy(vMapUv)*vec2(1.,0.125));');
+  };
+  const chunks=new Map<string,BufferGeometry[]>();
+  const originX=Math.min(...buildings.map(b=>b.polygon[0]![0]![0]));
+  const originZ=Math.min(...buildings.map(b=>b.polygon[0]![0]![1]));
+  for(const b of buildings){
+    const [x,z]=b.polygon[0]![0]! as Point;
+    const key=Math.floor((x-originX)/1024)+','+Math.floor((z-originZ)/1024);
+    if(!chunks.has(key)) chunks.set(key,[]);
+    chunks.get(key)!.push(buildingGeometry(b,ground));
+  }
+  for(const [key,parts] of chunks){
+    const mesh=new Mesh(mergeGeometries(parts)!,material);
+    mesh.name='Buildings '+key; mesh.castShadow=mesh.receiveShadow=true;
+    group.add(mesh);
+    for(const g of parts) g.dispose();
+  }
+  return {group,material,dispose(){for(const m of group.children)(m as Mesh).geometry.dispose(); material.dispose();texture.dispose();}};
+}

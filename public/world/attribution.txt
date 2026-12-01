@@ -1,0 +1,7 @@
+Buildings, paths, shoreline, wooded areas and landmark locations © OpenStreetMap contributors.
+The derived OSM database (buildings.json, roads-paths.json and zones.json) is available under the Open Data Commons Open Database License 1.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Terrain elevation from the U.S. Geological Survey, 3D Elevation Program (3DEP).
+https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer

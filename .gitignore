@@ -1,0 +1,64 @@
+# Private project notes
+*.[mM][dD]
+!/README.md
+
+# Private reference packs and grading screenshots, including future formats
+docs/reference-photos/**
+docs/grader-shots/**
+
+# Photos elsewhere, including camera originals and saved image pages.
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[jJ][pP][eE]
+*.[jJ][fF][iI][fF]
+*.[pP][nN][gG]
+*.[wW][eE][bB][pP]
+*.[aA][vV][iI][fF]
+*.[hH][eE][iI][cC]
+*.[hH][eE][iI][fF]
+*.[gG][iI][fF]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[bB][mM][pP]
+*.[dD][nN][gG]
+*.[cC][rR]2
+*.[cC][rR]3
+*.[nN][eE][fF]
+*.[aA][rR][wW]
+*.[rR][aA][fF]
+*.[oO][rR][fF]
+*.[rR][wW]2
+*.[rR][aA][wW]
+*.[jJ][xX][lL]
+*.[jJ][pP]2
+*.[mM][hH][tT][mM][lL]
+
+# Dependencies, build output, offline source data and test artifacts
+node_modules/
+dist/
+.cache/
+.vite/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Local browser-automation output
+.playwright-mcp/

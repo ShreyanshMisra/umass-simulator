@@ -1,0 +1,145 @@
+export interface AudioSystem {
+  unlock(): Promise<void>;
+  setMuted(muted: boolean): void;
+  update(groundElevation: number, nearestFireDistance: number): void;
+  playFootstep(): void;
+  playFreewheel(): void;
+  playBottlePop(): void;
+  playGulp(): void;
+  dispose(): void;
+}
+
+function makeAmbience(context: AudioContext) {
+  const master = context.createGain();
+  master.gain.value = 0;
+  master.connect(context.destination);
+
+  // Generate once. The fire uses short, unevenly spaced bursts of embers.
+  const length = Math.ceil(context.sampleRate * 4);
+  const pink = context.createBuffer(1, length, context.sampleRate);
+  const embers = context.createBuffer(1, length, context.sampleRate);
+  const windData = pink.getChannelData(0);
+  const fireData = embers.getChannelData(0);
+  let low = 0, mid = 0, high = 0, spark = 0;
+  const decay = Math.exp(-1 / (0.004 * context.sampleRate));
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    low = 0.99765 * low + white * 0.099046;
+    mid = 0.963 * mid + white * 0.2965164;
+    high = 0.57 * high + white * 1.0526913;
+    windData[i] = (low + mid + high + white * 0.1848) * 0.16;
+    if (Math.random() < 13 / context.sampleRate) spark = 0.1 + Math.random() ** 2 * 0.9;
+    fireData[i] = white * (spark + 0.025);
+    spark *= decay;
+  }
+
+  function layer(buffer: AudioBuffer, frequency: number) {
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    filter.frequency.value = frequency;
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(filter).connect(gain).connect(master);
+    source.start();
+    return gain;
+  }
+  const wind = layer(pink, 950);
+  const fire = layer(embers, 4200);
+  return { master, wind, fire, pink };
+}
+
+export function createSoundscape(): AudioSystem {
+  let context: AudioContext | undefined;
+  let ambience: ReturnType<typeof makeAmbience> | undefined;
+  let muted = false, disposed = false;
+  let windLevel = 0.075, fireLevel = 0;
+
+  function update(groundElevation: number, nearestFireDistance: number) {
+    const hill = Math.min(1, Math.max(0, (groundElevation - 22) / 46));
+    const proximity = Math.max(0, 1 - Math.max(0, nearestFireDistance) / 38);
+    const wind = 0.075 + hill * 0.13;
+    const fire = 0.32 * proximity ** 2;
+    if (context && ambience) {
+      if (Math.abs(wind - windLevel) > 0.0001) ambience.wind.gain.setTargetAtTime(wind, context.currentTime, 0.3);
+      if (Math.abs(fire - fireLevel) > 0.0001 || (fire === 0 && fireLevel !== 0)) {
+        ambience.fire.gain.setTargetAtTime(fire, context.currentTime, 0.12);
+      }
+    }
+    if (Math.abs(wind - windLevel) > 0.0001) windLevel = wind;
+    if (Math.abs(fire - fireLevel) > 0.0001 || fire === 0) fireLevel = fire;
+  }
+
+  function effect(noise: boolean, startHz: number, endHz: number, volume: number, duration: number, delay = 0) {
+    if (!context || !ambience || muted || context.state !== 'running') return;
+    const start = context.currentTime + delay;
+    const end = start + duration;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    gain.connect(ambience.master);
+    const filter = context.createBiquadFilter();
+    let source: AudioBufferSourceNode | OscillatorNode;
+    if (noise) {
+      const burst = context.createBufferSource();
+      burst.buffer = ambience.pink;
+      filter.frequency.setValueAtTime(startHz, start);
+      filter.frequency.exponentialRampToValueAtTime(endHz, end);
+      burst.connect(filter).connect(gain);
+      burst.start(start, Math.random() * 3);
+      source = burst;
+    } else {
+      const tone = context.createOscillator();
+      tone.frequency.setValueAtTime(startHz, start);
+      tone.frequency.exponentialRampToValueAtTime(endHz, end);
+      tone.connect(gain);
+      tone.start(start);
+      source = tone;
+    }
+    source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
+    source.stop(end);
+  }
+
+  return {
+    async unlock() {
+      if (disposed || typeof AudioContext === 'undefined') return;
+      try {
+        if (!context) {
+          context = new AudioContext();
+          ambience = makeAmbience(context);
+          ambience.wind.gain.value = windLevel;
+          ambience.fire.gain.value = fireLevel;
+          ambience.master.gain.setTargetAtTime(muted ? 0 : 0.62, context.currentTime, 0.02);
+        }
+        if (context.state !== 'running') await context.resume();
+      } catch {
+        // A browser can deny audio output. Keep exploration available.
+      }
+    },
+    setMuted(value) {
+      muted = value;
+      if (context && ambience) ambience.master.gain.setTargetAtTime(value ? 0 : 0.62, context.currentTime, 0.004);
+    },
+    update,
+    playFootstep() { effect(true, 1050 + Math.random() * 300, 180, 0.31, 0.13); },
+    playFreewheel() {
+      for (let i = 0; i < 4; i++) effect(true, 6300, 2500, 0.19, 0.014, i * 0.039);
+    },
+    playBottlePop() {
+      effect(false, 730, 250, 0.14, 0.045);
+      effect(true, 4600, 800, 0.22, 0.08);
+    },
+    playGulp() {
+      effect(false, 195, 320, 0.085, 0.08);
+      effect(false, 260, 115, 0.09, 0.12, 0.07);
+    },
+    dispose() {
+      disposed = true;
+      if (context && context.state !== 'closed') void context.close().catch(() => {});
+      context = undefined;
+      ambience = undefined;
+    },
+  };
+}

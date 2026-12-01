@@ -1,0 +1,108 @@
+import { clipRing, groundRange, ringArea, samplePoints, type LandmarkBuilder, type Paint, type Ring, type V3 } from './kit';
+
+/**
+ * Fine Arts Center / Bromery Center for the Arts (Kevin Roche, 1974). A
+ * 200 m concrete "bridge" bar raised on paired piers along the south side,
+ * crowned by a sawtooth of tilted (now solar) panels, with the beige concrete
+ * masses of the concert hall, theatre fly towers and galleries stepping down
+ * toward Campus Pond on the north.
+ *
+ * Local frame: +X east along the bar, +Z south. The pond lies toward -Z.
+ */
+
+const CONCRETE: Paint = { surface: 'concrete', color: 0xf4efe4 };
+const ROOF: Paint = { surface: 'concrete', color: 0xb5ad9f };
+const SHADOW: Paint = { surface: 'plain', color: 0x6f6a62 };
+const PANEL: Paint = { surface: 'curtain', color: 0x4a5a86 };
+const GLASS: Paint = { surface: 'curtain', color: 0x7d8a92 };
+const UP: V3 = [0, 1, 0];
+
+const BAR = { x0: -98, x1: 98.5, z0: 19.6, z1: 32.6, under: 8.6, top: 15.6, peak: 18.4 };
+
+const build: LandmarkBuilder = (kit, site) => {
+  const outline: Ring = site.footprints['way/30698359']?.polygon[0] ?? [[-100, -40], [100, -40], [100, 32], [-100, 32]];
+  const range = groundRange(site.ground, samplePoints(outline, 6));
+  const footing = range.min - 1;
+
+  // --- Masses north of the bar: a two-storey concrete base following the mapped outline.
+  const masses = clipRing(outline, 0, -1, -BAR.z0);
+  const base = 9.5;
+  kit.prism([masses], footing, base, CONCRETE, { top: ROOF });
+
+  // Taller blocks over the base: concert hall, fly towers, east theatre, west galleries.
+  const block = (x0: number, x1: number, z0: number, z1: number, h: number, slope = 0, paint: Paint = CONCRETE) => {
+    kit.box([x0, base - 0.5, z0], [x1, h - slope, z1], paint, { skip: ['top', 'bottom'] });
+    if (slope) {
+      // Roof rising toward the bar, as the hall's raked seating does.
+      kit.poly([[x0, h - slope, z0], [x0, h, z1], [x1, h, z1], [x1, h - slope, z0]], ROOF, UP);
+      kit.poly([[x0, h - slope, z0], [x0, h - slope, z1], [x0, h, z1]], paint, [-1, 0, 0]);
+      kit.poly([[x1, h - slope, z0], [x1, h, z1], [x1, h - slope, z1]], paint, [1, 0, 0]);
+      kit.wall(x0, z1, x1, z1, h - slope, h, paint);
+    } else {
+      kit.poly([[x0, h, z0], [x0, h, z1], [x1, h, z1], [x1, h, z0]], ROOF, UP);
+    }
+  };
+  block(-20, 30, -26, 14, 23, 6);          // concert hall
+  block(33, 54, -18, 6, 29.5);              // concert hall fly tower
+  block(-8, 16, 14, BAR.z0, 15.5);          // lobby link under the bar
+  block(70, 101, -57, -18, 17.5);           // east theatre wing
+  block(73, 88, -46, -26, 25.5);            // theatre fly tower
+  block(-100, -76, -41, -8, 15, 3.5);       // west gallery wing
+  block(-58, -30, -26, -6, 13.5, 2.5);      // studio block
+  // Gallery glazing and deep recessed bays on every pond-facing wall of the base.
+  const ccw = ringArea(masses) > 0 ? masses.slice().reverse() : masses;
+  for (let i = 0; i < ccw.length; i++) {
+    const [ax, az] = ccw[i]!, [bx, bz] = ccw[(i + 1) % ccw.length]!;
+    const length = Math.hypot(bx - ax, bz - az);
+    if (length < 9) continue;
+    const ux = (bx - ax) / length, uz = (bz - az) / length, nx = -uz, nz = ux;
+    if (nz > -0.7) continue;
+    const at = (t: number, out: number): [number, number] => [ax + ux * t + nx * out, az + uz * t + nz * out];
+    // Seat the gallery glazing on the ground in front of each wall, which falls toward the pond.
+    const g = Math.max(site.ground(ax, az), site.ground(bx, bz));
+    const [p0, p1] = [at(1.5, 0.05), at(length - 1.5, 0.05)];
+    kit.wall(p0[0], p0[1], p1[0], p1[1], g + 0.5, g + 3.6, { ...GLASS, fit: [Math.round(length / 1.6), 1] });
+    kit.wall(p0[0], p0[1], p1[0], p1[1], g + 3.6, g + 4.3, SHADOW);
+  }
+  kit.wall(-19, -26.1, 29, -26.1, 10, 12.5, GLASS);
+  kit.wall(70.5, -57.1, 100.5, -57.1, 2, 6, { surface: 'storefront', fit: [10, 1], glow: 0.15 });
+
+  // --- The bar, raised on paired piers.
+  const { x0, x1, z0, z1, under, top, peak } = BAR;
+  kit.box([x0, under, z0], [x1, top, z1], CONCRETE, { skip: ['top'] });
+  // Shaded soffit band under the lip.
+  kit.wall(x0, z1 + 0.02, x1, z1 + 0.02, under, under + 0.6, SHADOW);
+  const bays = 16, bay = (x1 - x0) / bays;
+  for (let i = 0; i <= bays; i++) {
+    const x = x0 + i * bay;
+    for (const z of [z0 + 1.2, z1 - 2.6]) {
+      if (i > 0 && i < bays && i % 2) continue;
+      kit.box([x - (i === 0 ? 0 : 0.8), footing, z], [x + (i === bays ? 0 : 0.8), under, z + 1.4], CONCRETE);
+    }
+  }
+  // Sawtooth: one south-facing panel per bay between concrete fins.
+  for (let i = 0; i < bays; i++) {
+    const a = x0 + i * bay + 0.6, b = x0 + (i + 1) * bay - 0.6;
+    kit.poly([[a, top, z1 - 0.4], [b, top, z1 - 0.4], [b, peak, z0 + 0.6], [a, peak, z0 + 0.6]], PANEL, UP);
+  }
+  for (let i = 0; i <= bays; i++) {
+    const x = x0 + i * bay;
+    const xa = i === 0 ? x : x - 0.6, xb = i === bays ? x : x + 0.6;
+    for (const [fx, n] of [[xa, -1], [xb, 1]] as const) {
+      kit.poly([[fx, top, z1 - 0.4], [fx, top, z0], [fx, peak + 0.3, z0]], CONCRETE, [n, 0, 0]);
+    }
+    kit.poly([[xa, peak + 0.3, z0], [xb, peak + 0.3, z0], [xb, top, z1 - 0.4], [xa, top, z1 - 0.4]], CONCRETE, UP);
+  }
+  kit.wall(x1, z0, x0, z0, top, peak + 0.3, CONCRETE);
+  // Glazed lobbies tucked under the bar, with the sign on the south face.
+  kit.box([-30, footing, z0 + 3], [14, under, z1 - 3.5], { surface: 'curtain', color: 0xbfc7cb }, { skip: ['bottom', 'top'] });
+  kit.box([42, footing, z0 + 3], [60, under, z1 - 3.5], { surface: 'curtain', color: 0xbfc7cb }, { skip: ['bottom', 'top'] });
+  kit.decal('facSign', [-8, under + 2.6, z1], [0, 0, 1], 15, 1.6);
+
+  // Reflecting pool and plaza under the south face.
+  const g = site.ground(-14, 38);
+  kit.box([-34, g - 0.4, 33.5], [8, g + 0.25, 43], CONCRETE, { top: { surface: 'plain', color: 0x37474d } });
+  kit.poly([[-34, g + 0.26, 33.5], [8, g + 0.26, 33.5], [8, g + 0.26, 33.9], [-34, g + 0.26, 33.9]], CONCRETE, UP);
+};
+
+export default build;

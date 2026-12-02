@@ -22,6 +22,7 @@ import type { HeightmapMetadata, Point } from '../world/geodata';
 import { createAutumnLighting } from './lighting';
 import { TIME_LABELS, type TimeOfDay } from './horizon-fog';
 import { readDebugView } from './debug-views';
+import type { SelectableCharacterId } from '../player';
 import { createIntro, type CameraPose } from './intro';
 import { createPerfMonitor } from './perf';
 import { computeEffectiveDpr, createQualityScaler, QUALITY_LABELS } from './quality';
@@ -31,6 +32,7 @@ export interface EngineMenuSync {
   cycleTime: () => string | undefined;
   cycleQuality: () => string | undefined;
   toggleMute: () => boolean;
+  syncTimeLabel?: (label: string) => void;
   getTimeLabel: () => string;
   getQualityLabel: () => string;
   isMuted: () => boolean;
@@ -112,6 +114,45 @@ export function createEngine(
   const introActive = () => intro !== undefined && intro.phase !== 'done';
   const introFocus = new Vector3();
   let recording = false;
+  let snapRequested = false;
+
+  function capturePostcard(source: HTMLCanvasElement) {
+    const shot = document.createElement('canvas');
+    shot.width = source.width;
+    shot.height = source.height;
+    const ctx = shot.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(source, 0, 0);
+    const scale = Math.max(1, source.height / 720);
+    const pad = Math.round(14 * scale);
+    ctx.font = `bold ${Math.round(13 * scale)}px Tahoma, Verdana, sans-serif`;
+    const stamp = 'UMASS SIMULATOR • AMHERST, MA';
+    const tw = ctx.measureText(stamp).width;
+    const bx = shot.width - tw - pad * 2.2;
+    const by = shot.height - Math.round(30 * scale);
+    ctx.fillStyle = 'rgba(30, 24, 21, 0.72)';
+    ctx.fillRect(bx, by, tw + pad * 1.2, Math.round(21 * scale));
+    ctx.strokeStyle = '#c9b593';
+    ctx.lineWidth = Math.max(1, scale);
+    ctx.strokeRect(bx, by, tw + pad * 1.2, Math.round(21 * scale));
+    ctx.fillStyle = '#f4ebd9';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(stamp, bx + pad * 0.6, by + Math.round(10.5 * scale));
+    shot.toBlob(blob => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `umass-simulator-${lighting.timeOfDay}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  }
+  function snapPostcard() {
+    if (!world) return;
+    snapRequested = true;
+    requestRender();
+  }
 
   function setRecording(next: boolean) {
     if (recording === next) return;
@@ -137,18 +178,43 @@ export function createEngine(
     pauseMenu.toggle();
     requestRender();
   }
-  function fastTravel(target: MapTravelTarget) {
-    if (!player || introActive() || bar?.blackoutActive) return;
-    const [ax, az] = target.anchor;
-    const clear = player.clearSpot(ax, az, 90) ?? [ax, az];
-    const [tx, tz] = clear;
-    // Look toward the chosen landmark/bar if offset outside it, else toward Campus Pond.
-    const lookTarget: Point = Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45];
-    const heading = Math.atan2(lookTarget[0] - tx, tz - lookTarget[1]);
-    const initialPitch = /(du-bois|old-chapel|campus-pond)/i.test(target.id) ? UPWARD_SPAWN_PITCH : DEFAULT_PITCH;
-    player.teleport(tx, tz, heading, initialPitch);
+  function fastTravel(target: MapTravelTarget, fromDeepLink = false) {
+    if (!player || (!fromDeepLink && introActive()) || bar?.blackoutActive || !world) return;
+    if (target.id === 'du-bois-overlook') {
+      const groundBase = world.sampler.getTerrainHeight(-126.4, -138.7);
+      player.teleport(-110.5, -127.0, 2.24, UPWARD_SPAWN_PITCH * 0.35, {
+        id: 'du-bois-overlook',
+        name: 'Du Bois 26F Overlook',
+        x: -126.4,
+        z: -138.7,
+        radius: 17.5,
+        deckY: groundBase + 89.2,
+      });
+    } else if (target.id === 'mcguirk-press-box') {
+      const pGround = world.sampler.getTerrainHeight(-832, 1256);
+      player.teleport(-832, 1256, Math.PI / 2, 0.28, {
+        id: 'mcguirk-press-box',
+        name: 'McGuirk Press Box',
+        x: -832,
+        z: 1256,
+        radius: 6,
+        deckY: pGround + 20.8,
+      });
+    } else {
+      const [ax, az] = target.anchor;
+      const clear = player.clearSpot(ax, az, 90) ?? [ax, az];
+      const [tx, tz] = clear;
+      const lookTarget: Point = Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45];
+      const heading = target.id === 'orchard-hill-crest'
+        ? -1.25
+        : target.id === 'amherst-town-common'
+          ? 0.2
+          : Math.atan2(lookTarget[0] - tx, tz - lookTarget[1]);
+      const initialPitch = /(du-bois|old-chapel|campus-pond)/i.test(target.id) ? UPWARD_SPAWN_PITCH : DEFAULT_PITCH;
+      player.teleport(tx, tz, heading, initialPitch);
+    }
     if (map?.open) map.toggle();
-    discovery?.update(tx, tz);
+    discovery?.update(player.pos.x, player.pos.z);
     bar?.update(0);
     lighting.update(player.pos, performance.now() / 1000, true);
     requestRender();
@@ -162,6 +228,9 @@ export function createEngine(
     } else if (event.code === 'KeyR' && !introActive() && !mapOpen() && !menuOpen()) {
       event.preventDefault();
       toggleRecord();
+    } else if (event.code === 'KeyP' && !introActive() && !mapOpen() && !menuOpen()) {
+      event.preventDefault();
+      snapPostcard();
     } else if (event.key === 'Escape') {
       if (map?.open) {
         event.preventDefault();
@@ -194,6 +263,7 @@ export function createEngine(
       if (y - ground < 18) focus.set(x, ground, z);
     }
     architecture?.update(camera.position);
+    landmarks?.update(camera.position);
     foliage?.update(seconds, focus, camera.position);
     props?.update(camera.position, detailScale);
     pond?.update(seconds, focus);
@@ -206,6 +276,10 @@ export function createEngine(
     }
     renderer.render(scene, camera);
     if (player && drunkPostEnabled) drunkPass.draw(player.state.drunkLevel, seconds);
+    if (snapRequested) {
+      snapRequested = false;
+      capturePostcard(canvas);
+    }
     perf.endFrame(lighting.shadowUpdates);
     if (!debugView) {
       quality.recordFrame(performance.now() - t0);
@@ -297,6 +371,7 @@ export function createEngine(
     toggleMap,
     toggleMenu,
     toggleRecord,
+    snapPostcard,
     toggleBike: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
     toggleView: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleView(); },
     hop: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.hop(); },
@@ -314,6 +389,27 @@ export function createEngine(
     qualityLabel: () => quality.label,
     whenLandmarksReady: () => landmarks?.ready ?? Promise.resolve(),
     landmarkMarkers: () => landmarks?.markers ?? [],
+    teleport: (x: number, z: number, heading: number, pitch?: number) => {
+      if (!player) return;
+      const spot = player.clearSpot(x, z, 40) ?? [x, z];
+      player.teleport(spot[0], spot[1], heading, pitch);
+      discovery?.update(spot[0], spot[1]);
+      bar?.update(0);
+      requestRender();
+    },
+    teleportExact: (x: number, z: number, heading: number, pitch?: number) => {
+      if (!player) return;
+      player.teleport(x, z, heading, pitch);
+      discovery?.update(x, z);
+      bar?.update(0);
+      requestRender();
+    },
+    setCharacter: (id: SelectableCharacterId) => {
+      player?.setCharacter(id);
+      player?.update(0);
+      requestRender();
+    },
+    playerState: () => player?.state,
     requestRender,
     setGroundOrtho(texture: Texture) {
       if (!world) throw new Error('Terrain is not initialized.');
@@ -366,10 +462,98 @@ export function createEngine(
           drunkOverlay,
           () => mapOpen() || menuOpen(),
           zones.landmarks,
+          () => {
+            if (!player || introActive()) return undefined;
+            if (player.overlook) {
+              return {
+                action: '[E] Elevator to Ground',
+                detail: player.overlook.name,
+                trigger: () => {
+                  soundscape.playBreakerClunk();
+                  const isMcGuirk = player!.overlook!.id === 'mcguirk-press-box';
+                  fastTravel(isMcGuirk
+                    ? { id: 'mcguirk-stadium', name: 'Warren McGuirk Alumni Stadium', anchor: [-765.5, 1256.1] }
+                    : { id: 'du-bois', name: 'W.E.B. Du Bois Library', anchor: [-126.4, -138.7] });
+                },
+              };
+            }
+            const { x, z } = player.pos;
+            const nearMcGuirkSwitch = Math.hypot(x - (-744), z - 1321) < 10
+              || (Math.abs(x - (-765.5)) < 48 && Math.abs(z - 1256.1) < 62 && Math.abs(x - (-765.5)) > 36);
+            if (nearMcGuirkSwitch) {
+              const lit = lighting.isStadiumLit('mcguirk');
+              return {
+                action: '[E] Toggle Stadium Lights',
+                detail: `McGuirk Alumni Stadium (${lit ? 'ON' : 'OFF'})`,
+                trigger: () => {
+                  soundscape.playBreakerClunk();
+                  lighting.toggleStadiumLights('mcguirk');
+                  requestRender();
+                },
+              };
+            }
+            if (Math.hypot(x - (-183), z - 218) < 10) {
+              const lit = lighting.isStadiumLit('garber');
+              return {
+                action: '[E] Toggle Stadium Lights',
+                detail: `Garber Field (${lit ? 'ON' : 'OFF'})`,
+                trigger: () => {
+                  soundscape.playBreakerClunk();
+                  lighting.toggleStadiumLights('garber');
+                  requestRender();
+                },
+              };
+            }
+            return undefined;
+          },
         );
         scene.add(bar.object);
         discovery = createDiscovery(container, zones.discoveryZones ?? []);
-        map = createCampusMap(container, data, discovery.discovered, fastTravel);
+        map = createCampusMap(
+          container,
+          data,
+          discovery.discovered,
+          fastTravel,
+          (nearestId) => {
+            const url = new URL(location.href);
+            url.searchParams.set('loc', nearestId);
+            url.searchParams.set('tod', lighting.timeOfDay);
+            url.searchParams.delete('launch');
+            url.searchParams.delete('debugCam');
+            return url.toString();
+          },
+        );
+        // Apply shareable deep-link (?loc=...&tod=golden|sunset|night) if present on load.
+        const deepParams = new URLSearchParams(location.search);
+        const deepTod = deepParams.get('tod');
+        if (deepTod === 'golden' || deepTod === 'sunset' || deepTod === 'night') {
+          lighting.setTimeOfDay(deepTod);
+          menuSync?.syncTimeLabel?.(TIME_LABELS[deepTod]);
+        }
+        const deepLoc = deepParams.get('loc')?.toLowerCase();
+        if (deepLoc) {
+          const alias: Record<string, MapTravelTarget> = {
+            'du-bois-overlook': { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', anchor: [-126.4, -158] },
+            'dubois-overlook': { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', anchor: [-126.4, -158] },
+            'mcguirk-press-box': { id: 'mcguirk-press-box', name: 'McGuirk Press Box', anchor: [-832, 1256] },
+            'orchard-hill-crest': { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', anchor: [554, -246] },
+            'amherst-town-common': { id: 'amherst-town-common', name: 'Amherst Town Common', anchor: [604, 1458] },
+            mcguirk: { id: 'mcguirk-stadium', name: 'Warren McGuirk Alumni Stadium', anchor: [-765.5, 1256.1] },
+            garber: { id: 'garber-field', name: 'Richard F. Garber Field', anchor: [-213.3, 227.1] },
+            dubois: { id: 'du-bois', name: 'W.E.B. Du Bois Library', anchor: [-126.4, -138.7] },
+            spoke: { id: 'the-spoke', name: 'The Spoke', anchor: [620.8, 937.6] },
+            pond: { id: 'campus-pond', name: 'Campus Pond', anchor: [-10, -45] },
+            chapel: { id: 'old-chapel', name: 'Old Chapel', anchor: [-103.5, -42.9] },
+          };
+          const dz = zones.discoveryZones.find(z => z.id === deepLoc);
+          const lm = zones.landmarks.find(l => l.id === deepLoc);
+          const resolved = alias[deepLoc] ?? (lm ? { id: lm.id, name: lm.name, anchor: [lm.x, lm.z] as Point } : dz ? {
+            id: dz.id,
+            name: dz.name,
+            anchor: dz.polygon[0]![0]!,
+          } : undefined);
+          if (resolved) fastTravel(resolved, true);
+        }
         pauseMenu = createPauseMenu(container, {
           getSelectedCharacter: () => player?.state.selectedCharacter ?? 'sam',
           isOnFootballField: () => player?.state.onFootballField ?? false,

@@ -203,6 +203,24 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
     sun.shadow.needsUpdate = true;
   }
 
+  const lightOverride: { mcguirk?: boolean; garber?: boolean } = {};
+  function syncStadiumLights() {
+    const autoOn = currentTime !== 'golden';
+    HORIZON_FOG_UNIFORMS.uStadiumLights.value.set(
+      (lightOverride.mcguirk ?? autoOn) ? 1 : 0,
+      (lightOverride.garber ?? autoOn) ? 1 : 0,
+    );
+  }
+  function isStadiumLit(id: 'mcguirk' | 'garber'): boolean {
+    return (lightOverride[id] ?? (currentTime !== 'golden'));
+  }
+  function toggleStadiumLights(id: 'mcguirk' | 'garber'): boolean {
+    const next = !isStadiumLit(id);
+    lightOverride[id] = next;
+    syncStadiumLights();
+    return next;
+  }
+
   function setTimeOfDay(tod: TimeOfDay) {
     currentTime = tod;
     const preset = applyAtmospherePreset(tod);
@@ -210,6 +228,7 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
     sun.color.set(preset.sunTint);
     fill.color.set(preset.skyMid);
     fill.groundColor.set(preset.bounce);
+    syncStadiumLights();
     syncShadowBasis();
     lastFocus.set(Infinity, Infinity, Infinity);
     update(currentFocus, cloudTime.value, true);
@@ -257,6 +276,8 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
     },
     get timeOfDay() { return currentTime; },
     get timeLabel() { return TIME_LABELS[currentTime]; },
+    isStadiumLit,
+    toggleStadiumLights,
     setShadowQuality,
     get shadowUpdates() { return shadowUpdates; },
     dispose(): void {

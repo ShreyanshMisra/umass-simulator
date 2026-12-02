@@ -34,6 +34,11 @@ export const DEBUG_VIEWS = {
   bars: { position: [556, 1.7, 1305], look: [588, 4, 1338] },
   mcmurphys: { position: [556, 1.7, 1398], look: [532, 4, 1380] },
   the_spoke: { position: [588, 1.7, 958], look: [618, 3, 937] },
+  // Phase 11 athletics, overlook & cherry blossom grading angles.
+  mcguirk: { position: [-788, 14, 1332], look: [-765, 5, 1245] },
+  garber: { position: [-172, 6, 200], look: [-213, 4, 227] },
+  dubois_overlook: { position: [-108, 91.5, -125], look: [-10, 6, -45] },
+  southwest_blossoms: { position: [-226, 7, 512], look: [-262, 4, 529] },
 } as const satisfies Record<string, DebugView>;
 
 function spot(value: string | null): Spot | undefined {

@@ -23,6 +23,15 @@ function pointInRing(x: number, z: number, ring: readonly Point[] | undefined) {
 export const UPWARD_SPAWN_PITCH = -0.22;
 export const DEFAULT_PITCH = 0.20;
 
+export interface OverlookDeck {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  deckY: number;
+}
+
 export function createController(
   canvas: HTMLCanvasElement,
   camera: PerspectiveCamera,
@@ -94,6 +103,7 @@ export function createController(
     frozen = false,
     stagger = 0,
     beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
+  let overlookDeck: OverlookDeck | undefined;
   state.heading = yaw;
   let orbit = -1,
     stick = -1,
@@ -288,17 +298,19 @@ export function createController(
     return undefined;
   }
   /** Drop the player on foot at (x, z), facing `heading`, with the camera snapped behind. */
-  function teleport(x: number, z: number, heading: number, initialPitch = DEFAULT_PITCH) {
+  function teleport(x: number, z: number, heading: number, initialPitch = DEFAULT_PITCH, overlook?: OverlookDeck) {
     state.mode = 'walk';
     Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
     speed = steer = lean = slopForward = slopSide = hopY = hopVy = airJumps = landDip = airPitch = reverseHold = 0;
     tapSprint = false;
+    overlookDeck = overlook;
     beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
     state.heading = yaw = heading;
     pitch = MathUtils.clamp(initialPitch, -0.28, 1);
-    pos.set(x, ground(x, z), z);
+    const baseGround = overlook ? overlook.deckY : ground(x, z);
+    pos.set(x, baseGround, z);
     Object.assign(state.position, { x, y: pos.y, z });
-    const onField = pointInRing(x, z, mcguirkRing);
+    const onField = !overlook && pointInRing(x, z, mcguirkRing);
     if (onField !== state.onFootballField) {
       state.onFootballField = onField;
       triggerTransform(onField ? 'football' : state.selectedCharacter);
@@ -396,10 +408,27 @@ export function createController(
         state.heading += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-12 * dt));
       }
     }
-    const radius = 0.45,
-      dx = MathUtils.clamp(pos.x + v.x * dt, m.xMin + radius, maxX - radius) - pos.x;
-    const dz = MathUtils.clamp(pos.z + v.z * dt, m.zMin + radius, maxZ - radius) - pos.z;
-    const [x, z] = obstacles.move(pos.x, pos.z, dx, dz, radius);
+    const radius = 0.45;
+    let x: number, z: number;
+    if (overlookDeck) {
+      const nx = pos.x + v.x * dt;
+      const nz = pos.z + v.z * dt;
+      const odx = nx - overlookDeck.x;
+      const odz = nz - overlookDeck.z;
+      const d = Math.hypot(odx, odz);
+      if (d > overlookDeck.radius) {
+        const s = overlookDeck.radius / d;
+        x = overlookDeck.x + odx * s;
+        z = overlookDeck.z + odz * s;
+      } else {
+        x = nx;
+        z = nz;
+      }
+    } else {
+      const dx = MathUtils.clamp(pos.x + v.x * dt, m.xMin + radius, maxX - radius) - pos.x;
+      const dz = MathUtils.clamp(pos.z + v.z * dt, m.zMin + radius, maxZ - radius) - pos.z;
+      [x, z] = obstacles.move(pos.x, pos.z, dx, dz, radius);
+    }
     const distance = Math.hypot(x - pos.x, z - pos.z);
     if (dt > 0 && bike && distance < Math.abs(speed) * dt * 0.98) speed = Math.sign(speed) * (distance / dt);
 
@@ -419,7 +448,7 @@ export function createController(
       airPitch = MathUtils.damp(airPitch, 0, 12, dt);
     }
 
-    const groundY = ground(x, z);
+    const groundY = overlookDeck ? overlookDeck.deckY : ground(x, z);
     const y = groundY + hopY;
     if (dt > 0) v.y = (y - pos.y) / dt;
     pos.set(x, y, z);
@@ -492,9 +521,9 @@ export function createController(
       const boom = bike ? 5.2 : 4.2;
       const bx = -Math.sin(yaw) * boom * Math.cos(pitch),
         bz = Math.cos(yaw) * boom * Math.cos(pitch);
-      const hit = obstacles.hit(pos.x, pos.z, bx, bz, 0.18);
+      const hit = overlookDeck ? { t: 1 } : obstacles.hit(pos.x, pos.z, bx, bz, 0.18);
       target.set(pos.x + bx * hit.t, look.y + (0.42 + boom * Math.sin(pitch)) * hit.t, pos.z + bz * hit.t);
-      target.y = Math.max(target.y, ground(target.x, target.z) + 0.35);
+      target.y = Math.max(target.y, (overlookDeck ? overlookDeck.deckY : ground(target.x, target.z)) + 0.35);
       camera.position.copy(target);
     }
     look.y -= stagger * 1.2;
@@ -512,6 +541,7 @@ export function createController(
     clearSpot,
     resetInput: reset,
     teleport,
+    get overlook() { return overlookDeck; },
     setCharacter,
     /** Ignore movement input (a bike brakes to a stop), e.g. during a blackout. */
     setFrozen(value: boolean) {

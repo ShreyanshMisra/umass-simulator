@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { DEBUG_VIEWS } from '../src/engine/debug-views';
 
-const GRADING = ['pond_chapel', 'dubois', 'southwest', 'ohill_view', 'downtown_strip', 'aerial'] as const;
+const GRADING = ['pond_chapel', 'dubois', 'southwest', 'ohill_view', 'downtown_strip', 'aerial', 'mcguirk', 'garber', 'dubois_overlook', 'southwest_blossoms'] as const;
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = fileURLToPath(new URL('../docs/grader-shots/', import.meta.url));
 
@@ -63,6 +63,15 @@ try {
     summary[view] = await page.evaluate('window.__umass.ready.then(() => window.__umass.stats())');
     await page.screenshot({ path: `${out}${view}.png` });
     console.log(`${view}.png`, summary[view]);
+  }
+  if (!requested.length) {
+    for (const [name, view] of [['night_pond', 'pond_chapel'], ['night_mcguirk', 'mcguirk'], ['night_downtown', 'downtown_strip']] as const) {
+      await page.goto(`http://localhost:${port}/?debugCam=1&view=${view}`);
+      await page.waitForFunction('window.__umass', undefined, { timeout: 60000 });
+      summary[name] = await page.evaluate('window.__umass.ready.then(() => { window.__umass.setTimeOfDay("night"); return window.__umass.stats(); })');
+      await page.screenshot({ path: `${out}${name}.png` });
+      console.log(`${name}.png`, summary[name]);
+    }
   }
   await writeFile(`${out}views.json`, JSON.stringify({ capturedAt: new Date().toISOString(), views: summary }, null, 2));
 } finally {

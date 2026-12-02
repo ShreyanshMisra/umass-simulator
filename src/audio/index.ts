@@ -7,6 +7,7 @@ export interface AudioSystem {
   playGrabBeer(): void;
   playBottlePop(): void;
   playGulp(): void;
+  playBreakerClunk(): void;
   playGooseHonk(distance: number): void;
   dispose(): void;
 }
@@ -140,6 +141,11 @@ export function createSoundscape(): AudioSystem {
     playGulp() {
       effect(false, 195, 320, 0.085, 0.08);
       effect(false, 260, 115, 0.09, 0.12, 0.07);
+    },
+    playBreakerClunk() {
+      effect(true, 920, 140, 0.28, 0.06);
+      effect(false, 135, 48, 0.24, 0.085);
+      effect(false, 360, 740, 0.11, 0.07, 0.045);
     },
     playGooseHonk(distance: number) {
       if (!context || !ambience || muted || context.state !== 'running') return;

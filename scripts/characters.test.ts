@@ -52,7 +52,7 @@ test('spawn camera looks slightly upward, Cady double jumps, Makar leaves ice tr
     keyboard.dispatchEvent(Object.assign(new Event(type), { code }));
 
   try {
-    // 1. Default character is Sam the Minuteman and spawn camera tilts slightly upward.
+    // 1. Default character is Sam (student) and spawn camera tilts slightly upward.
     assert.equal(player.state.character, 'sam');
     assert.equal(player.state.selectedCharacter, 'sam');
     player.update(0);
@@ -60,7 +60,14 @@ test('spawn camera looks slightly upward, Cady double jumps, Makar leaves ice tr
     camera.getWorldDirection(dir);
     assert.ok(dir.y > 0.04, `expected upward camera tilt on spawn, got dir.y=${dir.y}`);
 
-    // 2. Single jump for Sam (mid-air Space does not re-trigger upward velocity).
+    // 1b. Switch to Sam the Minuteman mascot cleanly.
+    const studentCylCount = (player.model.children[1] as InstancedMesh).count;
+    player.setCharacter('minuteman');
+    player.update(1 / 60);
+    assert.equal(player.state.character, 'minuteman');
+    assert.notEqual((player.model.children[1] as InstancedMesh).count, studentCylCount);
+
+    // 2. Single jump for Sam / Minuteman (mid-air Space does not re-trigger upward velocity).
     key('keydown', 'Space');
     player.update(1 / 60);
     key('keyup', 'Space');

@@ -1,5 +1,5 @@
-/** Playable characters selectable in the ESC menu. */
-export type SelectableCharacterId = 'sam' | 'makar' | 'cady';
+/** Playable characters selectable in the ESC menu (4 total choices). */
+export type SelectableCharacterId = 'sam' | 'minuteman' | 'makar' | 'cady';
 
 /** All rendered character forms, including automatic McGuirk Stadium football gear. */
 export type CharacterId = SelectableCharacterId | 'football';

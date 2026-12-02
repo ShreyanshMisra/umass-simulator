@@ -111,6 +111,12 @@ function createCoolerGeometry(): BufferGeometry {
   return merged;
 }
 
+export interface SecondaryPrompt {
+  action: string;
+  detail: string;
+  trigger: () => void;
+}
+
 export function createBarInteractions(
   player: Controller,
   markers: readonly Marker[],
@@ -119,6 +125,7 @@ export function createBarInteractions(
   overlay: DrunkOverlay,
   inputPaused = () => false,
   anchors: readonly LandmarkAnchor[] = [],
+  secondaryInteract?: () => SecondaryPrompt | undefined,
 ) {
   const state = player.state;
   const spots: Spot[] = [];
@@ -264,6 +271,9 @@ export function createBarInteractions(
         grabFrom(near);
         eConsumedByGrab = true;
       }
+    } else if (secondaryInteract?.() && state.carriedBeers === 0) {
+      secondaryInteract()!.trigger();
+      eConsumedByGrab = true;
     } else if (state.carriedBeers > 0) {
       eDrinkActive = true;
       drinkClock = 0;
@@ -290,6 +300,7 @@ export function createBarInteractions(
 
   function promptAction() {
     if (near) grabFrom(near);
+    else if (secondaryInteract?.() && state.carriedBeers === 0) secondaryInteract()!.trigger();
     else if (state.carriedBeers > 0) startDrinkNow();
   }
 
@@ -380,12 +391,15 @@ export function createBarInteractions(
     });
 
     if (blackoutClock >= 0) return;
+    const extra = !near ? secondaryInteract?.() : undefined;
     if ((eDrinkActive || autoDrinking) && state.carriedBeers > 0) {
       overlay.showPrompt('Drinking Beer', `${state.carriedBeers} in hand`, drinkClock);
     } else if (near) {
       const action = overlay.touch ? 'Grab Beer' : state.carriedBeers > 0 ? '[E] Grab / Hold Drink' : '[E] Grab Beer';
       const detail = state.carriedBeers > 0 ? `${near.name} (${state.carriedBeers} in hand)` : near.name;
       overlay.showPrompt(action, detail, 0);
+    } else if (extra && state.carriedBeers === 0) {
+      overlay.showPrompt(extra.action, extra.detail, 0);
     } else if (state.carriedBeers > 0) {
       const action = overlay.touch ? 'Drink Beer' : 'Hold [E] Drink Beer';
       overlay.showPrompt(action, `${state.carriedBeers} in hand`, 0);

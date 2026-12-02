@@ -45,7 +45,7 @@ export function createPerfMonitor(
     return { gpuMs, calls, triangles, glError: gl.getError() };
   }
 
-  Object.assign(window, { __umassBench: bench });
+  Object.assign(window, { __umassBench: bench, bench });
 
   const enabled = new URLSearchParams(search).get('perf') === '1';
   if (!enabled) {
@@ -56,7 +56,9 @@ export function createPerfMonitor(
       endFrame(_shadowUpdates: number) {},
       snapshot(): PerfSnapshot | undefined { return undefined; },
       dispose() {
-        delete (window as { __umassBench?: unknown }).__umassBench;
+        const w = window as { __umassBench?: unknown; bench?: unknown };
+        delete w.__umassBench;
+        delete w.bench;
       },
     };
   }
@@ -133,8 +135,10 @@ export function createPerfMonitor(
     snapshot: () => latest,
     dispose() {
       hud.remove();
-      delete (window as { __umassPerf?: unknown; __umassBench?: unknown }).__umassPerf;
-      delete (window as { __umassPerf?: unknown; __umassBench?: unknown }).__umassBench;
+      const w = window as { __umassPerf?: unknown; __umassBench?: unknown; bench?: unknown };
+      delete w.__umassPerf;
+      delete w.__umassBench;
+      delete w.bench;
     },
   };
 }

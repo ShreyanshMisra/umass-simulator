@@ -47,6 +47,25 @@ function prepare(data: TerrainData) {
     const sheet: Sheet = place.kind === 'venue' || place.kind === 'downtown' ? 'downtown' : 'campus';
     return { ...place, anchor, sheet, shape: outline([place.polygon]) };
   });
+  const viewpoints: { id: string; name: string; kind: string; sheet: Sheet; anchor: Point }[] = [
+    { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', kind: 'viewpoint', sheet: 'campus', anchor: [-126.4, -158] },
+    { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', kind: 'viewpoint', sheet: 'campus', anchor: [554, -246] },
+    { id: 'mcguirk-press-box', name: 'McGuirk Press Box', kind: 'viewpoint', sheet: 'campus', anchor: [-832, 1256] },
+    { id: 'amherst-town-common', name: 'Amherst Town Common', kind: 'downtown', sheet: 'downtown', anchor: [604, 1458] },
+  ];
+  for (const vp of viewpoints) {
+    if (places.some(p => p.id === vp.id)) continue;
+    const [ax, az] = vp.anchor;
+    places.push({
+      id: vp.id,
+      name: vp.name,
+      kind: vp.kind,
+      polygon: [[[ax - 8, az - 8], [ax + 8, az - 8], [ax + 8, az + 8], [ax - 8, az + 8]]],
+      anchor: vp.anchor,
+      sheet: vp.sheet,
+      shape: new Path2D(),
+    });
+  }
   return { woods, buildings, pond, roads, lanes, walks, places };
 }
 
@@ -66,11 +85,12 @@ export function createCampusMap(
   data: TerrainData,
   discovered: ReadonlySet<string>,
   onTravel?: (target: MapTravelTarget) => void,
+  onShareLink?: (nearestId: string) => string,
 ) {
   const dialog = document.createElement('dialog');
   dialog.className = 'campus-map';
   dialog.setAttribute('aria-label', 'Campus and downtown map');
-  dialog.innerHTML = `<header><h2>Amherst field map</h2><button type="button" data-close aria-label="Close map">Close ×</button></header>
+  dialog.innerHTML = `<header><h2>Amherst field map</h2><div class="map-header-actions"><button type="button" data-share title="Copy shareable link to your current spot &amp; time">Share Link</button><button type="button" data-close aria-label="Close map">Close ×</button></div></header>
     <nav aria-label="Map sheets"><button type="button" data-sheet="campus">UMass campus</button><button type="button" data-sheet="downtown">Downtown Amherst</button></nav>
     <div class="map-frame"><canvas role="img"></canvas><i class="map-player" aria-hidden="true"></i>
     <span class="map-north" aria-label="North is up">▲<br>N</span></div>
@@ -201,6 +221,24 @@ export function createCampusMap(
     else { sheet = x > 0 && z >= 885 ? 'downtown' : 'campus'; dialog.showModal(); draw(); }
   }
   dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = toggle;
+  const shareBtn = dialog.querySelector<HTMLButtonElement>('[data-share]')!;
+  let shareTimer: ReturnType<typeof setTimeout> | undefined;
+  shareBtn.onclick = () => {
+    if (!onShareLink) return;
+    layers ??= prepare(data);
+    let nearestId = 'campus-pond';
+    let bestSq = Infinity;
+    for (const p of layers.places) {
+      const [ax, az] = p.anchor;
+      const d = (ax - x) ** 2 + (az - z) ** 2;
+      if (d < bestSq) { bestSq = d; nearestId = p.id; }
+    }
+    const url = onShareLink(nearestId);
+    void navigator.clipboard?.writeText(url).catch(() => undefined);
+    shareBtn.textContent = 'Copied!';
+    clearTimeout(shareTimer);
+    shareTimer = setTimeout(() => { shareBtn.textContent = 'Share Link'; }, 1600);
+  };
   const resize = new ResizeObserver(draw);
   resize.observe(frame);
   return {
@@ -213,6 +251,6 @@ export function createCampusMap(
       if (drawnCount !== discovered.size) draw();
       else if (moved) moveArrow();
     },
-    dispose() { resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
+    dispose() { clearTimeout(shareTimer); resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
   };
 }

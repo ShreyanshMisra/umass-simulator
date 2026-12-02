@@ -152,10 +152,70 @@ export function createAvatar() {
   }
 
   // =========================================================================
-  // 1) SAM THE MINUTEMAN (Default campus mascot — sculpted jaw, tricorn hat, colonial vest)
+  // 0) SAM (Default UMass Amherst student: maroon hoodie, backpack, jeans, cap)
   // =========================================================================
   {
     const { piece, rod } = addBuilder('sam');
+    const S_MAROON = '#881c1c';
+    const SKIN = '#c88e66';
+    const JEANS = '#2c3d55';
+    const HAIR = '#2f241d';
+
+    piece(torso, 0, S_MAROON, 0, 0.25, 0, 0.21, 0.29, 0.145);
+    piece(torso, 3, S_MAROON, 0, 0.04, 0, 0.34, 0.08, 0.22);
+    piece(torso, 3, '#6e1414', 0, 0.14, -0.132, 0.20, 0.12, 0.03);
+    piece(torso, 0, '#721616', 0, 0.45, 0.06, 0.15, 0.08, 0.13);
+    piece(torso, 1, CREAM, -0.045, 0.36, -0.135, 0.009, 0.14, 0.009);
+    piece(torso, 1, CREAM, 0.045, 0.36, -0.135, 0.009, 0.14, 0.009);
+    piece(torso, 3, CREAM, 0, 0.30, -0.141, 0.21, 0.04, 0.015);
+    piece(torso, 3, '#3c4839', 0, 0.24, 0.17, 0.28, 0.34, 0.13);
+    piece(torso, 3, '#52604c', 0, 0.17, 0.24, 0.22, 0.16, 0.04);
+    piece(torso, 3, '#c89e64', 0, 0.34, 0.23, 0.10, 0.03, 0.03);
+    for (const s of [-1, 1]) {
+      piece(torso, 3, '#2d342b', s * 0.12, 0.26, -0.01, 0.045, 0.34, 0.25);
+    }
+
+    piece(headGroup, 1, SKIN, 0, -0.05, 0, 0.062, 0.11, 0.062);
+    piece(headGroup, 0, SKIN, 0, 0.10, 0, 0.135, 0.155, 0.14);
+    piece(headGroup, 0, SKIN, -0.132, 0.09, 0.01, 0.025, 0.038, 0.028);
+    piece(headGroup, 0, SKIN, 0.132, 0.09, 0.01, 0.025, 0.038, 0.028);
+    piece(headGroup, 0, HAIR, 0, 0.13, 0.04, 0.138, 0.115, 0.118);
+    for (const s of [-1, 1]) {
+      piece(headGroup, 0, '#1e1b18', s * 0.046, 0.11, -0.132, 0.016, 0.019, 0.012);
+      piece(headGroup, 3, HAIR, s * 0.046, 0.138, -0.131, 0.036, 0.010, 0.012);
+    }
+    piece(headGroup, 0, '#b57852', 0, 0.085, -0.145, 0.018, 0.022, 0.020);
+    piece(headGroup, 3, '#8b4d3e', 0, 0.038, -0.132, 0.048, 0.012, 0.012);
+    piece(headGroup, 0, S_MAROON, 0, 0.18, 0.005, 0.142, 0.088, 0.145);
+    piece(headGroup, 0, CREAM, 0, 0.258, 0.005, 0.018, 0.012, 0.018);
+    piece(headGroup, 3, S_MAROON, 0, 0.158, -0.145, 0.18, 0.018, 0.14).rotation.x = 0.12;
+    piece(headGroup, 3, CREAM, 0, 0.185, -0.132, 0.055, 0.035, 0.012);
+
+    for (const [i, leg] of legs.entries()) {
+      const shin = shins[i]!;
+      rod(leg, [0, 0, 0], [0, -thighLen, 0], 0.078, JEANS);
+      piece(leg, 0, JEANS, 0, -thighLen, 0, 0.072, 0.072, 0.072);
+      rod(shin, [0, 0, 0], [0, -shinLen, 0], 0.064, JEANS);
+      piece(shin, 3, S_MAROON, 0, -shinLen - 0.04, -0.04, 0.11, 0.075, 0.22);
+      piece(shin, 3, CREAM, 0, -shinLen - 0.085, -0.04, 0.116, 0.025, 0.23);
+      piece(shin, 3, CREAM, 0, -shinLen - 0.05, -0.145, 0.106, 0.045, 0.045);
+
+      const arm = arms[i]!;
+      const forearm = forearms[i]!;
+      piece(arm, 0, S_MAROON, 0, 0, 0, 0.07, 0.07, 0.07);
+      rod(arm, [0, 0, 0], [0, -upperArmLen, 0], 0.058, S_MAROON);
+      piece(arm, 0, S_MAROON, 0, -upperArmLen, 0, 0.054, 0.054, 0.054);
+      rod(forearm, [0, 0, 0], [0, -forearmLen, 0], 0.048, S_MAROON);
+      piece(forearm, 3, CREAM, 0, -forearmLen + 0.015, 0, 0.088, 0.026, 0.088);
+      piece(forearm, 0, SKIN, 0, -forearmLen - 0.04, -0.01, 0.045, 0.058, 0.038);
+    }
+  }
+
+  // =========================================================================
+  // 1) SAM THE MINUTEMAN (Campus mascot — sculpted jaw, tricorn hat, colonial vest)
+  // =========================================================================
+  {
+    const { piece, rod } = addBuilder('minuteman');
     const PALE_MASK = '#ebe6dc';
     const BREECHES = '#e5dcc5';
     const BRASS = '#d9ac46';

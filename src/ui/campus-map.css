@@ -20,6 +20,7 @@
   background: #782525;
   border-bottom: 2px solid #532323;
 }
+.map-header-actions { display: flex; gap: 6px; align-items: center; }
 .campus-map h2 { margin: 0; font: bold 22px/1.1 Georgia, serif; }
 .campus-map button {
   padding: 5px 10px;

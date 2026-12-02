@@ -7,6 +7,7 @@ export interface TerrainUIActions {
   toggleMap: () => void;
   toggleMenu: () => void;
   toggleRecord: () => void;
+  snapPostcard: () => void;
   cycleTime: () => string | undefined;
   cycleQuality: () => string | undefined;
   hop: () => void;
@@ -77,6 +78,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   control('B', 'Bike', 'Mount or dismount bike', actions.toggleBike);
   control('V', 'View', 'Change camera view', actions.toggleView);
   control('M', 'Map', 'Open campus map', actions.toggleMap);
+  control('P', 'Snap', 'Save a PNG postcard snapshot [P]', actions.snapPostcard);
   control('R', '9:16', 'Toggle 9:16 recording frame', actions.toggleRecord);
   const timeBtn = control('T', 'Golden', 'Cycle time of day (Golden, Sunset, Night)', () => {
     const label = actions.cycleTime();
@@ -128,7 +130,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   const recHint = document.createElement('div');
   recHint.className = 'rec-hint';
   recHint.setAttribute('role', 'status');
-  recHint.textContent = touch ? 'Tap [R] or ESC to exit' : 'ESC / R to exit';
+  recHint.textContent = touch ? 'Tap [R] or ESC to exit' : 'ESC / R to exit · P to snap';
   recHint.hidden = true;
   let recTimer: ReturnType<typeof setTimeout> | undefined;
 

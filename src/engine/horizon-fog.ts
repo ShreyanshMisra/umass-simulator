@@ -1,4 +1,4 @@
-import { Color, Vector3, Vector4, type Material } from 'three';
+import { Color, Vector2, Vector3, Vector4, type Material } from 'three';
 
 export type TimeOfDay = 'golden' | 'sunset' | 'night';
 export const TIME_ORDER: readonly TimeOfDay[] = ['golden', 'sunset', 'night'];
@@ -95,6 +95,8 @@ export const HORIZON_FOG_UNIFORMS = {
   uWaterSky: { value: new Color(TIME_OF_DAY.golden.waterSky) },
   uShadowCenter: { value: new Vector3() },
   uShadowRadius: { value: 96 },
+  /** Stadium floodlight channels: x = McGuirk Alumni Stadium (0..1), y = Garber Field (0..1). */
+  uStadiumLights: { value: new Vector2(0, 0) },
 };
 
 export function applyAtmospherePreset(tod: TimeOfDay): AtmospherePreset {
@@ -146,6 +148,7 @@ export const HORIZON_FOG_GLSL = `
 const TWO_TONE_GLSL = `
   uniform vec3 uSunTint, uShadeMul, uBounce, uShadowCenter;
   uniform float uNight, uShadowRadius;
+  uniform vec2 uStadiumLights;
   float umassLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
   vec3 twoTone(vec3 albedo, vec3 n, float shadow) {
     float ndl = dot(n, uSunDir);
@@ -159,7 +162,13 @@ const TWO_TONE_GLSL = `
     float cap = 0.76 * umassLuma(sun) / max(umassLuma(shade), 1e-4);
     shade *= min(1.0, cap);
     sun *= mix(1.0, mix(0.88, 1.0, clamp(ndl, 0.0, 1.0)), wall);
-    return mix(shade, sun, lit);
+    vec3 col = mix(shade, sun, lit);
+    vec2 mcD = vFogWorldPos.xz - vec2(-765.5, 1256.1);
+    float mcWash = uStadiumLights.x * exp(-dot(mcD, mcD) * 0.00024);
+    vec2 gbD = vFogWorldPos.xz - vec2(-213.3, 227.1);
+    float gbWash = uStadiumLights.y * exp(-dot(gbD, gbD) * 0.00068);
+    col += albedo * vec3(1.0, 0.95, 0.82) * (mcWash + gbWash) * (0.28 + 0.65 * uNight);
+    return col;
   }
 `;
 

@@ -97,10 +97,23 @@ export interface LandmarkSystem {
   group: Group;
   /** World-space gameplay points recorded by the builders, e.g. sidewalk beer spots outside each bar. */
   markers: { landmark: string; kind: LandmarkMarker['kind']; position: V3 }[];
+  /** Distance-cull non-skyline landmarks beyond 1,600 m from the active camera. */
+  update(cameraPos: Vector3): void;
   /** Resolves when every hero has been built or has failed and kept its stand-in. */
   ready: Promise<void>;
   dispose(): void;
 }
+
+const TALL_SKYLINE_ANCHORS = new Set([
+  'du-bois',
+  'old-chapel',
+  'mcguirk-stadium',
+  'campus-center',
+  'fine-arts-center',
+  'mullins-center',
+  'lederle',
+  'southwest',
+]);
 
 export function createLandmarks(zones: ZonesData, ground: Ground, standInMaterial: Material,
   onChange: () => void, anisotropy = 4): LandmarkSystem {
@@ -109,6 +122,7 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
   const materials = createLandmarkMaterials(anisotropy);
   let disposed = false;
   const markers: LandmarkSystem['markers'] = [];
+  const built: { model: Group; x: number; z: number; tall: boolean }[] = [];
 
   const jobs = zones.landmarks.map(async anchor => {
     const geometry = standIn(zones, anchor, ground);
@@ -145,6 +159,7 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
         model.add(mesh);
       }
       group.add(model);
+      built.push({ model, x: anchor.x, z: anchor.z, tall: TALL_SKYLINE_ANCHORS.has(anchor.id) });
       model.updateMatrixWorld(true);
       for (const m of kit.markers) {
         const p = new Vector3(...m.position).applyMatrix4(model.matrixWorld);
@@ -161,9 +176,23 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
   });
   onChange();
 
+  const cullDistSq = 1600 * 1600;
+
   return {
     group,
     markers,
+    update(cameraPos: Vector3) {
+      const overview = cameraPos.y > 140;
+      for (const entry of built) {
+        if (overview || entry.tall) {
+          entry.model.visible = true;
+          continue;
+        }
+        const dx = entry.x - cameraPos.x;
+        const dz = entry.z - cameraPos.z;
+        entry.model.visible = dx * dx + dz * dz <= cullDistSq;
+      }
+    },
     ready: Promise.all(jobs).then(() => undefined),
     dispose() {
       disposed = true;

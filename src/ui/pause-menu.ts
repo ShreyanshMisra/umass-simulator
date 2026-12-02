@@ -25,10 +25,17 @@ const CHARACTERS: {
 }[] = [
   {
     id: 'sam',
+    name: 'Sam',
+    desc: 'UMass maroon hoodie, canvas backpack, jeans & baseball cap',
+    perk: 'Default UMass Student',
+    swatches: ['#881c1c', '#2c3d55', '#f4ebd9'],
+  },
+  {
+    id: 'minuteman',
     name: 'Sam the Minuteman',
-    desc: 'UMass maroon tricorn hat, colonial waistcoat & mascot gloves',
-    perk: 'Default Campus Mascot',
-    swatches: ['#7d161a', '#f3f2ee', '#d9ac46'],
+    desc: 'Maroon tricorn hat, sculpted mascot jaw, waistcoat & gloves',
+    perk: 'Campus Colonial Mascot',
+    swatches: ['#7d161a', '#ebe6dc', '#d9ac46'],
   },
   {
     id: 'makar',
@@ -53,8 +60,9 @@ const CONTROLS: [string, string][] = [
   ['Drag Mouse', 'Orbit Camera'],
   ['B', 'Bike (Hold S to Reverse Slowly)'],
   ['V', 'First / Third-Person View'],
-  ['E', 'Grab Beer / Hold to Drink'],
-  ['M', 'Campus Map & Fast Travel'],
+  ['E', 'Beer Cooler · Stadium Lights · Overlook Lift'],
+  ['M', 'Campus Map, Viewpoints & Share Link'],
+  ['P', 'Save Postcard PNG Snapshot'],
   ['T / Q / N / R', 'Time · Quality · Audio · 9:16 Frame'],
   ['ESC', 'Open / Close Menu'],
 ];

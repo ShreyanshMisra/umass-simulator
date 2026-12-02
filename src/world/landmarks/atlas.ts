@@ -681,7 +681,11 @@ function patchSurface(material: MeshLambertMaterial, tiled: boolean) {
            }
            vec2 wf = fract(vMapUv);
            float winMask = step(0.14, wf.x) * step(wf.x, 0.86) * step(0.18, wf.y) * step(wf.y, 0.86);
-           totalEmissiveRadiance += diffuseColor.rgb * (max(vSurface.y, 0.0) * (1.0 + uNight * 1.1) + max(-vSurface.y, 0.0) * uNight * (1.0 - step(abs(tid - 13.0), 0.1)))
+           float isFlood = step(2.5, -vSurface.y);
+           float floodOn = vFogWorldPos.z > 700.0 ? uStadiumLights.x : uStadiumLights.y;
+           float nightWindow = max(-vSurface.y, 0.0) * uNight * (1.0 - step(abs(tid - 13.0), 0.1)) * (1.0 - isFlood);
+           float floodGlow = isFlood * floodOn * (2.2 + uNight * 2.6);
+           totalEmissiveRadiance += diffuseColor.rgb * (max(vSurface.y, 0.0) * (1.0 + uNight * 1.1) + nightWindow + floodGlow)
              + vec3(1.0, 0.78, 0.42) * min(1.0, winTile) * winMask * uNight * 0.48;`
         : `#include <emissivemap_fragment>
            totalEmissiveRadiance += diffuseColor.rgb * (vSurface.y * (1.0 + uNight * 1.3) + uNight * 0.12);`);

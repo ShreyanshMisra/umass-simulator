@@ -13,6 +13,7 @@ const ui = mountTerrainUI(container, {
   toggleMap: () => engine?.toggleMap(),
   toggleMenu: () => engine?.toggleMenu(),
   toggleRecord: () => engine?.toggleRecord(),
+  snapPostcard: () => engine?.snapPostcard(),
   cycleTime: () => engine?.cycleTimeOfDay(),
   cycleQuality: () => engine?.cycleQuality(),
   hop: () => engine?.hop(),
@@ -46,6 +47,7 @@ async function start(mount: HTMLElement) {
         return label;
       },
       toggleMute: ui.toggleMute,
+      syncTimeLabel: ui.setTimeLabel,
       getTimeLabel: ui.getTimeLabel,
       getQualityLabel: ui.getQualityLabel,
       isMuted: ui.isMuted,
@@ -65,6 +67,7 @@ async function start(mount: HTMLElement) {
       .then(texture => { if (texture && !controller.signal.aborted) active.setGroundOrtho(texture); })
       .catch(() => undefined);
     if (engine.debugView) exposeDebugHooks(engine, ortho);
+    else if (new URLSearchParams(location.search).get('launch') === '1') exposeLaunchHooks(engine, ortho);
   } catch (error) {
     if (controller.signal.aborted) return;
     controller.abort();
@@ -88,6 +91,26 @@ function exposeDebugHooks(active: NonNullable<typeof engine>, ortho: Promise<voi
       setTimeOfDay: active.setTimeOfDay,
       stats: () => ({ ...active.renderer.info.render, geometries: active.renderer.info.memory.geometries }),
       markers: () => active.landmarkMarkers(),
+    },
+  });
+}
+
+/** Hooks for automated Playwright launch clip capture (live UI intact). */
+function exposeLaunchHooks(active: NonNullable<typeof engine>, ortho: Promise<void>) {
+  const ready = Promise.all([active.whenLandmarksReady(), ortho]).then(() => undefined);
+  Object.assign(window, {
+    __umass: {
+      ready,
+      teleport: active.teleport,
+      teleportExact: active.teleportExact,
+      setCharacter: active.setCharacter,
+      setTimeOfDay: (tod: Parameters<typeof active.setTimeOfDay>[0]) => {
+        active.setTimeOfDay(tod);
+        ui.setTimeLabel(tod === 'golden' ? 'Golden' : tod === 'sunset' ? 'Sunset' : 'Night');
+      },
+      markers: () => active.landmarkMarkers(),
+      playerState: () => active.playerState(),
+      stats: () => ({ ...active.renderer.info.render, geometries: active.renderer.info.memory.geometries }),
     },
   });
 }

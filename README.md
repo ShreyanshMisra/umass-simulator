@@ -2,7 +2,7 @@
 
 A peaceful exploration game set across UMass Amherst and Downtown Amherst in the fall.
 
-<img width="1100" height="650" alt="image" src="https://github.com/user-attachments/assets/e78e814c-c063-4361-9e7b-b3badac592fa" />
+<img width="1280" height="720" alt="pond_chapel" src="https://github.com/user-attachments/assets/1fdf8f86-ed3c-4793-a70e-06d97f1794ec" />
 
 Not affiliated with or endorsed by UMass. Just a cool project. 
 

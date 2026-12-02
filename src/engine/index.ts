@@ -1,4 +1,4 @@
-import { MathUtils, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { MathUtils, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { createSoundscape } from '../audio';
 import { createFoliage } from '../world/foliage';
@@ -42,6 +42,7 @@ export function createEngine(container: HTMLElement) {
   let landmarks: ReturnType<typeof createLandmarks> | undefined;
   let pond: ReturnType<typeof createPond> | undefined;
   let foliage: ReturnType<typeof createFoliage> | undefined;
+  let groundOrtho: Texture | undefined;
   let frame = 0;
   const debugView = readDebugView(location.search);
   const debugLook = new Vector3();
@@ -117,6 +118,14 @@ export function createEngine(container: HTMLElement) {
     /** Sidewalk beer spots and other points the hero builders recorded (world space). */
     landmarkMarkers: () => landmarks?.markers ?? [],
     requestRender,
+    /** Apply the baked aerial to the campus ground once it has decoded. */
+    setGroundOrtho(texture: Texture) {
+      if (!world) throw new Error('Terrain is not initialized.');
+      groundOrtho?.dispose();
+      groundOrtho = texture;
+      world.setGroundOrtho(texture);
+      requestRender();
+    },
     setTerrain(data: TerrainData) {
       const { campus, surroundings, roadsPaths, buildings, zones } = data;
       if (world) throw new Error('Terrain already initialized.');
@@ -157,6 +166,7 @@ export function createEngine(container: HTMLElement) {
       landmarks?.dispose();
       architecture?.dispose();
       world?.dispose();
+      groundOrtho?.dispose();
       ring?.geometry.dispose();
       ring?.material.dispose();
       lighting.dispose();

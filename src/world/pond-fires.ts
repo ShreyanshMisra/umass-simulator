@@ -6,7 +6,7 @@ import {
 import type { Point } from './geodata';
 
 // Open patches on the west, east and north banks, checked against both road widths and footprints.
-const BANKS: Point[] = [[-4, -41], [39, -68], [4, -217], [-16, -137]];
+export const BANKS: Point[] = [[-4, -41], [39, -68], [4, -217], [-16, -137]];
 const TAU = Math.PI * 2;
 
 export function createBankFires(ground: (x: number, z: number) => number) {

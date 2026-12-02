@@ -2,7 +2,7 @@ import { sampleGrid, sampleHeight } from './elevation';
 import type { HeightmapMetadata, Point, Polygon } from './geodata';
 
 /** A negative distance is outside this ring. The sign is independent of winding. */
-function ringDistance(x: number, z: number, ring: Point[]): number {
+export function ringDistance(x: number, z: number, ring: Point[]): number {
   let inside = false;
   let nearestSq = Infinity;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {

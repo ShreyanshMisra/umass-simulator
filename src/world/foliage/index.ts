@@ -55,10 +55,16 @@ export function createFoliage(
   const meshes = SPECIES.map((species) => {
     const batch = trees.filter((t) => t.species === species);
     const mesh = new InstancedMesh(createTreeGeometry(species), material, batch.length);
-    batch.forEach(({ x, z }, i) => {
+    const naturalHeight = mesh.geometry.boundingBox!.max.y;
+    batch.forEach(({ x, z, canopyHeight }, i) => {
       pose.position.set(x, ground(x, z) - 0.15, z);
       pose.rotation.y = random() * Math.PI * 2;
-      pose.scale.setScalar(0.65 + 0.48 * random());
+      const variation = 0.65 + 0.48 * random();
+      const heightScale = canopyHeight > 0 ? (canopyHeight + 0.15) / naturalHeight : variation;
+      // Crowns grow more slowly in width than height. Preserve clearance
+      // around roads when a tall mature tree occupies one planting site.
+      const crownScale = canopyHeight > 0 ? Math.sqrt(heightScale) : variation;
+      pose.scale.set(crownScale, heightScale, crownScale);
       pose.updateMatrix();
       mesh.setMatrixAt(i, pose.matrix);
       mesh.setColorAt(i, canopyColor(species, random));

@@ -37,6 +37,7 @@ docs/grader-shots/**
 node_modules/
 dist/
 .cache/
+__pycache__/
 .vite/
 coverage/
 playwright-report/

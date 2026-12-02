@@ -5,7 +5,6 @@ A peaceful exploration game set across UMass Amherst and Downtown Amherst in the
 Not affiliated with or endorsed by UMass. Just a cool project. 
 
 ## Features
-
 - Explore UMass Amherst in the fall with real terrain elevation and drifting autumn leaves.
 - Walk around or hop on a bike anytime to explore the campus, residential areas, or downtown. 
 - Visit iconic landmarks like the W.E.B. Du Bois Library, Old Chapel, and Mullins Center.
@@ -13,7 +12,6 @@ Not affiliated with or endorsed by UMass. Just a cool project.
 - Grab a couple drinks at the bars in downtown. Drinking beers fills up your drunk bar, but don't drink too many or you'll black out and respawn somewhere on campus. 
 
 ## Controls
-
 | Key | Action |
 | :--- | :--- |
 | `W A S D` / Arrows | Walk / Steer |
@@ -25,9 +23,9 @@ Not affiliated with or endorsed by UMass. Just a cool project.
 | `R` | Toggle 9:16 Recording Mode (hides HUD) |
 | `N` | Mute / Unmute audio |
 
-## Inspiration
 
-Huge shoutout to the people who sparked this whole wave of browser-based 3D campus sims. [@thijs](https://x.com/thijs) popularized bringing real-world places to life in browser simulators and [@matthewyuart](https://x.com/matthewyuart) created [Stanford Simulator](https://stanfordsimulator.com/) which kicked off the university simulator trend and inspired building one for UMass. There's a couple other popular ones floating around but I've really enjoyed [MIT Simulator](https://x.com/AydenSoderblom/status/2127856396805021737), [Berkeley Simulator](https://x.com/rikh1l/status/2127312116453687791), [Vanderbuilt Simulator](https://x.com/sefika_ozturk_/status/2127309992768508332), [UW Madison Simulator](https://x.com/caden_mcmann/status/2127500234121183513), and of course my life inspiration [Grand Theft Allston](https://gta7.sebland.com/). 
+## Inspiration
+Huge shoutout to the people who sparked this whole wave of browser-based 3D campus sims. [@thijs](https://x.com/thijs) popularized bringing real-world places to life in browser simulators and [@matthewyuart](https://x.com/matthewyuart) created [Stanford Simulator](https://stanfordsimulator.com/) which kicked off the university simulator trend and inspired building one for UMass. There's a couple other popular ones floating around but I've really enjoyed [MIT Simulator](https://x.com/AydenSoderblom/status/2127856396805021737), [Berkeley Simulator](https://x.com/rikh1l/status/2127312116453687791), [Vanderbuilt Simulator](https://x.com/sefika_ozturk_/status/2127309992768508332), [UW Madison Simulator](https://x.com/caden_mcmann/status/2127500234121183513), [Harvard Simulator](https://x.com/dev1niscoool/status/2127886660948144376), and of course my life inspiration [Grand Theft Allston](https://gta7.sebland.com/). 
 
 ## Tech Stack
 Three.js, TypeScript, Vite, OpenStreetMap, aUSGS elevation data

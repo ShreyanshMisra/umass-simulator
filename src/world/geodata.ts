@@ -15,6 +15,15 @@ export interface HeightmapMetadata {
   baseElevationM: number;
   format: 'float32-le-north-to-south';
   source: string;
+  lidar?: {
+    project: string;
+    sourceGeoTiff: string;
+    nativeResolutionM: number;
+    verticalDatum: string;
+    acquiredFrom: string;
+    acquiredThrough: string;
+    imageServerRasterId: number;
+  };
 }
 
 export type Archetype = 'southwest_tower' | 'southwest_lowrise' | 'northeast_brick'
@@ -25,6 +34,8 @@ export interface BuildingFootprint {
   name?: string;
   polygon: Polygon;
   height: number;
+  heightSource?: 'usgs-lidar-p90' | 'osm-or-archetype';
+  preLidarHeight?: number;
   archetype: Archetype;
   use?: string;
   roof?: string;

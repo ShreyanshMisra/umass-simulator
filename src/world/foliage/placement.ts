@@ -19,7 +19,7 @@ function inside(x: number, z: number, ring: Point[]) {
   return hit;
 }
 
-type PlacementData = Pick<TerrainData, 'roadsPaths' | 'buildings' | 'zones'> & {
+type PlacementData = Pick<TerrainData, 'roadsPaths' | 'buildings' | 'zones' | 'canopyTrees'> & {
   campus: Pick<TerrainData['campus'], 'metadata'>;
 };
 
@@ -33,15 +33,26 @@ export function forestSites(data: PlacementData, clearings: readonly Point[] = [
   const sites = Array.from({ length: cols * rows }, (_, i) => ({
     x: xMin + ((i % cols) + 0.2 + random() * 0.6) * cell,
     z: zMin + (Math.floor(i / cols) + 0.2 + random() * 0.6) * cell,
+    canopyHeight: 0,
     weight: 1,
     blocked: false,
     rank: -Math.log(1 - random()),
   }));
+  function cellAt(x: number, z: number) {
+    const col = Math.floor((x - xMin) / cell);
+    const row = Math.floor((z - zMin) / cell);
+    if (col >= 0 && col < cols && row >= 0 && row < rows) return sites[row * cols + col];
+  }
+  for (const [x, z, height] of data.canopyTrees ?? []) {
+    const site = cellAt(x, z);
+    if (site && height > site.canopyHeight) Object.assign(site, { x, z, canopyHeight: height });
+  }
   for (const [x, z] of data.zones.mappedTrees ?? []) {
-    const c = Math.floor((x - xMin) / cell),
-      r = Math.floor((z - zMin) / cell);
-    if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-    Object.assign(sites[r * cols + c]!, { x, z, rank: 0 });
+    const site = cellAt(x, z);
+    if (!site) continue;
+    // Keep mapped trunks; only borrow a nearby crown measurement.
+    if (Math.hypot(x - site.x, z - site.z) > cell / 2) site.canopyHeight = 0;
+    Object.assign(site, { x, z, rank: 0 });
   }
   type Site = (typeof sites)[number];
   function visit(left: number, top: number, right: number, bottom: number, fn: (s: Site) => void) {
@@ -104,9 +115,15 @@ export function forestSites(data: PlacementData, clearings: readonly Point[] = [
         way.name === 'North Pleasant Street' ? 10 : 0,
       );
   for (const p of clearings) segment(p, p, 7);
-  // Exponential ranks sample without replacement in proportion to each site’s weight.
+  // Prefer surveyed trunks and measured crowns across the whole map. Woodland
+  // density weights guide the procedural fill where the survey has gaps.
+  function priority(site: Site) {
+    if (site.rank === 0) return 0;
+    return site.canopyHeight > 0 ? 1 : 2;
+  }
   return sites
-    .filter((s) => !s.blocked)
-    .sort((a, b) => a.rank / a.weight - b.rank / b.weight)
+    .filter(s => !s.blocked)
+    .sort((a, b) => priority(a) - priority(b) ||
+      (a.canopyHeight > 0 ? a.rank - b.rank : a.rank / a.weight - b.rank / b.weight))
     .slice(0, 3600);
 }

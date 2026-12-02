@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, Mesh, type Texture } from 'three';
 import type { HeightmapMetadata, Point, RoadsPathsData } from './geodata';
 import { createGroundMaterial, terrainColor } from './terrain-palette';
 import { createRoadMeshes } from './terrain-roads';
@@ -128,7 +128,11 @@ function createGround(samples: Float32Array, meta: HeightmapMetadata, sampler: T
   geometry.setIndex(new BufferAttribute(indices, 1));
   if (cutouts.length) cutGround(geometry, cutouts);
   geometry.computeBoundingSphere();
-  const mesh = new Mesh(geometry, createGroundMaterial());
+  // The baked aerial covers exactly the grid's outer sample centres, north row first.
+  const material = createGroundMaterial({
+    xMin: meta.xMin, zMin: meta.zMin, width: meta.stepX * (width - 1), depth: meta.stepZ * (height - 1),
+  });
+  const mesh = new Mesh(geometry, material);
   mesh.name = 'Campus terrain';
   mesh.receiveShadow = true;
   return mesh;
@@ -145,6 +149,8 @@ export function createTerrainSystem(samples: Float32Array, meta: HeightmapMetada
   return {
     object,
     sampler,
+    /** Blend the graded MassGIS aerial into the campus ground (no effect on roads or water). */
+    setGroundOrtho(texture: Texture) { ground.material.setOrtho(texture); },
     dispose() {
       for (const mesh of [ground, ...roads]) {
         mesh.geometry.dispose();

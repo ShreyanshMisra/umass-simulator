@@ -5,3 +5,9 @@ https://opendatacommons.org/licenses/odbl/1-0/
 
 Terrain elevation from the U.S. Geological Survey, 3D Elevation Program (3DEP).
 https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer
+
+Campus bare earth, roof heights and canopy heights use USGS 3DEP MA_Western_B24 (2024). Roof and tree heights are local estimates derived from classified point returns.
+https://apps.nationalmap.gov/lidar-explorer/
+
+Aerial ground image: MassGIS (Bureau of Geographic Information), Commonwealth of Massachusetts, 2023 leaf-off orthophotography.
+https://www.mass.gov/info-details/massgis-data-2023-aerial-imagery

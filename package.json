@@ -12,7 +12,10 @@
     "fetch:osm": "tsx scripts/fetch-osm.ts",
     "bake:world": "tsx scripts/bake-world.ts",
     "test": "tsx --test scripts/*.test.ts",
-    "snap:views": "tsx scripts/snap-views.ts"
+    "snap:views": "tsx scripts/snap-views.ts",
+    "upgrade:dem": "tsx scripts/upgrade-lidar-dem.ts",
+    "enrich:lidar": "tsx scripts/enrich-lidar-heights.ts",
+    "bake:ortho": "tsx scripts/bake-ortho-ground.ts"
   },
   "dependencies": {
     "three": "^0.180.0"
@@ -25,6 +28,7 @@
     "geotiff": "^3.0.5",
     "osmtogeojson": "^3.0.0-beta.5",
     "polygon-clipping": "^0.15.7",
+    "sharp": "^0.35.6",
     "tsx": "^4.20.6",
     "typescript": "~5.9.3",
     "vite": "^6.4.1"

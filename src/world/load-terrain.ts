@@ -1,3 +1,4 @@
+import { SRGBColorSpace, Texture } from 'three';
 import type { BuildingFootprint, HeightmapMetadata, RoadsPathsData, ZonesData } from './geodata';
 
 export interface TerrainGrid {
@@ -5,7 +6,10 @@ export interface TerrainGrid {
   samples: Float32Array;
 }
 
+export type CanopyTree = [x: number, z: number, heightM: number];
+
 export interface TerrainData {
+  canopyTrees?: CanopyTree[];
   buildings: BuildingFootprint[];
   campus: TerrainGrid;
   surroundings: TerrainGrid;
@@ -38,14 +42,51 @@ export async function loadTerrainData(signal: AbortSignal): Promise<TerrainData>
     }
     return { samples, metadata };
   }
-  const [campus, surroundings, roadsPaths, buildings, zones] = await Promise.all([
+  async function loadCanopy(): Promise<CanopyTree[]> {
+    const response = await fetch(new URL('tree-canopy.json', base), { signal });
+    // Older baked worlds predate the canopy layer. Static SPA servers can also
+    // return their HTML index for a missing file.
+    if (response.status === 404) return [];
+    if (!response.ok) throw new Error(`Failed to load tree canopy (${response.status}).`);
+    if (response.headers.get('content-type')?.includes('text/html')) return [];
+    const { trees } = await response.json();
+    if (!Array.isArray(trees) || !trees.every(tree => Array.isArray(tree) && tree.length === 3 &&
+        tree.every(Number.isFinite) && tree[2] > 4)) throw new Error('Invalid canopy coordinates or height.');
+    return trees;
+  }
+  const [campus, surroundings, roadsPaths, buildings, zones, canopyTrees] = await Promise.all([
     loadGrid('heightmap'), loadGrid('surroundings'),
     asset('roads-paths.json').then(r => r.json() as Promise<RoadsPathsData>),
     asset('buildings.json').then(r => r.json() as Promise<BuildingFootprint[]>),
-    asset('zones.json').then(r => r.json() as Promise<ZonesData>),
+    asset('zones.json').then(r => r.json() as Promise<ZonesData>), loadCanopy(),
   ]);
   if (!Array.isArray(zones.landmarks) || !Array.isArray(zones.landmarkFootprints)) throw new Error('Invalid landmark data.');
   if (!Array.isArray(roadsPaths.roads) || !Array.isArray(roadsPaths.pond)) throw new Error('Invalid road and pond data.');
   if (campus.metadata.baseElevationM !== surroundings.metadata.baseElevationM) throw new Error('Terrain elevation datums differ.');
-  return { campus, surroundings, roadsPaths, buildings, zones };
+  return { campus, surroundings, roadsPaths, buildings, zones, canopyTrees };
+}
+
+/**
+ * The baked MassGIS aerial for the ground shader, or undefined when it is not
+ * present. The WebP follows the repository's photo exclusion, so a fresh
+ * checkout has none until `npm run bake:ortho`; the ground then stays fully
+ * procedural. Rows run north to south, matching the terrain grid.
+ */
+export async function loadGroundOrtho(signal: AbortSignal, anisotropy = 4): Promise<Texture | undefined> {
+  const url = new URL(import.meta.env.BASE_URL + 'world/ground_ortho.webp', document.baseURI);
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return undefined;
+    const bitmap = await createImageBitmap(await response.blob(), { imageOrientation: 'from-image' });
+    const texture = new Texture(bitmap);
+    texture.flipY = false;
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = anisotropy;
+    texture.needsUpdate = true;
+    return texture;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    console.warn('Ground aerial unavailable; using procedural ground only.', error);
+    return undefined;
+  }
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { BuildingFootprint, HeightmapMetadata, Point, RoadsPathsData, ZonesData } from '../src/world/geodata';
@@ -15,13 +16,19 @@ const buildings = await json<BuildingFootprint[]>('buildings.json');
 const { roads, pond } = await json<RoadsPathsData>('roads-paths.json');
 const { zones, landmarks, landmarkFootprints } = await json<ZonesData>('zones.json');
 
-test('heightmap covers the exact bounds at 10 m spacing and preserves measured terrain relief', async () => {
+test('1 m lidar source covers the exact campus bounds on the 512-node grid and preserves relief', async () => {
   const meta = await json<HeightmapMetadata>('heightmap.json');
   const buffer = await readFile(join(world, 'heightmap.bin'));
   assert.deepEqual(meta.bounds, bounds);
   assert.deepEqual(meta.origin, origin);
   assert.equal(buffer.length, meta.width * meta.height * 4);
-  assert.ok(meta.stepX > 9.9 && meta.stepX <= 10 && meta.stepZ > 9.9 && meta.stepZ <= 10);
+  assert.equal(meta.width, 512);
+  assert.equal(meta.height, 512);
+  assert.equal(meta.lidar?.nativeResolutionM, 1);
+  assert.match(meta.lidar!.sourceGeoTiff, /\/Elevation\/1m\/Projects\//);
+  assert.match(meta.lidar!.verticalDatum, /NAVD 88/);
+  const scenery = await json<HeightmapMetadata>('surroundings.json');
+  assert.equal(scenery.baseElevationM, meta.baseElevationM);
   assert.ok(Math.abs(meta.xMin + meta.stepX * (meta.width - 1) - xMax) < 1e-7);
   assert.ok(Math.abs(meta.zMin + meta.stepZ * (meta.height - 1) - zMax) < 1e-7);
   const grid = Float32Array.from({ length: buffer.length / 4 }, (_, i) => buffer.readFloatLE(i * 4));
@@ -57,14 +64,19 @@ test('all 11 landmark anchors reference reserved footprints and retain distinct 
   }
 });
 
-test('all serialized geometry fits the map and combined world assets fit the 2 MB budget', async () => {
+test('all serialized geometry fits the map and world assets fit the Phase 3.5 delivery budgets', async () => {
   const check = ([x, z]: Point) => assert.ok(x >= xMin - 0.051 && x <= xMax + 0.051 &&
     z >= zMin - 0.051 && z <= zMax + 0.051);
   for (const road of roads) { assert.ok(road.points.length >= 2); road.points.forEach(check); }
   for (const polygon of [...buildings, ...landmarkFootprints, ...zones].map(b => b.polygon).concat(pond)) {
     for (const ring of polygon) { assert.ok(ring.length >= 3); ring.forEach(check); }
   }
-  const files = ['heightmap.bin', 'heightmap.json', 'buildings.json', 'roads-paths.json', 'zones.json', 'attribution.txt', 'surroundings.bin', 'surroundings.json'];
-  const sizes = await Promise.all(files.map(file => stat(join(world, file))));
-  assert.ok(sizes.reduce((sum, f) => sum + f.size, 0) < 2_000_000);
+  // The 512² Float32 terrain alone takes 1 MiB. Keep the wire budget for
+  // the whole bundle and a separate raw limit for static hosts without gzip.
+  const files = await readdir(world, { withFileTypes: true });
+  const assets = await Promise.all(files.filter(entry => entry.isFile()).map(entry => readFile(join(world, entry.name))));
+  const rawBytes = assets.reduce((sum, asset) => sum + asset.byteLength, 0);
+  const gzipBytes = assets.reduce((sum, asset) => sum + Math.min(asset.byteLength, gzipSync(asset).byteLength), 0);
+  assert.ok(rawBytes < 3_000_000, `${rawBytes} raw bytes`);
+  assert.ok(gzipBytes < 2_000_000, `${gzipBytes} encoded bytes`);
 });

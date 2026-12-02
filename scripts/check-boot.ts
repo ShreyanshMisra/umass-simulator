@@ -47,13 +47,23 @@ try {
     console.log(`[boot] ${view}: calls=${stats.calls}, tris=${stats.triangles}`);
   }
 
-  // 2. Boot normal play with ?perf=1, enter play, bike, run GPU bench, and toggle 9:16 mode.
+  // 2. Boot normal play with ?perf=1, verify Phase 5 title, enter play, bike, discover a zone, open map, run GPU bench, and toggle 9:16 mode.
   await page.goto(`http://localhost:${port}/?perf=1`);
   await page.waitForSelector('.title-play', { timeout: 60000 });
+  const titleText = await page.textContent('.title-lockup h1');
+  if (titleText?.trim() !== 'UMASS SIMULATOR') throw new Error(`Unexpected title: ${titleText}`);
   await page.click('.title-play');
   await page.waitForTimeout(80);
   await page.keyboard.press('Space');
   await page.waitForTimeout(100);
+
+  // Verify [M] Campus Map opens both sheets cleanly.
+  await page.keyboard.press('KeyM');
+  await page.waitForSelector('.campus-map[open]', { timeout: 5000 });
+  await page.click('[data-sheet="downtown"]');
+  await page.keyboard.press('KeyM');
+  await page.waitForTimeout(80);
+
   await page.keyboard.press('KeyB');
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(1000);

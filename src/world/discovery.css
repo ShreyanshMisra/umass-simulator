@@ -22,7 +22,7 @@
 .discovery-toast strong, .discovery-toast small { display: block; }
 .discovery-toast strong { letter-spacing: .055em; }
 .discovery-toast small { margin-top: 1px; color: #ddd0ac; font-size: 11px; }
-.discovery-toast[hidden], .debug-cam .discovery-toast { display: none; }
+.discovery-toast[hidden], .debug-cam .discovery-toast, body:has(.campus-map[open]) .discovery-toast { display: none; }
 @keyframes discover-place {
   0%, 100% { opacity: 0; }
   7%, 78% { opacity: 1; }

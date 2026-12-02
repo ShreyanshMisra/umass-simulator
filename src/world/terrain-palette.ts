@@ -89,6 +89,8 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
     uGrassNoise: { value: getGrassNoiseTexture() },
     uOrtho: { value: null as Texture | null },
     uOrthoWeight: { value: 0 },
+    uLandCover: { value: null as Texture | null },
+    uHasLandCover: { value: 0 },
     uOrthoOrigin: { value: new Vector2(ortho?.xMin ?? 0, ortho?.zMin ?? 0) },
     uOrthoSize: { value: new Vector2(ortho?.width ?? 1, ortho?.depth ?? 1) },
   };
@@ -105,8 +107,8 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
         return (n - 0.5) * (1.0 - smoothstep(0.35, 1.4, max(width.x, width.y)));
       }
     ` + (ortho ? `
-      uniform sampler2D uOrtho;
-      uniform float uOrthoWeight;
+      uniform sampler2D uOrtho, uLandCover;
+      uniform float uOrthoWeight, uHasLandCover;
       uniform vec2 uOrthoOrigin, uOrthoSize;
       // October grade for leaf-off aerial pixels (all colours linear).
       vec3 gradeOrtho(vec3 photo) {
@@ -128,15 +130,23 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
       }
     ` : '') + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
+      float paved = 0.0;
       ${ortho ? `
       vec2 orthoUv = (vGroundXZ - uOrthoOrigin) / uOrthoSize;
       vec2 edge = min(orthoUv, 1.0 - orthoUv) * uOrthoSize;
-      float orthoMix = uOrthoWeight * smoothstep(0.0, 60.0, min(edge.x, edge.y));
+      float edgeFade = smoothstep(0.0, 60.0, min(edge.x, edge.y));
+      float orthoMix = uOrthoWeight * edgeFade;
       if (orthoMix > 0.0) {
         diffuseColor.rgb = mix(diffuseColor.rgb, gradeOrtho(texture2D(uOrtho, orthoUv).rgb), orthoMix);
+      }
+      if (uHasLandCover > 0.5 && edgeFade > 0.0) {
+        vec4 lc = texture2D(uLandCover, orthoUv);
+        paved = lc.a * edgeFade;
+        diffuseColor.rgb = mix(diffuseColor.rgb, lc.rgb, paved);
       }` : ''}
-      diffuseColor.rgb *= 1.0 + 0.14 * grassNoise(vGroundXZ * 0.43)
-                              + 0.11 * grassNoise(vGroundXZ * vec2(3.5, 5.0));
+      float grainWeight = mix(1.0, 0.32, paved);
+      diffuseColor.rgb *= 1.0 + grainWeight * (0.14 * grassNoise(vGroundXZ * 0.43)
+                              + 0.11 * grassNoise(vGroundXZ * vec2(3.5, 5.0)));
     `);
   };
   // Core and far-ring materials share onBeforeCompile source but differ in shader.
@@ -147,6 +157,10 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
     setOrtho(texture: Texture) {
       uniforms.uOrtho.value = texture;
       uniforms.uOrthoWeight.value = ORTHO_WEIGHT;
+    },
+    setLandCover(texture: Texture) {
+      uniforms.uLandCover.value = texture;
+      uniforms.uHasLandCover.value = 1;
     },
   });
 }

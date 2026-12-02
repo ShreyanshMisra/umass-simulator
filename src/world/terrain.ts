@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, type Texture } from 'three';
-import type { HeightmapMetadata, Point, RoadsPathsData } from './geodata';
+import type { BuildingFootprint, HeightmapMetadata, Point, RoadsPathsData, ZonesData } from './geodata';
+import { createLandCoverTexture } from './terrain-landcover';
 import { createGroundMaterial, terrainColor } from './terrain-palette';
 import { createRoadMeshes } from './terrain-roads';
 import { createTerrainSampler, type TerrainSampler } from './terrain-sampler';
@@ -188,10 +189,23 @@ function createGround(samples: Float32Array, meta: HeightmapMetadata, sampler: T
   return { meshes: [mesh], material };
 }
 
-export function createTerrainSystem(samples: Float32Array, meta: HeightmapMetadata, roadsPaths: RoadsPathsData,
-  cutouts: Point[][] = []) {
+export function createTerrainSystem(
+  samples: Float32Array,
+  meta: HeightmapMetadata,
+  roadsPaths: RoadsPathsData,
+  cutouts: Point[][] = [],
+  landCoverConfig?: { buildings: BuildingFootprint[]; zones: ZonesData; size?: number; anisotropy?: number },
+) {
   const sampler = createTerrainSampler(samples, meta, roadsPaths.pond);
   const { meshes: groundMeshes, material: groundMaterial } = createGround(samples, meta, sampler, cutouts);
+  const landCover = landCoverConfig
+    ? createLandCoverTexture(
+        { campus: { metadata: meta, samples }, roadsPaths, buildings: landCoverConfig.buildings, zones: landCoverConfig.zones },
+        landCoverConfig.size ?? 2048,
+        landCoverConfig.anisotropy ?? 4,
+      )
+    : undefined;
+  if (landCover) groundMaterial.setLandCover(landCover);
   const roads = createRoadMeshes(roadsPaths.roads, meta, sampler);
   const object = new Group();
   object.name = 'UMass terrain and paths';
@@ -202,6 +216,7 @@ export function createTerrainSystem(samples: Float32Array, meta: HeightmapMetada
     /** Blend the graded MassGIS aerial into the campus ground (no effect on roads or water). */
     setGroundOrtho(texture: Texture) { groundMaterial.setOrtho(texture); },
     dispose() {
+      landCover?.dispose();
       groundMaterial.dispose();
       for (const mesh of groundMeshes) mesh.geometry.dispose();
       for (const mesh of roads) {

@@ -65,6 +65,7 @@
 .map-player::after { inset: -6px -5px; background: #273f33; }
 .campus-map footer { flex-wrap: wrap; gap: 6px 16px; padding: 8px 11px 4px; }
 .campus-map footer span { display: inline-flex; align-items: center; gap: 5px; }
+.campus-map footer .map-travel-hint { margin-left: auto; color: #782525; font-weight: bold; }
 .campus-map footer i { width: 8px; height: 8px; }
 .campus-map .key-player { background: #273f33; height: 10px; }
 .key-seen { border: 1px solid #672220; background: #881c1c; }

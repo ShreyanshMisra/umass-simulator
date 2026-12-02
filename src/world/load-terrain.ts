@@ -17,17 +17,104 @@ export interface TerrainData {
   zones: ZonesData;
 }
 
-export async function loadTerrainData(signal: AbortSignal): Promise<TerrainData> {
+export type LoadProgress = (fraction: number, label: string) => void;
+
+const FILE_WEIGHTS: Record<string, number> = {
+  'heightmap.bin': 1_050_000,
+  'roads-paths.json': 495_000,
+  'buildings.json': 407_000,
+  'tree-canopy.json': 107_000,
+  'zones.json': 98_500,
+  'surroundings.bin': 58_000,
+  'heightmap.json': 800,
+  'surroundings.json': 500,
+};
+
+export async function loadTerrainData(
+  signal: AbortSignal,
+  onProgress?: LoadProgress,
+): Promise<TerrainData> {
   const base = new URL(import.meta.env.BASE_URL + 'world/', document.baseURI);
-  async function asset(file: string) {
+  const loaded = new Map<string, number>();
+  const totals = new Map<string, number>(Object.entries(FILE_WEIGHTS));
+
+  function report(label: string) {
+    if (!onProgress) return;
+    let sumLoaded = 0;
+    let sumTotal = 0;
+    for (const [key, total] of totals) {
+      sumTotal += total;
+      sumLoaded += Math.min(total, loaded.get(key) ?? 0);
+    }
+    const frac = sumTotal > 0 ? Math.min(1, sumLoaded / sumTotal) : 0;
+    onProgress(frac, label);
+  }
+
+  async function fetchOnce(file: string): Promise<Response> {
     const response = await fetch(new URL(file, base), { signal });
     if (!response.ok) throw new Error(`Failed to load ${file} (${response.status}).`);
     return response;
   }
-  async function loadGrid(name: string): Promise<TerrainGrid> {
+
+  async function fetchWithRetry(file: string): Promise<Response> {
+    try {
+      return await fetchOnce(file);
+    } catch (err) {
+      if (signal.aborted) throw err;
+      await new Promise(r => setTimeout(r, 150));
+      return fetchOnce(file);
+    }
+  }
+
+  async function readBytes(file: string, response: Response, label: string): Promise<Uint8Array> {
+    const lenHeader = Number(response.headers.get('content-length') || 0);
+    if (lenHeader > 0) totals.set(file, lenHeader);
+    if (!response.body) {
+      const buf = new Uint8Array(await response.arrayBuffer());
+      loaded.set(file, buf.byteLength);
+      totals.set(file, Math.max(buf.byteLength, totals.get(file) ?? 0));
+      report(label);
+      return buf;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        received += value.byteLength;
+        loaded.set(file, received);
+        if (received > (totals.get(file) ?? 0)) totals.set(file, received);
+        report(label);
+      }
+    }
+    const merged = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return merged;
+  }
+
+  async function assetJson<T>(file: string, label: string): Promise<T> {
+    const response = await fetchWithRetry(file);
+    const bytes = await readBytes(file, response, label);
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
+  }
+
+  async function assetBuffer(file: string, label: string): Promise<ArrayBuffer> {
+    const response = await fetchWithRetry(file);
+    const bytes = await readBytes(file, response, label);
+    return bytes.slice().buffer;
+  }
+
+  async function loadGrid(name: string, label: string): Promise<TerrainGrid> {
     const [metadata, bytes] = await Promise.all([
-      asset(name + '.json').then(r => r.json() as Promise<HeightmapMetadata>),
-      asset(name + '.bin').then(r => r.arrayBuffer()),
+      assetJson<HeightmapMetadata>(name + '.json', label),
+      assetBuffer(name + '.bin', label),
     ]);
     const { width, height, stepX, stepZ, xMin, zMin } = metadata;
     if (metadata.format !== 'float32-le-north-to-south' || !Number.isInteger(width) || !Number.isInteger(height) ||
@@ -42,23 +129,30 @@ export async function loadTerrainData(signal: AbortSignal): Promise<TerrainData>
     }
     return { samples, metadata };
   }
+
   async function loadCanopy(): Promise<CanopyTree[]> {
     const response = await fetch(new URL('tree-canopy.json', base), { signal });
-    // Older baked worlds predate the canopy layer. Static SPA servers can also
-    // return their HTML index for a missing file.
-    if (response.status === 404) return [];
+    if (response.status === 404) {
+      loaded.set('tree-canopy.json', FILE_WEIGHTS['tree-canopy.json']!);
+      report('Loading canopy...');
+      return [];
+    }
     if (!response.ok) throw new Error(`Failed to load tree canopy (${response.status}).`);
     if (response.headers.get('content-type')?.includes('text/html')) return [];
-    const { trees } = await response.json();
+    const bytes = await readBytes('tree-canopy.json', response, 'Loading canopy...');
+    const { trees } = JSON.parse(new TextDecoder().decode(bytes));
     if (!Array.isArray(trees) || !trees.every(tree => Array.isArray(tree) && tree.length === 3 &&
         tree.every(Number.isFinite) && tree[2] > 4)) throw new Error('Invalid canopy coordinates or height.');
     return trees;
   }
+
   const [campus, surroundings, roadsPaths, buildings, zones, canopyTrees] = await Promise.all([
-    loadGrid('heightmap'), loadGrid('surroundings'),
-    asset('roads-paths.json').then(r => r.json() as Promise<RoadsPathsData>),
-    asset('buildings.json').then(r => r.json() as Promise<BuildingFootprint[]>),
-    asset('zones.json').then(r => r.json() as Promise<ZonesData>), loadCanopy(),
+    loadGrid('heightmap', 'Downloading Amherst elevation...'),
+    loadGrid('surroundings', 'Downloading valley terrain...'),
+    assetJson<RoadsPathsData>('roads-paths.json', 'Downloading roads & pond...'),
+    assetJson<BuildingFootprint[]>('buildings.json', 'Downloading campus buildings...'),
+    assetJson<ZonesData>('zones.json', 'Downloading landmarks & zones...'),
+    loadCanopy(),
   ]);
   if (!Array.isArray(zones.landmarks) || !Array.isArray(zones.landmarkFootprints)) throw new Error('Invalid landmark data.');
   if (!Array.isArray(roadsPaths.roads) || !Array.isArray(roadsPaths.pond)) throw new Error('Invalid road and pond data.');
@@ -67,10 +161,7 @@ export async function loadTerrainData(signal: AbortSignal): Promise<TerrainData>
 }
 
 /**
- * The baked MassGIS aerial for the ground shader, or undefined when it is not
- * present. The WebP follows the repository's photo exclusion, so a fresh
- * checkout has none until `npm run bake:ortho`; the ground then stays fully
- * procedural. Rows run north to south, matching the terrain grid.
+ * The baked MassGIS aerial for the ground shader, or undefined when it is not present.
  */
 export async function loadGroundOrtho(signal: AbortSignal, anisotropy = 4): Promise<Texture | undefined> {
   const url = new URL(import.meta.env.BASE_URL + 'world/ground_ortho.webp', document.baseURI);
@@ -86,7 +177,7 @@ export async function loadGroundOrtho(signal: AbortSignal, anisotropy = 4): Prom
     return texture;
   } catch (error) {
     if (signal.aborted) throw error;
-    console.warn('Ground aerial unavailable; using procedural ground only.', error);
+    console.warn('Ground aerial unavailable; using procedural + painted ground.', error);
     return undefined;
   }
 }

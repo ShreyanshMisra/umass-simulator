@@ -439,7 +439,16 @@ function patchSurface(material: MeshLambertMaterial, tiled: boolean) {
       `);
     }
     shader.fragmentShader = fragment.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vSurface.y;');
+      tiled
+        ? `#include <emissivemap_fragment>
+           float tid = floor(vSurface.x + 0.5);
+           float winTile = step(abs(tid - 5.0), 0.1) + step(abs(tid - 10.0), 0.1) + step(abs(tid - 12.0), 0.1) + step(abs(tid - 13.0), 0.1);
+           vec2 wf = fract(vMapUv);
+           float winMask = step(0.14, wf.x) * step(wf.x, 0.86) * step(0.18, wf.y) * step(wf.y, 0.86);
+           totalEmissiveRadiance += diffuseColor.rgb * vSurface.y * (1.0 + uNight * 1.1)
+             + vec3(1.0, 0.78, 0.42) * min(1.0, winTile) * winMask * uNight * 0.48;`
+        : `#include <emissivemap_fragment>
+           totalEmissiveRadiance += diffuseColor.rgb * (vSurface.y * (1.0 + uNight * 1.3) + uNight * 0.12);`);
   };
   material.customProgramCacheKey = () => tiled ? 'landmark-tiled' : 'landmark-decal';
   patchHorizonFog(material);

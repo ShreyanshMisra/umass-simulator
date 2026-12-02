@@ -1,14 +1,20 @@
 import {
+  BufferGeometry,
+  CanvasTexture,
   Color,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
+  Matrix4,
   MeshLambertMaterial,
   Object3D,
   PlaneGeometry,
   ShaderChunk,
+  SRGBColorSpace,
   Vector3,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patchHorizonFog } from '../../engine/horizon-fog';
 import type { Point } from '../geodata';
 import type { TerrainData } from '../load-terrain';
@@ -16,6 +22,75 @@ import { autumnRandom, forestSites } from './placement';
 import { SPECIES, canopyColor } from './palette';
 import { createTreeGeometry } from './species';
 import { createGrassTufts } from './tufts';
+
+/** Painted 128x128 leafy silhouette cutout + trunk for far tree LOD impostor cards. */
+function createFarTreeTexture(): CanvasTexture | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  ctx.clearRect(0, 0, size, size);
+
+  // Trunk base in dark bark (#2b2019).
+  ctx.fillStyle = '#33241c';
+  ctx.fillRect(58, 74, 12, 54);
+  ctx.fillRect(52, 114, 24, 14);
+
+  // Neutral white/shaded leafy crown puffs (multiplied by per-tree autumn instanceColor).
+  const puffs: [number, number, number, string][] = [
+    [64, 52, 34, '#cfcfcf'],
+    [40, 56, 24, '#dadada'],
+    [88, 56, 24, '#d2d2d2'],
+    [48, 34, 24, '#ececec'],
+    [80, 36, 22, '#e6e6e6'],
+    [64, 24, 22, '#f7f7f7'],
+    [34, 72, 16, '#bdbdbd'],
+    [94, 72, 16, '#bdbdbd'],
+  ];
+  for (const [cx, cy, r, fill] of puffs) {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** 3 crossed planes (2 vertical + 1 top crown disc) so far trees read solidly from ground AND aerial views. */
+function createFarTreeGeometry(): BufferGeometry {
+  const cardA = new PlaneGeometry(1, 1);
+  cardA.translate(0, 0.5, 0);
+  const cardB = new PlaneGeometry(1, 1);
+  cardB.rotateY(Math.PI / 2);
+  cardB.translate(0, 0.5, 0);
+  const top = new PlaneGeometry(0.92, 0.92);
+  top.rotateX(-Math.PI / 2);
+  top.translate(0, 0.64, 0);
+  const parts = [cardA, cardB, top].map(g => {
+    const non = g.toNonIndexed();
+    g.dispose();
+    const count = non.getAttribute('position').count;
+    const normals = non.getAttribute('normal');
+    // Bias card normals gently skyward so vertical billboards catch autumn sun cleanly.
+    for (let i = 0; i < count; i++) {
+      const ny = normals.getY(i);
+      normals.setXYZ(i, normals.getX(i) * 0.45, Math.max(0.55, Math.abs(ny)), normals.getZ(i) * 0.45);
+    }
+    const cols = new Float32Array(count * 3).fill(1);
+    non.setAttribute('color', new Float32BufferAttribute(cols, 3));
+    return non;
+  });
+  const merged = mergeGeometries(parts) as BufferGeometry;
+  parts.forEach(p => p.dispose());
+  merged.computeVertexNormals();
+  return merged;
+}
 
 export function createFoliage(
   data: TerrainData,
@@ -57,15 +132,26 @@ export function createFoliage(
   const { xMin, zMin, width, height, stepX, stepZ } = data.campus.metadata;
   const spanX = Math.max(1, (width - 1) * stepX),
     spanZ = Math.max(1, (height - 1) * stepZ);
-  const gridCells = 3;
+  const gridCells = 4;
   const pose = new Object3D();
   const geometries = SPECIES.map((species) => createTreeGeometry(species));
   const meshes: InstancedMesh[] = [];
-  const treeCells: { mesh: InstancedMesh; cx: number; cz: number; maxDistSq: number }[] = [];
+  const treeCells: {
+    cell: number;
+    mesh: InstancedMesh;
+    cx: number;
+    cz: number;
+    radius: number;
+    matrices: Float32Array;
+    colors: Float32Array;
+    count: number;
+  }[] = [];
 
   SPECIES.forEach((species, speciesIndex) => {
     const geometry = geometries[speciesIndex]!;
-    const naturalHeight = geometry.boundingBox!.max.y;
+    const box = geometry.boundingBox!;
+    const naturalHeight = box.max.y;
+    const naturalWidth = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
     const bySpecies = trees.filter((t) => t.species === species);
     const buckets = new Map<number, typeof bySpecies>();
     for (const tree of bySpecies) {
@@ -78,18 +164,31 @@ export function createFoliage(
     }
     for (const [cell, batch] of buckets) {
       const mesh = new InstancedMesh(geometry, material, batch.length);
+      const farMats = new Float32Array(batch.length * 16);
+      const farCols = new Float32Array(batch.length * 3);
+      const farM = new Matrix4();
       batch.forEach(({ x, z, canopyHeight }, i) => {
-        pose.position.set(x, ground(x, z) - 0.15, z);
-        pose.rotation.y = random() * Math.PI * 2;
+        const y = ground(x, z) - 0.15;
+        const yaw = random() * Math.PI * 2;
         const variation = 0.65 + 0.48 * random();
         const heightScale = canopyHeight > 0 ? (canopyHeight + 0.15) / naturalHeight : variation;
-        // Crowns grow more slowly in width than height. Preserve clearance
-        // around roads when a tall mature tree occupies one planting site.
         const crownScale = canopyHeight > 0 ? Math.sqrt(heightScale) : variation;
+        pose.position.set(x, y, z);
+        pose.rotation.set(0, yaw, 0);
         pose.scale.set(crownScale, heightScale, crownScale);
         pose.updateMatrix();
         mesh.setMatrixAt(i, pose.matrix);
-        mesh.setColorAt(i, canopyColor(species, random));
+        const col = canopyColor(species, random);
+        mesh.setColorAt(i, col);
+
+        // Precompute Tier-2 far billboard matrix & color for this tree.
+        pose.scale.set(naturalWidth * crownScale * 0.92, naturalHeight * heightScale, naturalWidth * crownScale * 0.92);
+        pose.updateMatrix();
+        farM.copy(pose.matrix);
+        farMats.set(farM.elements, i * 16);
+        farCols[i * 3] = col.r;
+        farCols[i * 3 + 1] = col.g;
+        farCols[i * 3 + 2] = col.b;
       });
       mesh.computeBoundingSphere();
       const sphere = mesh.boundingSphere!;
@@ -97,9 +196,56 @@ export function createFoliage(
       mesh.castShadow = mesh.receiveShadow = true;
       group.add(mesh);
       meshes.push(mesh);
-      treeCells.push({ mesh, cx: sphere.center.x, cz: sphere.center.z, maxDistSq: (1850 + sphere.radius) ** 2 });
+      treeCells.push({
+        cell,
+        mesh,
+        cx: sphere.center.x,
+        cz: sphere.center.z,
+        radius: sphere.radius,
+        matrices: farMats,
+        colors: farCols,
+        count: batch.length,
+      });
     }
   });
+
+  // Tier-2 far billboard InstancedMesh (1 draw call for all distant/overview trees).
+  const farTexture = createFarTreeTexture();
+  const farGeometry = createFarTreeGeometry();
+  const farMaterial = patchHorizonFog(new MeshLambertMaterial({
+    map: farTexture ?? null,
+    vertexColors: true,
+    alphaTest: 0.42,
+    side: DoubleSide,
+  }));
+  const farTrees = new InstancedMesh(farGeometry, farMaterial, Math.max(1, trees.length));
+  farTrees.name = 'Far forest impostors';
+  farTrees.castShadow = false;
+  farTrees.receiveShadow = false;
+  farTrees.frustumCulled = false;
+  farTrees.setColorAt(0, new Color(1, 1, 1));
+  farTrees.count = 0;
+  group.add(farTrees);
+
+  let detailScale = 1;
+  let lastFarMask = '';
+
+  function syncFarBatch() {
+    let out = 0;
+    const matArr = farTrees.instanceMatrix.array as Float32Array;
+    const colArr = farTrees.instanceColor ? (farTrees.instanceColor.array as Float32Array) : undefined;
+    for (const c of treeCells) {
+      if (c.mesh.visible) continue;
+      matArr.set(c.matrices, out * 16);
+      if (colArr) colArr.set(c.colors, out * 3);
+      out += c.count;
+    }
+    farTrees.count = out;
+    farTrees.visible = out > 0;
+    farTrees.instanceMatrix.needsUpdate = true;
+    if (farTrees.instanceColor) farTrees.instanceColor.needsUpdate = true;
+  }
+
   const leafMaterial = new MeshLambertMaterial({ side: DoubleSide });
   const focus = { value: new Vector3() };
   leafMaterial.onBeforeCompile = (s) => {
@@ -135,24 +281,50 @@ export function createFoliage(
   group.add(leaves);
   const tufts = createGrassTufts(data, ground, clearings, time);
   group.add(tufts.mesh);
+
   return {
     group,
+    setDetail(scale: number) {
+      detailScale = Math.max(0.4, Math.min(1, scale));
+      tufts.setDetail(detailScale);
+    },
     update(seconds: number, target: Vector3, cameraPosition?: Vector3) {
       time.value = seconds;
       focus.value.copy(target);
       tufts.update(target, cameraPosition);
       if (cameraPosition) {
         const overview = cameraPosition.y > 140;
+        const nearRange = 210 + 170 * detailScale;
+        const shadowRange = 135;
+        let mask = '';
         for (const cell of treeCells) {
-          if (overview) { cell.mesh.visible = true; continue; }
-          const dx = cell.cx - cameraPosition.x, dz = cell.cz - cameraPosition.z;
-          cell.mesh.visible = dx * dx + dz * dz <= cell.maxDistSq;
+          if (overview || !farTexture) {
+            // High aerial overview uses 1-draw-call impostors whenever texture is available.
+            const showFull = !farTexture;
+            cell.mesh.visible = showFull;
+            cell.mesh.castShadow = false;
+            mask += showFull ? '1' : '0';
+            continue;
+          }
+          const d = Math.hypot(cell.cx - cameraPosition.x, cell.cz - cameraPosition.z) - cell.radius;
+          const showFull = d <= nearRange;
+          cell.mesh.visible = showFull;
+          cell.mesh.castShadow = showFull && d <= shadowRange;
+          mask += showFull ? '1' : '0';
+        }
+        if (mask !== lastFarMask) {
+          lastFarMask = mask;
+          if (farTexture) syncFarBatch();
         }
       }
     },
     dispose() {
       for (const geometry of geometries) geometry.dispose();
       for (const mesh of meshes) mesh.dispose();
+      farGeometry.dispose();
+      farTrees.dispose();
+      farTexture?.dispose();
+      farMaterial.dispose();
       tufts.dispose();
       leaves.geometry.dispose();
       leaves.dispose();

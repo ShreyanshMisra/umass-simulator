@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { MeshLambertMaterial, ShaderLib, UniformsUtils, type WebGLProgramParametersWithUniforms } from 'three';
+import { applyAtmospherePreset, HORIZON_FOG_UNIFORMS, patchHorizonFog } from '../src/engine/horizon-fog';
+import { computeEffectiveDpr, createQualityScaler, profileFor } from '../src/engine/quality';
+import { createBuildings } from '../src/world/buildings';
+import type { BuildingFootprint } from '../src/world/geodata';
+
+test('atmosphere presets drive shared uniforms and patch twoTone + horizon fog onto lambert shaders', () => {
+  const golden = applyAtmospherePreset('golden');
+  assert.equal(golden.night, 0);
+  assert.equal(HORIZON_FOG_UNIFORMS.uNight.value, 0);
+
+  applyAtmospherePreset('sunset');
+  assert.ok(HORIZON_FOG_UNIFORMS.uNight.value > 0.4 && HORIZON_FOG_UNIFORMS.uNight.value < 0.8);
+
+  applyAtmospherePreset('night');
+  assert.equal(HORIZON_FOG_UNIFORMS.uNight.value, 1);
+
+  applyAtmospherePreset('golden');
+
+  const mat = patchHorizonFog(new MeshLambertMaterial({ color: '#881c1c' }));
+  const shader = {
+    vertexShader: ShaderLib.lambert.vertexShader,
+    fragmentShader: ShaderLib.lambert.fragmentShader,
+    uniforms: UniformsUtils.clone(ShaderLib.lambert.uniforms),
+  } as unknown as WebGLProgramParametersWithUniforms;
+  mat.onBeforeCompile(shader, undefined as never);
+  assert.match(shader.fragmentShader, /twoTone\(/);
+  assert.match(shader.fragmentShader, /applyHorizonFog\(/);
+  assert.ok('uSunTint' in shader.uniforms && 'uFogHorizon' in shader.uniforms);
+  mat.dispose();
+});
+
+test('quality presets cap pixels/shadows safely and auto scaler steps down on slow frames', () => {
+  const lowMob = profileFor('low', true);
+  assert.equal(lowMob.shadowSize, 1024);
+  assert.equal(lowMob.reflections, false);
+
+  const highMob = profileFor('high', true);
+  assert.ok(highMob.shadowSize <= 2048, 'mobile never allocates a 4096 shadow map');
+  assert.ok(computeEffectiveDpr(1280, 720, 2, 1_000_000, 1) <= 1.05);
+
+  let applied = 0;
+  const scaler = createQualityScaler(() => { applied++; }, 'auto');
+  scaler.setMode('auto');
+  assert.equal(scaler.resScale, 1);
+  // Feed 45 slow 28ms frames -> should reduce resScale automatically.
+  for (let i = 0; i < 45; i++) scaler.recordFrame(28);
+  assert.ok(scaler.resScale < 1, `expected auto scaler to step down resScale, got ${scaler.resScale}`);
+  assert.ok(applied >= 2);
+  scaler.dispose();
+});
+
+test('buildings chunk spatially at 250 m for finer frustum culling', (t) => {
+  Object.defineProperty(globalThis, 'document', {
+    value: {
+      createElement() {
+        return {
+          width: 0,
+          height: 0,
+          getContext() {
+            const noop = () => {};
+            return {
+              save: noop, restore: noop, translate: noop, fillRect: noop,
+              createLinearGradient: () => ({ addColorStop: noop }),
+            };
+          },
+        };
+      },
+    },
+    configurable: true,
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, 'document'));
+
+  const buildings: BuildingFootprint[] = [
+    { id: 'a', archetype: 'generic_campus', height: 10, polygon: [[[0, 0], [10, 0], [10, 10], [0, 10]]] },
+    { id: 'b', archetype: 'generic_campus', height: 10, polygon: [[[300, 0], [310, 0], [310, 10], [300, 10]]] },
+  ];
+  const system = createBuildings(buildings, () => 0);
+  try {
+    assert.equal(system.group.children.length, 2, 'buildings 300 m apart should land in distinct 250 m chunks');
+  } finally {
+    system.dispose();
+  }
+});

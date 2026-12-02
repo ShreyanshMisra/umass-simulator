@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, Color, Float32BufferAttribute, FramebufferTexture, Group, LinearFilter,
+  BufferGeometry, Float32BufferAttribute, FramebufferTexture, Frustum, Group, LinearFilter,
   Matrix4, Mesh, ShaderMaterial, ShapeUtils, Vector2, Vector3,
 } from 'three';
 import { HORIZON_FOG_GLSL, HORIZON_FOG_UNIFORMS } from '../engine/horizon-fog';
@@ -39,7 +39,8 @@ function createWater(data: TerrainData) {
       viewProjection: { value: new Matrix4() },
       shoreCenter: { value: min.clone().add(max).multiplyScalar(0.5) },
       shoreRadii: { value: max.clone().sub(min).multiplyScalar(0.5).addScalar(16) },
-      skyHorizon: HORIZON_FOG_UNIFORMS.uFogHorizonSun, skyBlue: { value: new Color('#8daacb') },
+      skyBlue: HORIZON_FOG_UNIFORMS.uWaterSky,
+      waterNight: HORIZON_FOG_UNIFORMS.uNight,
     },
     vertexShader: `
       varying vec3 world;
@@ -52,11 +53,11 @@ function createWater(data: TerrainData) {
     fragmentShader: `
       #include <common>
       ${HORIZON_FOG_GLSL}
-      uniform float time, captured;
+      uniform float time, captured, waterNight;
       uniform sampler2D campus;
       uniform mat4 viewProjection;
       uniform vec2 shoreCenter, shoreRadii;
-      uniform vec3 skyHorizon, skyBlue;
+      uniform vec3 skyBlue;
       varying vec3 world;
       void main() {
         vec2 p = world.xz;
@@ -71,7 +72,6 @@ function createWater(data: TerrainData) {
         vec3 ray = reflect(-eye, normal);
         vec3 sky = mix(horizonFogColor(ray), skyBlue, smoothstep(.02, .55, ray.y));
         // Intersect the reflected ray with an oval just behind the mapped bank.
-        // Reproject that point into the opaque scene, which includes the actual chapel and trees.
         vec2 origin = (p - shoreCenter) / shoreRadii;
         vec2 direction = ray.xz / shoreRadii;
         float a = max(dot(direction, direction), .000001);
@@ -79,17 +79,18 @@ function createWater(data: TerrainData) {
         float distanceToBank = (-b + sqrt(max(0., b*b + a*(1. - dot(origin,origin))))) / a;
         vec4 clip = viewProjection * vec4(world + ray * clamp(distanceToBank, 4., 550.), 1.);
         vec2 uv = clip.xy / max(.001, clip.w) * .5 + .5;
-        // Continue the outer few pixels through the viewport edge. Fading inside the
-        // viewport would leave a bright vertical band on either side of the water.
+        // Soften shoreline/viewport edge falloff directly to sky instead of hard edge streaking.
         vec2 edge = min(uv, 1. - uv);
-        float onScreen = smoothstep(-.14, -.025, min(edge.x, edge.y)) * step(.001, clip.w) * captured;
-        vec2 sampleUV = clamp(1. - abs(1. - abs(uv)), 0., 1.);
+        float onScreen = smoothstep(.005, .07, min(edge.x, edge.y)) * step(.001, clip.w) * captured;
+        vec2 sampleUV = clamp(uv, .002, .998);
         vec3 frame = sRGBTransferEOTF(texture2D(campus, sampleUV)).rgb;
         vec3 reflection = mix(sky, frame, onScreen);
         float fresnel = .33 + .53 * pow(1. - max(0., dot(normal, eye)), 2.);
-        vec3 water = mix(vec3(.042, .102, .101), reflection * vec3(.91,.97,.99), fresnel);
-        float sun = pow(max(0., dot(ray, normalize(vec3(-.812,.259,.523)))), 310.);
-        water += vec3(1., .64, .27) * sun * (.32 + .2 * ripple * detail);
+        vec3 deepWater = mix(vec3(.042, .102, .101), vec3(.018, .036, .062), waterNight);
+        vec3 water = mix(deepWater, reflection * vec3(.91,.97,.99), fresnel);
+        float sun = pow(max(0., dot(ray, normalize(uSunDir))), 310.);
+        vec3 sparkleCol = mix(vec3(1., .64, .27), vec3(.75, .82, 1.), waterNight);
+        water += sparkleCol * sun * (.32 + .2 * ripple * detail) * (1. - waterNight * .45);
         water = applyHorizonFog(water, vFogWorldPos);
         gl_FragColor = vec4(water, 1.);
         #include <tonemapping_fragment>
@@ -99,9 +100,25 @@ function createWater(data: TerrainData) {
   const water = new Mesh(geometry, material);
   water.renderOrder = -10;
   water.name = 'Campus Pond water';
-  const size = new Vector2(), cameraMatrix = new Matrix4();
-  let frame: FramebufferTexture | undefined, lastCapture = -Infinity;
+  const size = new Vector2(), cameraMatrix = new Matrix4(), frustum = new Frustum();
+  const shoreCenter = material.uniforms.shoreCenter!.value as Vector2;
+  let frame: FramebufferTexture | undefined, lastCapture = -Infinity, reflectionsEnabled = true;
   water.onBeforeRender = (renderer, _scene, camera) => {
+    if (!reflectionsEnabled) {
+      material.uniforms.captured!.value = 0;
+      return;
+    }
+    const dx = camera.position.x - shoreCenter.x, dz = camera.position.z - shoreCenter.y;
+    if (dx * dx + dz * dz > 350 * 350) {
+      material.uniforms.captured!.value = 0;
+      return;
+    }
+    cameraMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(cameraMatrix);
+    if (!frustum.intersectsSphere(geometry.boundingSphere!)) {
+      material.uniforms.captured!.value = 0;
+      return;
+    }
     renderer.getDrawingBufferSize(size);
     if (!frame || size.x !== frame.image.width || size.y !== frame.image.height) {
       frame?.dispose();
@@ -110,7 +127,6 @@ function createWater(data: TerrainData) {
       material.uniforms.campus!.value = frame;
       lastCapture = -Infinity;
     }
-    cameraMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const capturedView = material.uniforms.viewProjection!.value as Matrix4;
     // A stationary view reuses the pixels between four foliage refreshes per second.
     if (!capturedView.equals(cameraMatrix) || time.value - lastCapture >= .25 || time.value === 0) {
@@ -120,7 +136,15 @@ function createWater(data: TerrainData) {
       lastCapture = time.value;
     }
   };
-  return { water, time, dispose() { geometry.dispose(); material.dispose(); frame?.dispose(); } };
+  return {
+    water,
+    time,
+    setReflections(enabled: boolean) {
+      reflectionsEnabled = enabled;
+      if (!enabled) material.uniforms.captured!.value = 0;
+    },
+    dispose() { geometry.dispose(); material.dispose(); frame?.dispose(); },
+  };
 }
 
 export function createPond(data: TerrainData, ground: (x: number, z: number) => number) {
@@ -129,7 +153,9 @@ export function createPond(data: TerrainData, ground: (x: number, z: number) => 
   const water = createWater(data), bank = createBankFires(ground);
   group.add(water.water, bank.group);
   return {
-    group, fires: bank.fires,
+    group,
+    fires: bank.fires,
+    setReflections: water.setReflections,
     update(seconds: number, focus: Vector3) {
       const center = water.water.material.uniforms.shoreCenter!.value as Vector2;
       const dx = focus.x - center.x, dz = focus.z - center.y;

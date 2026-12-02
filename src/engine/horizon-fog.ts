@@ -1,22 +1,121 @@
 import { Color, Vector3, Vector4, type Material } from 'three';
 
-// Shared late-October sun bearing (west-southwest, ~15° elevation).
+export type TimeOfDay = 'golden' | 'sunset' | 'night';
+export const TIME_ORDER: readonly TimeOfDay[] = ['golden', 'sunset', 'night'];
+export const TIME_LABELS: Record<TimeOfDay, string> = {
+  golden: 'Golden',
+  sunset: 'Sunset',
+  night: 'Night',
+};
+
+// Shared late-October sun bearing (west-southwest, ~15 deg elevation).
 export const TO_SUN = new Vector3(-0.812, 0.259, 0.523).normalize();
 
-/**
- * Shared sky-horizon uniforms (used by the sky dome and Campus Pond reflection fallback).
- * World fog is disabled for a crisp, sunny October sky.
- */
-export const HORIZON_FOG_UNIFORMS = {
-  uSunDir: { value: TO_SUN },
-  uFogHorizon: { value: new Color('#9ac4ea') },
-  uFogHorizonSun: { value: new Color('#f6d7bc') },
-  uFogParams: { value: new Vector4(0, 0, 1 / 44, 0) },
-  uFogDesat: { value: 0 },
+export interface AtmospherePreset {
+  sunDir: [number, number, number];
+  sunTint: string;
+  sunBoost: number;
+  shadeMul: string;
+  bounce: string;
+  skyTop: string;
+  skyMid: string;
+  horizon: string;
+  horizonSun: string;
+  fogParams: [number, number, number, number];
+  fogDesat: number;
+  night: number;
+  exposure: number;
+  waterSky: string;
+}
+
+export const TIME_OF_DAY: Record<TimeOfDay, AtmospherePreset> = {
+  golden: {
+    sunDir: [-0.812, 0.259, 0.523],
+    sunTint: '#fff0cf',
+    sunBoost: 1.26,
+    shadeMul: '#6b83a7',
+    bounce: '#24180d',
+    skyTop: '#1d59ba',
+    skyMid: '#68aee8',
+    horizon: '#a4cbe9',
+    horizonSun: '#fae0c2',
+    fogParams: [0.00022, 0.00010, 1 / 42, 0.85],
+    fogDesat: 0.14,
+    night: 0,
+    exposure: 1.04,
+    waterSky: '#7fb2e0',
+  },
+  sunset: {
+    sunDir: [-0.875, 0.105, 0.472],
+    sunTint: '#ffb673',
+    sunBoost: 1.32,
+    shadeMul: '#6d6f9e',
+    bounce: '#341c13',
+    skyTop: '#243673',
+    skyMid: '#8a5d8a',
+    horizon: '#8a7099',
+    horizonSun: '#ff9659',
+    fogParams: [0.00028, 0.00013, 1 / 40, 0.88],
+    fogDesat: 0.12,
+    night: 0.58,
+    exposure: 1.06,
+    waterSky: '#68598a',
+  },
+  night: {
+    sunDir: [0.54, 0.44, 0.72],
+    sunTint: '#7089bd',
+    sunBoost: 0.86,
+    shadeMul: '#263557',
+    bounce: '#0c111c',
+    skyTop: '#091026',
+    skyMid: '#142347',
+    horizon: '#18294f',
+    horizonSun: '#263c68',
+    fogParams: [0.00032, 0.00015, 1 / 38, 0.88],
+    fogDesat: 0.08,
+    night: 1.0,
+    exposure: 1.12,
+    waterSky: '#142347',
+  },
 };
+
+/** Shared atmosphere & two-tone lighting uniforms referenced by all scene materials. */
+export const HORIZON_FOG_UNIFORMS = {
+  uSunDir: { value: TO_SUN.clone() },
+  uSunTint: { value: new Color(TIME_OF_DAY.golden.sunTint).multiplyScalar(TIME_OF_DAY.golden.sunBoost) },
+  uShadeMul: { value: new Color(TIME_OF_DAY.golden.shadeMul) },
+  uBounce: { value: new Color(TIME_OF_DAY.golden.bounce) },
+  uSkyTop: { value: new Color(TIME_OF_DAY.golden.skyTop) },
+  uSkyMid: { value: new Color(TIME_OF_DAY.golden.skyMid) },
+  uFogHorizon: { value: new Color(TIME_OF_DAY.golden.horizon) },
+  uFogHorizonSun: { value: new Color(TIME_OF_DAY.golden.horizonSun) },
+  uFogParams: { value: new Vector4(...TIME_OF_DAY.golden.fogParams) },
+  uFogDesat: { value: TIME_OF_DAY.golden.fogDesat },
+  uNight: { value: TIME_OF_DAY.golden.night },
+  uWaterSky: { value: new Color(TIME_OF_DAY.golden.waterSky) },
+};
+
+export function applyAtmospherePreset(tod: TimeOfDay): AtmospherePreset {
+  const p = TIME_OF_DAY[tod];
+  HORIZON_FOG_UNIFORMS.uSunDir.value.set(...p.sunDir).normalize();
+  HORIZON_FOG_UNIFORMS.uSunTint.value.set(p.sunTint).multiplyScalar(p.sunBoost);
+  HORIZON_FOG_UNIFORMS.uShadeMul.value.set(p.shadeMul);
+  HORIZON_FOG_UNIFORMS.uBounce.value.set(p.bounce);
+  HORIZON_FOG_UNIFORMS.uSkyTop.value.set(p.skyTop);
+  HORIZON_FOG_UNIFORMS.uSkyMid.value.set(p.skyMid);
+  HORIZON_FOG_UNIFORMS.uFogHorizon.value.set(p.horizon);
+  HORIZON_FOG_UNIFORMS.uFogHorizonSun.value.set(p.horizonSun);
+  HORIZON_FOG_UNIFORMS.uFogParams.value.set(...p.fogParams);
+  HORIZON_FOG_UNIFORMS.uFogDesat.value = p.fogDesat;
+  HORIZON_FOG_UNIFORMS.uNight.value = p.night;
+  HORIZON_FOG_UNIFORMS.uWaterSky.value.set(p.waterSky);
+  return p;
+}
 
 export const HORIZON_FOG_GLSL = `
   uniform vec3 uSunDir, uFogHorizon, uFogHorizonSun;
+  uniform vec4 uFogParams;
+  uniform float uFogDesat;
   varying vec3 vFogWorldPos;
   vec3 horizonFogColor(vec3 dir) {
     vec2 hDir = normalize(dir.xz + vec2(1e-5));
@@ -24,12 +123,110 @@ export const HORIZON_FOG_GLSL = `
     float toward = pow(max(dot(hDir, sDir), 0.0), 4.0);
     return mix(uFogHorizon, uFogHorizonSun, toward);
   }
-  vec3 applyHorizonFog(vec3 col, vec3 _worldPos) {
-    return col;
+  vec3 applyHorizonFog(vec3 col, vec3 worldPos) {
+    vec3 v = worldPos - cameraPosition;
+    float d = length(v);
+    if (d < 0.001) return col;
+    float fd = 1.0 - exp(-uFogParams.x * d);
+    float k = uFogParams.z;
+    float dy = v.y;
+    float hInt = abs(dy) > 0.01
+      ? (exp(-k * cameraPosition.y) - exp(-k * worldPos.y)) / (k * dy) * d
+      : exp(-k * cameraPosition.y) * d;
+    float fh = 1.0 - exp(-uFogParams.y * max(hInt, 0.0));
+    float f = min(1.0 - (1.0 - fd) * (1.0 - fh), uFogParams.w);
+    vec3 grey = vec3(dot(col, vec3(0.2126, 0.7152, 0.0722)));
+    col = mix(col, grey, uFogDesat * f);
+    return mix(col, horizonFogColor(v / d), f);
   }
 `;
 
-/** Fog is disabled for clear sunny visibility; returns material unmodified. */
+const TWO_TONE_GLSL = `
+  uniform vec3 uSunTint, uShadeMul, uBounce;
+  uniform float uNight;
+  float umassLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+  vec3 twoTone(vec3 albedo, vec3 n, float shadow) {
+    float ndl = dot(n, uSunDir);
+    float lit = smoothstep(-0.05, 0.12, ndl) * shadow;
+    float wall = 1.0 - abs(n.y);
+    vec3 sun = albedo * uSunTint;
+    vec3 openSky = mix(uShadeMul, mix(vec3(0.80, 0.80, 0.86), uSunTint * 0.85 + vec3(0.08), uNight), 0.55);
+    vec3 form = albedo * openSky + albedo * uBounce * wall;
+    vec3 castCol = albedo * uShadeMul + albedo * uBounce * wall * 0.5;
+    vec3 shade = ndl < 0.0 ? form : castCol;
+    float cap = 0.62 * umassLuma(sun) / max(umassLuma(shade), 1e-4);
+    shade *= min(1.0, cap);
+    sun *= mix(1.0, mix(0.82, 1.0, clamp(ndl, 0.0, 1.0)), wall);
+    return mix(shade, sun, lit);
+  }
+`;
+
+/**
+ * Patch any MeshLambertMaterial to use Stanford-style hue-keeping two-tone lighting
+ * (keeping Pond Fire point lights) + analytic height & horizon-directional fog.
+ */
 export function patchHorizonFog<T extends Material>(material: T): T {
+  const prevCompile = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey?.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    prevCompile?.(shader, renderer);
+    Object.assign(shader.uniforms, HORIZON_FOG_UNIFORMS);
+    shader.vertexShader = 'varying vec3 vFogWorldPos;\n' + shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      `#include <worldpos_vertex>
+      {
+        vec4 fogWp = vec4(transformed, 1.0);
+        #ifdef USE_BATCHING
+          fogWp = batchingMatrix * fogWp;
+        #endif
+        #ifdef USE_INSTANCING
+          fogWp = instanceMatrix * fogWp;
+        #endif
+        vFogWorldPos = (modelMatrix * fogWp).xyz;
+      }`,
+    );
+    shader.fragmentShader =
+      HORIZON_FOG_GLSL +
+      TWO_TONE_GLSL +
+      shader.fragmentShader
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+          {
+            float twoToneShadow = 1.0;
+            #if ( NUM_DIR_LIGHTS > 0 ) && defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+              twoToneShadow = receiveShadow
+                ? getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] )
+                : 1.0;
+            #endif
+            vec3 nWorld = normalize(vec3(
+              dot(normal, viewMatrix[0].xyz),
+              dot(normal, viewMatrix[1].xyz),
+              dot(normal, viewMatrix[2].xyz)
+            ));
+            vec3 tt = twoTone(diffuseColor.rgb, nWorld, twoToneShadow);
+            #if ( NUM_POINT_LIGHTS > 0 )
+              vec3 ptAcc = vec3(0.0);
+              IncidentLight ptLight;
+              #pragma unroll_loop_start
+              for ( int pi = 0; pi < NUM_POINT_LIGHTS; pi ++ ) {
+                getPointLightInfo( pointLights[ pi ], -vViewPosition, ptLight );
+                if ( ptLight.visible ) {
+                  ptAcc += ptLight.color * saturate( dot( normal, ptLight.direction ) ) * RECIPROCAL_PI;
+                }
+              }
+              #pragma unroll_loop_end
+              tt += diffuseColor.rgb * ptAcc;
+            #endif
+            reflectedLight.directDiffuse = tt;
+            reflectedLight.indirectDiffuse = vec3(0.0);
+          }`,
+        )
+        .replace(
+          'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
+          'vec3 outgoingLight = applyHorizonFog(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, vFogWorldPos) + totalEmissiveRadiance;',
+        );
+  };
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|two-tone-fog`;
   return material;
 }

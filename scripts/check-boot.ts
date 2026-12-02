@@ -64,6 +64,20 @@ try {
   await page.keyboard.press('KeyM');
   await page.waitForTimeout(80);
 
+  // Verify [T] Time of day & [Q] Quality toggles stay under GL budgets without errors.
+  await page.keyboard.press('KeyT');
+  await page.waitForTimeout(80);
+  await page.keyboard.press('KeyT');
+  await page.waitForTimeout(80);
+  await page.keyboard.press('KeyT');
+  await page.waitForTimeout(80);
+  await page.keyboard.press('KeyQ');
+  await page.waitForTimeout(80);
+  await page.keyboard.press('KeyQ');
+  await page.keyboard.press('KeyQ');
+  await page.keyboard.press('KeyQ');
+  await page.waitForTimeout(80);
+
   await page.keyboard.press('KeyB');
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(1000);

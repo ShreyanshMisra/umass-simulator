@@ -55,7 +55,18 @@ function overlap(a: Rect, b: Rect) {
     Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 }
 
-export function createCampusMap(container: HTMLElement, data: TerrainData, discovered: ReadonlySet<string>) {
+export interface MapTravelTarget {
+  id: string;
+  name: string;
+  anchor: Point;
+}
+
+export function createCampusMap(
+  container: HTMLElement,
+  data: TerrainData,
+  discovered: ReadonlySet<string>,
+  onTravel?: (target: MapTravelTarget) => void,
+) {
   const dialog = document.createElement('dialog');
   dialog.className = 'campus-map';
   dialog.setAttribute('aria-label', 'Campus and downtown map');
@@ -63,7 +74,7 @@ export function createCampusMap(container: HTMLElement, data: TerrainData, disco
     <nav aria-label="Map sheets"><button type="button" data-sheet="campus">UMass campus</button><button type="button" data-sheet="downtown">Downtown Amherst</button></nav>
     <div class="map-frame"><canvas role="img"></canvas><i class="map-player" aria-hidden="true"></i>
     <span class="map-north" aria-label="North is up">▲<br>N</span></div>
-    <footer><span><i class="key-player"></i>You</span><span><i class="key-seen"></i>Discovered</span><span><i class="key-unseen"></i>Unexplored</span><span><i class="key-fire"></i>Pond fire</span></footer>
+    <footer><span><i class="key-player"></i>You</span><span><i class="key-seen"></i>Discovered</span><span><i class="key-unseen"></i>Unexplored</span><span><i class="key-fire"></i>Pond fire</span><span class="map-travel-hint">Click a label to fast travel</span></footer>
     <small>© OpenStreetMap contributors</small>`;
   container.append(dialog);
   const canvas = dialog.querySelector('canvas')!;
@@ -73,6 +84,7 @@ export function createCampusMap(container: HTMLElement, data: TerrainData, disco
   let layers: ReturnType<typeof prepare> | undefined;
   let sheet: Sheet = 'campus', x = 0, z = 0, heading = 0, scale = 1, ox = 0, oy = 0;
   let drawnCount = -1;
+  let hitTargets: { place: Place & { anchor: Point }; px: number; py: number; rect: Rect }[] = [];
   function moveArrow() {
     const px = x * scale + ox, py = z * scale + oy;
     arrow.hidden = px < 0 || px > frame.clientWidth || py < 0 || py > frame.clientHeight;
@@ -141,6 +153,7 @@ export function createCampusMap(container: HTMLElement, data: TerrainData, disco
       used.push(best);
       return { place, px, py, name, font, rect: best };
     });
+    hitTargets = captions.map(({ place, px, py, rect }) => ({ place, px, py, rect }));
     for (const { px, py, rect } of captions) {
       const tx = Math.max(rect.x, Math.min(px, rect.x + rect.w)), ty = rect.y + rect.h / 2;
       ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty);
@@ -158,6 +171,30 @@ export function createCampusMap(container: HTMLElement, data: TerrainData, disco
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.sheet === sheet));
     moveArrow(); drawnCount = discovered.size;
   }
+  function pickTarget(clientX: number, clientY: number) {
+    const bounds = canvas.getBoundingClientRect();
+    const lx = clientX - bounds.left, ly = clientY - bounds.top;
+    let best: (typeof hitTargets)[number] | undefined, bestDist = Infinity;
+    for (const item of hitTargets) {
+      const inRect = lx >= item.rect.x - 4 && lx <= item.rect.x + item.rect.w + 4 &&
+        ly >= item.rect.y - 3 && ly <= item.rect.y + item.rect.h + 3;
+      const pinDist = Math.hypot(lx - item.px, ly - item.py);
+      if (inRect || pinDist <= 14) {
+        const d = inRect ? 0 : pinDist;
+        if (d < bestDist) { best = item; bestDist = d; }
+      }
+    }
+    return best?.place;
+  }
+  canvas.addEventListener('mousemove', event => {
+    if (!onTravel) return;
+    canvas.style.cursor = pickTarget(event.clientX, event.clientY) ? 'pointer' : 'crosshair';
+  });
+  canvas.addEventListener('click', event => {
+    if (!onTravel) return;
+    const hit = pickTarget(event.clientX, event.clientY);
+    if (hit) onTravel({ id: hit.id, name: hit.name, anchor: hit.anchor });
+  });
   for (const button of buttons) button.onclick = () => { sheet = button.dataset.sheet as Sheet; draw(); };
   function toggle() {
     if (dialog.open) dialog.close();

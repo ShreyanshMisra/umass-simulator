@@ -1,16 +1,26 @@
-export function mountTerrainUI(
-  container: HTMLElement,
-  setMuted: (muted: boolean) => void,
-  toggleBike: () => void,
-  toggleView: () => void,
-  toggleMap: () => void,
-  toggleRecord: () => void,
-) {
-  container.querySelector('#boot-status')?.remove();
-  const status = document.createElement('div');
-  status.className = 'view-status';
-  status.setAttribute('role', 'status');
-  status.textContent = 'Loading terrain';
+import { saveQuality } from '../engine/quality';
+
+export interface TerrainUIActions {
+  setMuted: (muted: boolean) => void;
+  toggleBike: () => void;
+  toggleView: () => void;
+  toggleMap: () => void;
+  toggleRecord: () => void;
+  cycleTime: () => string | undefined;
+  cycleQuality: () => string | undefined;
+  hop: () => void;
+}
+
+export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions) {
+  const existingBoot = container.querySelector<HTMLElement>('#boot-status');
+  const bootFill = existingBoot?.querySelector<HTMLElement>('#boot-fill');
+  const bootLabel = existingBoot?.querySelector<HTMLElement>('#boot-label');
+  const bootNote = existingBoot?.querySelector<HTMLElement>('#boot-note');
+  const slowTimer = setTimeout(() => {
+    if (bootNote && existingBoot?.isConnected) {
+      bootNote.textContent = 'Still building campus geometry...';
+    }
+  }, 12000);
 
   const meter = document.createElement('div');
   meter.className = 'drunk-meter';
@@ -45,24 +55,47 @@ export function mountTerrainUI(
     hint.append(button);
     return button;
   }
-  control('B', 'Bike', 'Mount or dismount bike', toggleBike);
-  control('V', 'View', 'Change camera view', toggleView);
-  control('M', 'Map', 'Open campus map', toggleMap);
-  control('R', '9:16', 'Toggle 9:16 recording frame', toggleRecord);
+  control('B', 'Bike', 'Mount or dismount bike', actions.toggleBike);
+  control('V', 'View', 'Change camera view', actions.toggleView);
+  control('M', 'Map', 'Open campus map', actions.toggleMap);
+  control('R', '9:16', 'Toggle 9:16 recording frame', actions.toggleRecord);
+  const timeBtn = control('T', 'Golden', 'Cycle time of day (Golden, Sunset, Night)', () => {
+    const label = actions.cycleTime();
+    if (label) timeBtn.textContent = touch ? label : `[T] ${label}`;
+  });
+  const qualityBtn = control('Q', 'Auto', 'Cycle graphics quality (Auto, High, Med, Low)', () => {
+    const label = actions.cycleQuality();
+    if (label) qualityBtn.textContent = touch ? label : `[Q] ${label}`;
+  });
   let muted = false;
   const audio = control('N', 'Audio', 'Mute sound', toggleMute);
   audio.setAttribute('aria-label', 'Game audio');
   audio.setAttribute('aria-pressed', 'true');
   function toggleMute() {
     muted = !muted;
-    setMuted(muted);
+    actions.setMuted(muted);
     audio.setAttribute('aria-pressed', String(!muted));
     audio.title = muted ? 'Unmute sound' : 'Mute sound';
   }
   window.addEventListener('keydown', event => {
-    if (!hint.hidden && !event.defaultPrevented && !event.repeat && !event.altKey && !event.metaKey &&
-        !event.ctrlKey && event.code === 'KeyN') toggleMute();
+    if (hint.hidden || event.defaultPrevented || event.repeat || event.altKey || event.metaKey ||
+        event.ctrlKey || event.target instanceof HTMLInputElement) return;
+    if (event.code === 'KeyN') toggleMute();
+    else if (event.code === 'KeyT') {
+      const label = actions.cycleTime();
+      if (label) timeBtn.textContent = touch ? label : `[T] ${label}`;
+    } else if (event.code === 'KeyQ') {
+      const label = actions.cycleQuality();
+      if (label) qualityBtn.textContent = touch ? label : `[Q] ${label}`;
+    }
   }, options);
+
+  const touchHop = document.createElement('button');
+  touchHop.type = 'button';
+  touchHop.className = 'touch-hop';
+  touchHop.textContent = 'Hop';
+  touchHop.hidden = true;
+  touchHop.addEventListener('click', actions.hop, options);
 
   const credit = document.createElement('a');
   credit.className = 'map-credit';
@@ -84,18 +117,37 @@ export function mountTerrainUI(
   lostCard.hidden = true;
   const lostMsg = document.createElement('strong');
   lostMsg.textContent = 'Graphics context lost';
+  const lostNote = document.createElement('span');
+  lostNote.textContent = 'Reload in Low graphics mode for stability.';
   const reloadBtn = document.createElement('button');
   reloadBtn.type = 'button';
-  reloadBtn.textContent = '[ Reload ]';
-  reloadBtn.addEventListener('click', () => location.reload(), options);
-  lostCard.append(lostMsg, reloadBtn);
+  reloadBtn.textContent = '[ Reload Low ]';
+  reloadBtn.addEventListener('click', () => {
+    saveQuality('low');
+    location.reload();
+  }, options);
+  lostCard.append(lostMsg, lostNote, reloadBtn);
 
   hint.hidden = credit.hidden = true;
-  container.append(status, meter, hint, credit, recHint, lostCard);
+  container.append(meter, hint, touchHop, credit, recHint, lostCard);
   return {
+    setProgress(fraction: number, label?: string) {
+      const pct = Math.max(4, Math.min(100, Math.round(fraction * 100)));
+      if (bootFill) bootFill.style.width = `${pct}%`;
+      if (label && bootLabel) bootLabel.textContent = label;
+    },
+    setQualityLabel(label: string) {
+      qualityBtn.textContent = touch ? label : `[Q] ${label}`;
+    },
+    setTimeLabel(label: string) {
+      timeBtn.textContent = touch ? label : `[T] ${label}`;
+    },
     ready() {
-      status.hidden = true;
+      clearTimeout(slowTimer);
+      if (bootFill) bootFill.style.width = '100%';
+      existingBoot?.remove();
       hint.hidden = credit.hidden = false;
+      if (touch) touchHop.hidden = false;
     },
     setContextLost(lost: boolean) {
       lostCard.hidden = !lost;
@@ -137,16 +189,26 @@ export function mountTerrainUI(
       previousCarried = carriedBeers;
     },
     error(text: string) {
-      status.hidden = false;
-      status.textContent = text;
+      clearTimeout(slowTimer);
+      if (bootLabel) bootLabel.textContent = text;
+      if (bootNote && existingBoot) {
+        bootNote.textContent = '';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.textContent = '[ Reload ]';
+        retry.style.cssText = 'margin-top:6px;padding:3px 10px;font:bold 11px Tahoma,sans-serif;color:#f4ebd9;background:#881c1c;border:2px solid;border-color:#c25a4c #3f0a0a #3f0a0a #c25a4c;cursor:pointer';
+        retry.onclick = () => location.reload();
+        bootNote.replaceChildren(retry);
+      }
     },
     dispose() {
+      clearTimeout(slowTimer);
       clearTimeout(recTimer);
       document.body.classList.remove('recording');
       listeners.abort();
-      status.remove();
       meter.remove();
       hint.remove();
+      touchHop.remove();
       credit.remove();
       recHint.remove();
       lostCard.remove();

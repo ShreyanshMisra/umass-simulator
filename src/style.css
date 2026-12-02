@@ -81,14 +81,57 @@ canvas:focus-visible { outline: 1px solid #f4ebd9; outline-offset: -2px; }
     65% { transform: translateY(1px); }
   }
 }
+.touch-hop {
+  display: none;
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(76px, calc(66px + env(safe-area-inset-bottom)));
+  z-index: 2;
+  min-width: 56px;
+  min-height: 44px;
+  font: bold 12px Tahoma, Verdana, sans-serif;
+  color: #f4ebd9;
+  background: rgb(42 36 30 / 88%);
+  border: 2px solid;
+  border-color: #c9b593 #151813 #151813 #c9b593;
+  cursor: pointer;
+}
 @media (pointer: coarse) {
-  .view-hint button { min-width: 38px; min-height: 32px; }
-  .beer-prompt { min-height: 40px; }
+  .view-hint button { min-width: 44px; min-height: 38px; padding: 4px 7px; }
+  .beer-prompt { min-height: 44px; min-width: 112px; bottom: max(76px, calc(66px + env(safe-area-inset-bottom))); }
+  .touch-hop { display: block; }
 }
-@media (max-width: 420px) {
-  .view-hint { bottom: 24px; }
+@media (max-width: 560px) {
+  .view-hint { flex-wrap: wrap; max-width: calc(100vw - 12px); justify-content: flex-end; bottom: max(24px, env(safe-area-inset-bottom)); }
+  .map-credit { bottom: 2px; }
 }
-.debug-cam .view-hint { display: none; }
+.debug-cam .view-hint, .debug-cam .touch-hop { display: none; }
+.touch-hop[hidden], body.intro .touch-hop, body.recording .touch-hop, body.recording .touch-stick { display: none; }
+
+/* Floating mobile virtual thumbstick */
+.touch-stick {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  border: 2px solid;
+  border-color: rgb(244 235 217 / 65%) rgb(21 24 19 / 75%) rgb(21 24 19 / 75%) rgb(244 235 217 / 65%);
+  background: rgb(32 28 24 / 36%);
+  pointer-events: none;
+  z-index: 2;
+}
+.touch-stick[hidden] { display: none; }
+.touch-stick i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  background: rgb(136 28 28 / 85%);
+  border: 2px solid;
+  border-color: #c9b593 #2b0b0b #2b0b0b #c9b593;
+}
 
 /* Beer and drunk loop (Task 4.3) */
 .drunk-vignette, .blackout {

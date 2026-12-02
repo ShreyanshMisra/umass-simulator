@@ -31,6 +31,22 @@ export function createPerfMonitor(
   renderOnce?: () => void,
   search = location.search,
 ) {
+  function bench(count = 60): BenchResult {
+    const gl = renderer.getContext();
+    const px = new Uint8Array(4);
+    const run = renderOnce ?? (() => {});
+    run();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const t0 = performance.now();
+    for (let i = 0; i < count; i++) run();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const gpuMs = Math.round(((performance.now() - t0) / count) * 100) / 100;
+    const { calls, triangles } = renderer.info.render;
+    return { gpuMs, calls, triangles, glError: gl.getError() };
+  }
+
+  Object.assign(window, { __umassBench: bench });
+
   const enabled = new URLSearchParams(search).get('perf') === '1';
   if (!enabled) {
     return {
@@ -39,7 +55,9 @@ export function createPerfMonitor(
       beginFrame() {},
       endFrame(_shadowUpdates: number) {},
       snapshot(): PerfSnapshot | undefined { return undefined; },
-      dispose() {},
+      dispose() {
+        delete (window as { __umassBench?: unknown }).__umassBench;
+      },
     };
   }
 
@@ -62,23 +80,8 @@ export function createPerfMonitor(
     geometries: 0, textures: 0, shadowUpdates: 0, firstFrameMs: null, glError: 0,
   };
 
-  function bench(count = 60): BenchResult {
-    const gl = renderer.getContext();
-    const px = new Uint8Array(4);
-    const run = renderOnce ?? (() => {});
-    run();
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    const t0 = performance.now();
-    for (let i = 0; i < count; i++) run();
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    const gpuMs = Math.round(((performance.now() - t0) / count) * 100) / 100;
-    const { calls, triangles } = renderer.info.render;
-    return { gpuMs, calls, triangles, glError: gl.getError() };
-  }
-
   Object.assign(window, {
     __umassPerf: () => latest,
-    __umassBench: bench,
   });
 
   return {

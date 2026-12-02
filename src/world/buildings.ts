@@ -110,14 +110,29 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground){
   const material=new MeshLambertMaterial({map:texture,vertexColors:true});
   material.onBeforeCompile=shader=>{
     shader.vertexShader='attribute float atlasRow; varying float vAtlasRow;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vAtlasRow=atlasRow;');
-    shader.fragmentShader='varying float vAtlasRow;\n'+shader.fragmentShader.replace('#include <map_fragment>',
-      'vec2 tileUV=vec2(vMapUv.x,(7.0-vAtlasRow+mix(0.015625,0.984375,fract(vMapUv.y)))/8.0); diffuseColor*=textureGrad(map,tileUV,dFdx(vMapUv)*vec2(1.,0.125),dFdy(vMapUv)*vec2(1.,0.125));');
+    shader.fragmentShader='varying float vAtlasRow;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',
+        'vec2 tileUV=vec2(vMapUv.x,(7.0-vAtlasRow+mix(0.015625,0.984375,fract(vMapUv.y)))/8.0); diffuseColor*=textureGrad(map,tileUV,dFdx(vMapUv)*vec2(1.,0.125),dFdy(vMapUv)*vec2(1.,0.125));')
+      .replace('#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        if (uNight > 0.01 && vAtlasRow < 4.5) {
+          float rowId = floor(vAtlasRow + 0.5);
+          vec2 cell = floor(vMapUv);
+          vec2 f = fract(vMapUv);
+          float wx = rowId > 2.5 && rowId < 3.5 ? 0.06 : rowId > 1.5 && rowId < 2.5 ? 0.09 : rowId > 3.5 ? 0.30 : 0.24;
+          float inGlass = step(wx, f.x) * step(f.x, 1.0 - wx) * step(0.16, f.y) * step(f.y, 0.78);
+          float mullion = step(0.03, abs(f.x - 0.5));
+          float h = fract(dot(cell + vec2(rowId * 7.0, 3.0), vec2(0.3183099, 0.3678794)));
+          h = fract(h * (17.0 + rowId * 5.0));
+          float litChance = (rowId > 2.5 && rowId < 3.5) ? step(0.08, h) * 1.15 : step(0.34, h) * (0.45 + 0.55 * fract(h * 13.0));
+          totalEmissiveRadiance += vec3(1.0, 0.76, 0.38) * inGlass * mullion * litChance * uNight * 0.95;
+        }`);
   };
   patchHorizonFog(material);
   const chunks=new Map<string,BufferGeometry[]>();
   const originX=Math.min(...buildings.map(b=>b.polygon[0]![0]![0]));
   const originZ=Math.min(...buildings.map(b=>b.polygon[0]![0]![1]));
-  const chunkSize=350;
+  const chunkSize=250;
   for(const b of buildings){
     const [x,z]=b.polygon[0]![0]! as Point;
     const key=Math.floor((x-originX)/chunkSize)+','+Math.floor((z-originZ)/chunkSize);

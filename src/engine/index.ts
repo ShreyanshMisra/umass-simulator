@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { createDrunkPass } from './drunk-pass';
-import { createCampusMap } from '../ui/campus-map';
+import { createCampusMap, type MapTravelTarget } from '../ui/campus-map';
 import { createDiscovery } from '../world/discovery';
 import { createController } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
@@ -10,6 +10,7 @@ import { createFoliage } from '../world/foliage';
 import { createPond } from '../world/pond';
 import { createPondGeese } from '../world/geese';
 import { createSkyBirds } from '../world/birds';
+import { createStreetProps } from '../world/props';
 import { createBuildings } from '../world/buildings';
 import { createLandmarks, terrainCutouts } from '../world/landmarks';
 import { createTerrainSystem } from '../world/terrain';
@@ -17,9 +18,11 @@ import { createSurroundings } from '../world/surroundings';
 import type { TerrainData } from '../world/load-terrain';
 import type { HeightmapMetadata, Point } from '../world/geodata';
 import { createAutumnLighting } from './lighting';
+import { TIME_LABELS, type TimeOfDay } from './horizon-fog';
 import { readDebugView } from './debug-views';
 import { createIntro, type CameraPose } from './intro';
 import { createPerfMonitor } from './perf';
+import { computeEffectiveDpr, createQualityScaler, QUALITY_LABELS } from './quality';
 import { mountTitle } from '../ui/title';
 
 export function createEngine(
@@ -29,7 +32,6 @@ export function createEngine(
   onContextLost?: (lost: boolean) => void,
 ) {
   const renderer = new WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   const canvas = renderer.domElement;
   canvas.setAttribute('aria-label', 'UMass Amherst terrain. Use WASD to move and drag to look.');
   canvas.tabIndex = 0;
@@ -56,7 +58,35 @@ export function createEngine(
   const scene = new Scene();
   const camera = new PerspectiveCamera(58, 1, 0.5, 10000);
   const perf = createPerfMonitor(container, renderer, () => renderer.render(scene, camera));
-  const lighting = createAutumnLighting(renderer, scene);
+
+  let world: ReturnType<typeof createTerrainSystem> | undefined;
+  let metadata: HeightmapMetadata | undefined;
+  let ring: ReturnType<typeof createSurroundings> | undefined;
+  let architecture: ReturnType<typeof createBuildings> | undefined;
+  let landmarks: ReturnType<typeof createLandmarks> | undefined;
+  let pond: ReturnType<typeof createPond> | undefined;
+  let geese: ReturnType<typeof createPondGeese> | undefined;
+  let birds: ReturnType<typeof createSkyBirds> | undefined;
+  let foliage: ReturnType<typeof createFoliage> | undefined;
+  let props: ReturnType<typeof createStreetProps> | undefined;
+  let groundOrtho: Texture | undefined;
+  let detailScale = 1;
+  let drunkPostEnabled = true;
+
+  let lighting: ReturnType<typeof createAutumnLighting>;
+  const quality = createQualityScaler((profile, resScale) => {
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
+    renderer.setPixelRatio(computeEffectiveDpr(w, h, profile.maxDpr, profile.maxPixels, resScale));
+    lighting?.setShadowQuality(profile.shadowSize, profile.shadowStride);
+    pond?.setReflections(profile.reflections);
+    foliage?.setDetail(profile.detailScale);
+    detailScale = profile.detailScale;
+    drunkPostEnabled = profile.drunkPost;
+  });
+
+  lighting = createAutumnLighting(renderer, scene, quality.profile.shadowSize);
+
   let player: ReturnType<typeof createController> | undefined;
   let bar: ReturnType<typeof createBarInteractions> | undefined;
   let drunkOverlay: ReturnType<typeof mountDrunkOverlay> | undefined;
@@ -68,6 +98,7 @@ export function createEngine(
   const introActive = () => intro !== undefined && intro.phase !== 'done';
   const introFocus = new Vector3();
   let recording = false;
+
   function setRecording(next: boolean) {
     if (recording === next) return;
     recording = next;
@@ -85,6 +116,21 @@ export function createEngine(
     player.resetInput();
     map.update(player.pos.x, player.pos.z, player.state.heading);
     map.toggle();
+  }
+  function fastTravel(target: MapTravelTarget) {
+    if (!player || introActive() || bar?.blackoutActive) return;
+    const [ax, az] = target.anchor;
+    const clear = player.clearSpot(ax, az) ?? [ax, az];
+    const [tx, tz] = clear;
+    // Face downtown venues across N. Pleasant St, and campus stops toward target/pond center.
+    const lookTarget: Point = tz > 880 ? [558, tz] : (Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45]);
+    const heading = Math.atan2(lookTarget[0] - tx, tz - lookTarget[1]);
+    player.teleport(tx, tz, heading);
+    if (map?.open) map.toggle();
+    discovery?.update(tx, tz);
+    bar?.update(0);
+    lighting.update(player.pos, performance.now() / 1000, true);
+    requestRender();
   }
   function mapKey(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
@@ -108,32 +154,24 @@ export function createEngine(
   window.addEventListener('keydown', mapKey);
   let lastTime = 0;
 
-  let world: ReturnType<typeof createTerrainSystem> | undefined;
-  let metadata: HeightmapMetadata | undefined;
-  let ring: ReturnType<typeof createSurroundings> | undefined;
-  let architecture: ReturnType<typeof createBuildings> | undefined;
-  let landmarks: ReturnType<typeof createLandmarks> | undefined;
-  let pond: ReturnType<typeof createPond> | undefined;
-  let geese: ReturnType<typeof createPondGeese> | undefined;
-  let birds: ReturnType<typeof createSkyBirds> | undefined;
-  let foliage: ReturnType<typeof createFoliage> | undefined;
-  let groundOrtho: Texture | undefined;
   let frame = 0;
   const debugView = readDebugView(location.search);
   const debugLook = new Vector3();
 
   const focus = new Vector3();
   function draw(target: Vector3) {
-    const seconds = debugView ? 0 : performance.now() / 1000;
+    const t0 = performance.now();
+    const seconds = debugView ? 0 : t0 / 1000;
     perf.beginFrame();
     focus.copy(target);
     if (debugView && world) {
       const { x, y, z } = camera.position;
-      const ground = world.sampler.getTerrainHeight(x,z);
-      if (y-ground < 18) focus.set(x,ground,z);
+      const ground = world.sampler.getTerrainHeight(x, z);
+      if (y - ground < 18) focus.set(x, ground, z);
     }
     architecture?.update(camera.position);
     foliage?.update(seconds, focus, camera.position);
+    props?.update(camera.position, detailScale);
     pond?.update(seconds, focus);
     geese?.cull(camera.position);
     birds?.update(seconds);
@@ -143,9 +181,12 @@ export function createEngine(
       soundscape.update(focus.y, Math.sqrt(nearestSquared));
     }
     renderer.render(scene, camera);
-    if (player) drunkPass.draw(player.state.drunkLevel, seconds);
+    if (player && drunkPostEnabled) drunkPass.draw(player.state.drunkLevel, seconds);
     perf.endFrame(lighting.shadowUpdates);
-    if (!debugView) requestRender();
+    if (!debugView) {
+      quality.recordFrame(performance.now() - t0);
+      requestRender();
+    }
   }
 
   function render() {
@@ -162,7 +203,7 @@ export function createEngine(
     }
     if (!player) return;
     const now = performance.now();
-    const dt = lastTime ? Math.min(.05, (now-lastTime)/1000) : 0;
+    const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0;
     const seconds = now / 1000;
     lastTime = now;
     if (intro && introActive()) {
@@ -186,10 +227,9 @@ export function createEngine(
     draw(player.pos);
   }
 
-  /** The camera pose gameplay would show this frame, without moving the camera. */
   function gameplayPose(active: NonNullable<typeof player>): CameraPose {
     const position = camera.position.clone(), quaternion = camera.quaternion.clone(), fov = camera.fov;
-    camera.fov = 58; // The controller eases toward its walking FOV; a zero-length step keeps this value.
+    camera.fov = 58;
     active.update(0);
     const pose = { position: camera.position.clone(), quaternion: camera.quaternion.clone(), fov: camera.fov };
     camera.position.copy(position);
@@ -208,13 +248,14 @@ export function createEngine(
     requestRender();
   }
 
-  // Coalesce animation, input, landmark loads and resize into one frame.
   function requestRender() {
     if (!frame) frame = requestAnimationFrame(render);
   }
 
   function resize() {
     const width = Math.max(1, container.clientWidth), height = Math.max(1, container.clientHeight);
+    const profile = quality.profile;
+    renderer.setPixelRatio(computeEffectiveDpr(width, height, profile.maxDpr, profile.maxPixels, quality.resScale));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -231,12 +272,22 @@ export function createEngine(
     toggleRecord,
     toggleBike: () => { if (!mapOpen() && !introActive()) player?.toggleBike(); },
     toggleView: () => { if (!mapOpen() && !introActive()) player?.toggleView(); },
-    /** Resolves after every hero landmark has been built or kept its stand-in. */
+    hop: () => { if (!mapOpen() && !introActive()) player?.hop(); },
+    cycleTimeOfDay: () => {
+      const tod = lighting.cycleTimeOfDay();
+      requestRender();
+      return TIME_LABELS[tod];
+    },
+    setTimeOfDay: (tod: TimeOfDay) => { lighting.setTimeOfDay(tod); requestRender(); },
+    cycleQuality: () => {
+      const mode = quality.cycle();
+      requestRender();
+      return QUALITY_LABELS[mode];
+    },
+    qualityLabel: () => quality.label,
     whenLandmarksReady: () => landmarks?.ready ?? Promise.resolve(),
-    /** Sidewalk beer spots and other points the hero builders recorded (world space). */
     landmarkMarkers: () => landmarks?.markers ?? [],
     requestRender,
-    /** Apply the baked aerial to the campus ground once it has decoded. */
     setGroundOrtho(texture: Texture) {
       if (!world) throw new Error('Terrain is not initialized.');
       groundOrtho?.dispose();
@@ -248,26 +299,34 @@ export function createEngine(
       const { campus, surroundings, roadsPaths, buildings, zones } = data;
       if (world) throw new Error('Terrain already initialized.');
       metadata = campus.metadata;
-      world = createTerrainSystem(campus.samples, metadata, roadsPaths, terrainCutouts(zones));
+      const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      world = createTerrainSystem(campus.samples, metadata, roadsPaths, terrainCutouts(zones), {
+        buildings,
+        zones,
+        size: quality.profile.landCoverSize,
+        anisotropy,
+      });
       ring = createSurroundings(surroundings.samples, surroundings.metadata, metadata, world.sampler);
       architecture = createBuildings(buildings, world.sampler.getTerrainHeight);
-      // Hero models replace their stand-ins as each module loads; refresh the cached sun shadow.
       landmarks = createLandmarks(zones, world.sampler.getTerrainHeight, architecture.material, () => {
         lighting.invalidateShadows();
         requestRender();
-      }, Math.min(4, renderer.capabilities.getMaxAnisotropy()));
+      }, anisotropy);
       pond = createPond(data, world.sampler.getTerrainHeight);
+      pond.setReflections(quality.profile.reflections);
       geese = createPondGeese(data, world.sampler.getTerrainHeight, soundscape);
       birds = createSkyBirds();
+      props = createStreetProps(data, world.sampler.getTerrainHeight);
       const fireClearings = pond.fires.map(({ x, z }): Point => [x, z]);
       foliage = createFoliage(data, world.sampler.getTerrainHeight, fireClearings);
-      scene.add(pond.group, geese.group, birds.mesh, foliage.group);
+      foliage.setDetail(quality.profile.detailScale);
+      detailScale = quality.profile.detailScale;
+      scene.add(pond.group, geese.group, birds.mesh, foliage.group, props.group);
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
-        player = createController(canvas,camera,data,world.sampler.getTerrainHeight,soundscape,
+        player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
           () => mapOpen() || introActive());
         scene.add(player.model);
-        // Attract loop first; the avatar appears when the entry move starts.
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
         title = mountTitle(container, startPlay);
@@ -283,7 +342,7 @@ export function createEngine(
         );
         scene.add(bar.object);
         discovery = createDiscovery(container, zones.discoveryZones ?? []);
-        map = createCampusMap(container, data, discovery.discovered);
+        map = createCampusMap(container, data, discovery.discovered, fastTravel);
       }
       lighting.invalidateShadows();
       perf.markTerrainReady();
@@ -292,6 +351,7 @@ export function createEngine(
     dispose() {
       setRecording(false);
       perf.dispose();
+      quality.dispose();
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       container.removeEventListener('click', unlockAudio);
@@ -309,6 +369,7 @@ export function createEngine(
       pond?.dispose();
       geese?.dispose();
       birds?.dispose();
+      props?.dispose();
       foliage?.dispose();
       landmarks?.dispose();
       architecture?.dispose();

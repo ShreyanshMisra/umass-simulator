@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#881c1c" />
     <meta name="description" content="A peaceful autumn walk and bike ride through UMass Amherst and Downtown Amherst." />
     <meta property="og:type" content="website" />
@@ -17,7 +17,18 @@
     <title>UMass Simulator</title>
   </head>
   <body>
-    <main id="app" aria-label="UMass Simulator"><div id="boot-status" style="position:fixed;left:12px;bottom:12px;z-index:5;padding:3px 7px;background:#342b25;border:1px solid;border-color:#b8a58b #151813 #151813 #b8a58b;color:#f4ebd9;font:11px/1.4 Tahoma,Verdana,sans-serif">Loading terrain</div></main>
+    <main id="app" aria-label="UMass Simulator">
+      <div id="boot-status" role="status" style="position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:#1e1815;color:#f4ebd9;font:12px/1.4 Tahoma,Verdana,sans-serif;padding:16px">
+        <div style="width:min(320px,90vw);padding:14px 16px;background:#302922;border:2px solid;border-color:#c9b593 #151813 #151813 #c9b593;outline:1px solid #881c1c;text-align:center">
+          <div style="font:bold 22px/1.1 Georgia,'Times New Roman',serif;letter-spacing:1px;color:#f4ebd9">UMASS SIMULATOR</div>
+          <div id="boot-label" style="margin-top:8px;font-size:11px;color:#d8c7a8">Loading Amherst terrain...</div>
+          <div style="margin-top:8px;height:10px;background:#1b1713;border:1px solid;border-color:#151813 #918673 #918673 #151813;padding:1px">
+            <div id="boot-fill" style="height:100%;width:4%;background:#881c1c;transition:width 0.14s linear"></div>
+          </div>
+          <div id="boot-note" style="margin-top:6px;font-size:11px;color:#b8a58b;min-height:15px"></div>
+        </div>
+      </div>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -67,11 +67,33 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.wall(-19, -26.1, 29, -26.1, 10, 12.5, GLASS);
   kit.wall(70.5, -57.1, 100.5, -57.1, 2, 6, { surface: 'storefront', fit: [10, 1], glow: 0.15 });
 
-  // --- The bar, raised on paired piers.
+  // Vertical concrete pilasters framing the concert hall & fly tower so afternoon light carves relief.
+  for (const px of [-16, -4, 8, 20]) {
+    kit.box([px, base, -26.9], [px + 1.3, 18.2, -25.8], CONCRETE);
+  }
+  kit.box([-20.8, 15.8, -27.2], [30.8, 17.0, -25.6], CONCRETE);
+  kit.box([-20.8, 15.2, -27.1], [30.8, 15.8, -25.7], SHADOW);
+
+  // Cantilevered upper studio brow & north gallery overhang + terraced amphitheater steps toward Campus Pond.
+  kit.box([-59, 10.6, -28.0], [-29, 11.4, -25.8], CONCRETE);
+  kit.box([-59, 9.6, -27.6], [-29, 10.6, -25.8], SHADOW);
+  const pg = site.ground(4, -36);
+  for (let step = 0; step < 5; step++) {
+    const zNear = -26.2 - step * 2.8;
+    const zFar = zNear - 2.8;
+    const topY = pg + 2.8 - step * 0.52;
+    kit.box([-24, footing, zFar], [32, topY, zNear], CONCRETE, { top: ROOF });
+  }
+  kit.box([-26.5, footing, -40.5], [-24.0, pg + 3.2, -26.0], CONCRETE, { top: ROOF });
+  kit.box([32.0, footing, -40.5], [34.5, pg + 3.2, -26.0], CONCRETE, { top: ROOF });
+
+  // --- The bar, raised on paired piers with deeper cantilevered soffit shadow.
   const { x0, x1, z0, z1, under, top, peak } = BAR;
-  kit.box([x0, under, z0], [x1, top, z1], CONCRETE, { skip: ['top'] });
-  // Shaded soffit band under the lip.
-  kit.wall(x0, z1 + 0.02, x1, z1 + 0.02, under, under + 0.6, SHADOW);
+  kit.box([x0, under, z0], [x1, top, z1], CONCRETE, { skip: ['top', 'bottom'] });
+  kit.poly([[x0, under, z0], [x1, under, z0], [x1, under, z1], [x0, under, z1]], SHADOW, [0, -1, 0]);
+  // Shaded soffit band under both bridge lips.
+  kit.wall(x0, z1 + 0.04, x1, z1 + 0.04, under, under + 0.85, SHADOW);
+  kit.wall(x1, z0 - 0.04, x0, z0 - 0.04, under, under + 0.85, SHADOW);
   const bays = 16, bay = (x1 - x0) / bays;
   for (let i = 0; i <= bays; i++) {
     const x = x0 + i * bay;

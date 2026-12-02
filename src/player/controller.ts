@@ -81,6 +81,33 @@ export function createController(
     touchY = 0,
     lastX = 0,
     lastY = 0;
+
+  // Floating left-half virtual thumbstick for mobile touch controls (no DOM in Node tests).
+  let stickEl: HTMLDivElement | undefined;
+  let stickKnob: HTMLElement | undefined;
+  if (typeof document !== 'undefined' && canvas.parentElement) {
+    stickEl = document.createElement('div');
+    stickEl.className = 'touch-stick';
+    stickEl.hidden = true;
+    const knob = document.createElement('i');
+    stickKnob = knob;
+    stickEl.append(knob);
+    canvas.parentElement.append(stickEl);
+  }
+  function updateStickVisual(active: boolean, cx = 0, cy = 0) {
+    if (!stickEl || !stickKnob) return;
+    stickEl.hidden = !active;
+    if (!active) return;
+    stickEl.style.left = `${startX}px`;
+    stickEl.style.top = `${startY}px`;
+    stickKnob.style.transform = `translate(${cx - startX}px, ${cy - startY}px)`;
+  }
+
+  function hop() {
+    if (!frozen && hopY <= 0.02 && hopVy <= 0) {
+      hopVy = state.mode === 'bike' ? 4.1 : 4.6;
+    }
+  }
   function toggleBike() {
     if (state.mode === 'walk') {
       state.mode = 'bike';
@@ -102,6 +129,7 @@ export function createController(
     tapSprint = false;
     orbit = stick = -1;
     touchX = touchY = 0;
+    updateStickVisual(false);
   }
   window.addEventListener('blur', reset, options);
   window.addEventListener(
@@ -136,9 +164,7 @@ export function createController(
           if (clock - lastForwardTap <= 0.34) tapSprint = true;
           lastForwardTap = clock;
         }
-        if (e.code === 'Space' && !frozen && hopY <= 0.02 && hopVy <= 0) {
-          hopVy = state.mode === 'bike' ? 4.1 : 4.6;
-        }
+        if (e.code === 'Space') hop();
       }
     },
     options,
@@ -161,6 +187,7 @@ export function createController(
         stick = e.pointerId;
         startX = e.clientX;
         startY = e.clientY;
+        updateStickVisual(true, e.clientX, e.clientY);
       } else {
         orbit = e.pointerId;
         lastX = e.clientX;
@@ -173,8 +200,14 @@ export function createController(
     'pointermove',
     (e) => {
       if (e.pointerId === stick) {
-        touchX = MathUtils.clamp((e.clientX - startX) / 55, -1, 1);
-        touchY = MathUtils.clamp((startY - e.clientY) / 55, -1, 1);
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        const dist = Math.hypot(dx, dy);
+        const cap = 54;
+        const k = dist > cap ? cap / dist : 1;
+        touchX = MathUtils.clamp(dx / cap, -1, 1);
+        touchY = MathUtils.clamp(-dy / cap, -1, 1);
+        updateStickVisual(true, startX + dx * k, startY + dy * k);
       }
       if (e.pointerId === orbit) {
         yaw += (e.clientX - lastX) * 0.005;
@@ -192,6 +225,7 @@ export function createController(
       if (e.pointerId === stick) {
         stick = -1;
         touchX = touchY = 0;
+        updateStickVisual(false);
       }
       if (e.pointerId === orbit) orbit = -1;
     },
@@ -231,7 +265,8 @@ export function createController(
     const fx = drunkEffects(state.drunkLevel);
     const rawForward = frozen ? 0 : MathUtils.clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + touchY, -1, 1);
     const rawSide = frozen ? 0 : MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + touchX, -1, 1);
-    const sprinting = !frozen && (held('ShiftLeft', 'ShiftRight') > 0 || (tapSprint && rawForward > 0.1));
+    const touchSprint = stick >= 0 && Math.hypot(touchX, touchY) > 0.78 && touchY > 0.15;
+    const sprinting = !frozen && (held('ShiftLeft', 'ShiftRight') > 0 || (tapSprint && rawForward > 0.1) || touchSprint);
     // Drunk input slop: controls answer late.
     const respond = fx.lag > 0 ? 1 - Math.exp(-dt / fx.lag) : 1;
     slopForward += (rawForward - slopForward) * respond;
@@ -347,7 +382,7 @@ export function createController(
     if (!initialized) follow.set(pos.x, groundY + hopY * 0.45, pos.z);
 
     const wide = portrait || camera.aspect < 0.85;
-    const fov = (wide ? 70 : 58) + (bike ? speed * 0.65 : sprinting ? 4 : 0);
+    const fov = (wide ? 74 : 58) + (bike ? speed * 0.65 : sprinting ? 4 : 0);
     camera.fov = MathUtils.damp(camera.fov, fov, 5, dt);
     camera.updateProjectionMatrix();
     if (first) {
@@ -398,8 +433,10 @@ export function createController(
     randomizeBikeColor: avatar.randomizeBikeColor,
     toggleBike,
     toggleView,
+    hop,
     dispose() {
       events.abort();
+      stickEl?.remove();
       avatar.dispose();
     },
   };

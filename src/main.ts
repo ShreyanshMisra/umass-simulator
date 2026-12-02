@@ -6,20 +6,44 @@ import { loadGroundOrtho, loadTerrainData } from './world/load-terrain';
 const container = document.querySelector<HTMLElement>('#app');
 if (!container) throw new Error('Missing #app mount point.');
 
-const ui = mountTerrainUI(container, muted => engine?.soundscape.setMuted(muted),
-  () => engine?.toggleBike(), () => engine?.toggleView(), () => engine?.toggleMap(),
-  () => engine?.toggleRecord());
+const ui = mountTerrainUI(container, {
+  setMuted: muted => engine?.soundscape.setMuted(muted),
+  toggleBike: () => engine?.toggleBike(),
+  toggleView: () => engine?.toggleView(),
+  toggleMap: () => engine?.toggleMap(),
+  toggleRecord: () => engine?.toggleRecord(),
+  cycleTime: () => engine?.cycleTimeOfDay(),
+  cycleQuality: () => engine?.cycleQuality(),
+  hop: () => engine?.hop(),
+});
 const controller = new AbortController();
 let engine: ReturnType<typeof createEngine> | undefined;
 
+function supportsWebGL2(): boolean {
+  try {
+    return Boolean(document.createElement('canvas').getContext('webgl2'));
+  } catch {
+    return false;
+  }
+}
+
 async function start(mount: HTMLElement) {
+  if (!supportsWebGL2()) {
+    ui.error('WebGL 2 is required to explore UMass Simulator.');
+    return;
+  }
   try {
     engine = createEngine(mount, ui.update, ui.setRecording, ui.setContextLost);
-    const data = await loadTerrainData(controller.signal);
+    ui.setQualityLabel(engine.qualityLabel());
+    ui.setProgress(0.06, 'Downloading UMass terrain...');
+    const data = await loadTerrainData(controller.signal, (frac, label) => {
+      ui.setProgress(0.06 + frac * 0.66, label);
+    });
     if (controller.signal.aborted) return;
+    ui.setProgress(0.80, 'Building campus landmarks and foliage...');
     engine.setTerrain(data);
-    ui.ready();
-    // The aerial ground layer streams in after first paint; the ground is complete without it.
+    ui.setProgress(0.95, 'Preparing golden-hour light...');
+    requestAnimationFrame(() => ui.ready());
     const active = engine;
     const ortho = loadGroundOrtho(controller.signal, Math.min(4, active.renderer.capabilities.getMaxAnisotropy()))
       .then(texture => { if (texture && !controller.signal.aborted) active.setGroundOrtho(texture); })
@@ -28,14 +52,14 @@ async function start(mount: HTMLElement) {
   } catch (error) {
     if (controller.signal.aborted) return;
     controller.abort();
-    ui.error(engine ? 'Terrain unavailable' : 'WebGL unavailable');
+    ui.error(engine ? 'Terrain data unavailable. Check your connection.' : 'WebGL unavailable.');
     engine?.dispose();
     engine = undefined;
     console.error(error);
   }
 }
 
-/** Hooks for the screenshot grader: wait for landmarks, the aerial and a settled frame; read batch counts. */
+/** Hooks for screenshot grading & diagnostics: expose stats, markers, and time-of-day helper. */
 function exposeDebugHooks(active: NonNullable<typeof engine>, ortho: Promise<void>) {
   document.body.classList.add('debug-cam');
   const ready = Promise.all([active.whenLandmarksReady(), ortho]).then(() => new Promise<void>(resolve => {
@@ -45,6 +69,7 @@ function exposeDebugHooks(active: NonNullable<typeof engine>, ortho: Promise<voi
   Object.assign(window, {
     __umass: {
       ready,
+      setTimeOfDay: active.setTimeOfDay,
       stats: () => ({ ...active.renderer.info.render, geometries: active.renderer.info.memory.geometries }),
       markers: () => active.landmarkMarkers(),
     },

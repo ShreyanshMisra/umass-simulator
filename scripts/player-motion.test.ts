@@ -5,7 +5,7 @@ import { createController } from '../src/player/controller';
 import type { TerrainData } from '../src/world/load-terrain';
 import { createSoundscape } from '../src/audio';
 
-test('walking, jogging, cycling on grades, braking and camera toggles', (t) => {
+test('walking, jogging, double-tap sprinting, cycling cruise/sprint, hops, braking and camera toggles', (t) => {
   const keyboard = new EventTarget();
   Object.defineProperty(globalThis, 'window', { value: keyboard, configurable: true });
   Object.defineProperty(globalThis, 'HTMLInputElement', { value: class {}, configurable: true });
@@ -20,7 +20,7 @@ test('walking, jogging, cycling on grades, braking and camera toggles', (t) => {
     roadsPaths: { pond: [] },
     campus: { metadata: { xMin: -1000, zMin: -1000, width: 201, height: 201, stepX: 10, stepZ: 10 } },
   } as unknown as TerrainData;
-  function travel(mode: 'walk' | 'jog' | 'bike', grade: number) {
+  function travel(mode: 'walk' | 'jog' | 'double-tap' | 'bike' | 'bike-sprint', grade: number) {
     const audio = createSoundscape(),
       camera = new PerspectiveCamera(58, 1, 0.5, 1000);
     const player = createController(
@@ -33,18 +33,30 @@ test('walking, jogging, cycling on grades, braking and camera toggles', (t) => {
     const key = (type: string, code: string) =>
       keyboard.dispatchEvent(Object.assign(new Event(type), { code }));
     try {
-      if (mode === 'bike') key('keydown', 'KeyB');
-      if (mode === 'jog') key('keydown', 'ShiftLeft');
+      if (mode === 'bike' || mode === 'bike-sprint') key('keydown', 'KeyB');
+      if (mode === 'jog' || mode === 'bike-sprint') key('keydown', 'ShiftLeft');
       const start = player.pos.clone();
+      if (mode === 'double-tap') {
+        key('keydown', 'KeyW');
+        for (let i = 0; i < 4; i++) player.update(1 / 60);
+        key('keyup', 'KeyW');
+        for (let i = 0; i < 4; i++) player.update(1 / 60);
+      }
       key('keydown', 'KeyW');
       for (let i = 0; i < 240; i++) player.update(1 / 60);
-      assert.equal(player.pos.y, grade * player.pos.x);
+      assert.ok(Math.abs(player.pos.y - grade * player.pos.x) < 1e-6);
       const distance = Math.hypot(player.pos.x - start.x, player.pos.z - start.z);
       if (mode === 'bike') {
         assert.equal(player.state.mode, 'bike');
         assert.ok(camera.fov > 58);
-        key('keyup', 'KeyW');
+        // Bunny-hop lifts the bike smoothly off the ground and lands back on grade.
         key('keydown', 'Space');
+        player.update(1 / 60);
+        assert.ok(player.pos.y > grade * player.pos.x + 0.02);
+        for (let i = 0; i < 60; i++) player.update(1 / 60);
+        assert.ok(Math.abs(player.pos.y - grade * player.pos.x) < 1e-6);
+        key('keyup', 'KeyW');
+        key('keydown', 'KeyS');
         for (let i = 0; i < 180; i++) player.update(1 / 60);
         assert.ok(Math.hypot(player.state.velocity.x, player.state.velocity.z) < 0.01);
         key('keydown', 'KeyV');
@@ -53,13 +65,23 @@ test('walking, jogging, cycling on grades, braking and camera toggles', (t) => {
         key('keydown', 'KeyB');
         assert.equal(player.state.mode, 'walk');
       }
+      if (mode === 'walk') {
+        key('keydown', 'Space');
+        player.update(1 / 60);
+        assert.ok(player.pos.y > grade * player.pos.x + 0.02);
+      }
       return distance;
     } finally {
       player.dispose();
       audio.dispose();
     }
   }
-  assert.ok(travel('jog', 0) > 2 * travel('walk', 0));
+  const walkDist = travel('walk', 0);
+  const jogDist = travel('jog', 0);
+  const tapDist = travel('double-tap', 0);
+  assert.ok(jogDist > 2 * walkDist);
+  assert.ok(tapDist > 1.8 * walkDist);
+  assert.ok(travel('bike-sprint', 0) > travel('bike', 0) * 1.25);
   assert.ok(travel('bike', 0.15) > travel('bike', 0));
   assert.ok(travel('bike', 0) > travel('bike', -0.15));
 });

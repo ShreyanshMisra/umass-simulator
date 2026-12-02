@@ -6,6 +6,7 @@ export interface AudioSystem {
   playFreewheel(): void;
   playBottlePop(): void;
   playGulp(): void;
+  playGooseHonk(distance: number): void;
   dispose(): void;
 }
 
@@ -134,6 +135,35 @@ export function createSoundscape(): AudioSystem {
     playGulp() {
       effect(false, 195, 320, 0.085, 0.08);
       effect(false, 260, 115, 0.09, 0.12, 0.07);
+    },
+    playGooseHonk(distance: number) {
+      if (!context || !ambience || muted || context.state !== 'running') return;
+      const gainScale = Math.max(0, 1 - distance / 36);
+      if (gainScale <= 0.02) return;
+      const honk = (delay: number, startHz: number, endHz: number, dur: number, peak: number) => {
+        if (!context || !ambience) return;
+        const start = context.currentTime + delay;
+        const end = start + dur;
+        const osc = context.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(startHz, start);
+        osc.frequency.exponentialRampToValueAtTime(endHz, end);
+        const filter = context.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(820, start);
+        filter.Q.value = 2.4;
+        const gain = context.createGain();
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(peak * gainScale, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, end);
+        osc.connect(filter).connect(gain).connect(ambience.master);
+        osc.onended = () => { osc.disconnect(); filter.disconnect(); gain.disconnect(); };
+        osc.start(start);
+        osc.stop(end);
+      };
+      // Classic two-syllable nasal Canada goose "ha-HONK".
+      honk(0, 290, 355, 0.075, 0.11);
+      honk(0.095, 420, 305, 0.16, 0.16);
     },
     dispose() {
       disposed = true;

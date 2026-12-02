@@ -98,7 +98,7 @@ function cutGround(geometry: BufferGeometry, cutouts: Point[][]) {
 
 /** Split a large terrain geometry into a `cols × rows` spatial grid of compact meshes sharing one material. */
 function splitTerrainChunks(geometry: BufferGeometry, meta: HeightmapMetadata, material: ReturnType<typeof createGroundMaterial>,
-  cols = 4, rows = 4): Mesh[] {
+  cols = 3, rows = 3): Mesh[] {
   const pos = geometry.getAttribute('position'), norm = geometry.getAttribute('normal'), col = geometry.getAttribute('color');
   const index = geometry.getIndex()!;
   const spanX = Math.max(1, meta.stepX * (meta.width - 1)), spanZ = Math.max(1, meta.stepZ * (meta.height - 1));

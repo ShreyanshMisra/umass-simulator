@@ -50,15 +50,23 @@ export function createController(
     events = new AbortController(),
     options = { signal: events.signal };
   let yaw = -1.18,
-    pitch = 0.23,
+    pitch = 0.20,
     first = false,
     portrait = false,
     speed = 0,
     phase = 0,
+    strideAmp = 0,
     cadence = 0,
     steer = 0,
     lean = 0,
     clock = 0,
+    hopY = 0,
+    hopVy = 0,
+    landDip = 0,
+    airPitch = 0,
+    tapSprint = false,
+    lastForwardTap = -1,
+    lastOrbitAt = -10,
     slopForward = 0,
     slopSide = 0,
     frozen = false,
@@ -73,8 +81,16 @@ export function createController(
     lastX = 0,
     lastY = 0;
   function toggleBike() {
-    state.mode = state.mode === 'walk' ? 'bike' : 'walk';
-    speed = state.mode === 'bike' ? Math.hypot(state.velocity.x, state.velocity.z) : 0;
+    if (state.mode === 'walk') {
+      state.mode = 'bike';
+      speed = Math.hypot(state.velocity.x, state.velocity.z);
+    } else {
+      state.mode = 'walk';
+      const carry = Math.min(speed, 8.2);
+      state.velocity.x = Math.sin(state.heading) * carry;
+      state.velocity.z = -Math.cos(state.heading) * carry;
+      speed = 0;
+    }
   }
   function toggleView() {
     first = !first;
@@ -82,6 +98,7 @@ export function createController(
   }
   function reset() {
     keys.clear();
+    tapSprint = false;
     orbit = stick = -1;
     touchX = touchY = 0;
   }
@@ -114,11 +131,25 @@ export function createController(
       if (!e.repeat) {
         if (e.code === 'KeyB') toggleBike();
         if (e.code === 'KeyV') toggleView();
+        if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+          if (clock - lastForwardTap <= 0.34) tapSprint = true;
+          lastForwardTap = clock;
+        }
+        if (e.code === 'Space' && !frozen && hopY <= 0.02 && hopVy <= 0) {
+          hopVy = state.mode === 'bike' ? 4.1 : 4.6;
+        }
       }
     },
     options,
   );
-  window.addEventListener('keyup', (e) => keys.delete(e.code), options);
+  window.addEventListener(
+    'keyup',
+    (e) => {
+      keys.delete(e.code);
+      if (!keys.has('KeyW') && !keys.has('ArrowUp')) tapSprint = false;
+    },
+    options,
+  );
   canvas.addEventListener(
     'pointerdown',
     (e) => {
@@ -149,6 +180,7 @@ export function createController(
         pitch = MathUtils.clamp(pitch + (e.clientY - lastY) * 0.004, -0.18, 1);
         lastX = e.clientX;
         lastY = e.clientY;
+        lastOrbitAt = clock;
       }
     },
     options,
@@ -184,9 +216,10 @@ export function createController(
   function teleport(x: number, z: number, heading: number) {
     state.mode = 'walk';
     Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
-    speed = steer = lean = slopForward = slopSide = 0;
+    speed = steer = lean = slopForward = slopSide = hopY = hopVy = landDip = airPitch = 0;
+    tapSprint = false;
     state.heading = yaw = heading;
-    pitch = 0.23;
+    pitch = 0.20;
     pos.set(x, ground(x, z), z);
     Object.assign(state.position, { x, y: pos.y, z });
     initialized = false;
@@ -196,6 +229,7 @@ export function createController(
     const fx = drunkEffects(state.drunkLevel);
     const rawForward = frozen ? 0 : MathUtils.clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + touchY, -1, 1);
     const rawSide = frozen ? 0 : MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + touchX, -1, 1);
+    const sprinting = !frozen && (held('ShiftLeft', 'ShiftRight') > 0 || (tapSprint && rawForward > 0.1));
     // Drunk input slop: controls answer late.
     const respond = fx.lag > 0 ? 1 - Math.exp(-dt / fx.lag) : 1;
     slopForward += (rawForward - slopForward) * respond;
@@ -209,27 +243,38 @@ export function createController(
     let grade = 0;
     if (bike) {
       steer = MathUtils.damp(steer, side * 0.5 + fx.drift * wander, 9, dt);
-      const deltaHeading = steer * MathUtils.clamp(speed, 1.4, 4) * dt;
+      // Do not spin in place at zero rolling speed.
+      const turnRate = Math.min(1, speed / 1.1) * MathUtils.clamp(speed, 0.9, 3.8);
+      const deltaHeading = steer * turnRate * dt;
       state.heading += deltaHeading;
       yaw += deltaHeading;
       const sx = Math.sin(state.heading),
         sz = -Math.cos(state.heading);
       grade = (ground(pos.x + sx, pos.z + sz) - ground(pos.x - sx, pos.z - sz)) / 2;
-      const brake = frozen ? 1 : held('Space');
-      const acceleration = bikeAcceleration(speed, grade, forward, brake);
-      speed = MathUtils.clamp(speed + acceleration * dt, 0, 19);
+      const brake = frozen || forward < -0.1 ? 1 : 0;
+      const drive = forward > 0 ? forward * (sprinting ? 1.48 : 0.68) : 0;
+      const acceleration = bikeAcceleration(speed, grade, drive, brake);
+      speed = MathUtils.clamp(speed + acceleration * dt, 0, 22);
       v.x = sx * speed;
       v.z = sz * speed;
     } else {
-      const pace = held('ShiftLeft', 'ShiftRight') ? 4.8 : 2.1;
+      const moveX = Math.sin(yaw) * forward + Math.cos(yaw) * side;
+      const moveZ = -Math.cos(yaw) * forward + Math.sin(yaw) * side;
+      const moveLen = Math.hypot(moveX, moveZ);
+      if (moveLen > 0.05) {
+        const ux = moveX / moveLen, uz = moveZ / moveLen;
+        grade = (ground(pos.x + ux, pos.z + uz) - ground(pos.x - ux, pos.z - uz)) / 2;
+      }
+      const slopeDrag = MathUtils.clamp(1 - Math.max(0, grade) * 0.65, 0.78, 1);
+      const pace = (sprinting ? 8.2 : 3.8) * slopeDrag;
       const scale = pace / Math.max(1, Math.hypot(forward, side));
       // Drunk stride: a sideways lurch each step plus a slow drift, only while moving.
       const moving = Math.min(1, Math.hypot(forward, side));
       const lurch = fx.wobble * moving * (Math.sin(phase * 0.5) * 0.6 + wander * 0.4);
       const rx = Math.cos(state.heading),
         rz = Math.sin(state.heading);
-      v.x = MathUtils.damp(v.x, scale * (Math.sin(yaw) * forward + Math.cos(yaw) * side) + rx * lurch, 10, dt);
-      v.z = MathUtils.damp(v.z, scale * (-Math.cos(yaw) * forward + Math.sin(yaw) * side) + rz * lurch, 10, dt);
+      v.x = MathUtils.damp(v.x, scale * moveX + rx * lurch, 10, dt);
+      v.z = MathUtils.damp(v.z, scale * moveZ + rz * lurch, 10, dt);
       if (Math.hypot(v.x, v.z) > 0.1) {
         const angle = Math.atan2(v.x, -v.z) - state.heading;
         state.heading += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-12 * dt));
@@ -241,13 +286,32 @@ export function createController(
     const [x, z] = obstacles.move(pos.x, pos.z, dx, dz, radius);
     const distance = Math.hypot(x - pos.x, z - pos.z);
     if (dt > 0 && bike && distance < speed * dt * 0.98) speed = distance / dt;
-    const y = ground(x, z);
+
+    if (hopY > 0 || hopVy > 0) {
+      hopVy -= 16 * dt;
+      hopY += hopVy * dt;
+      if (bike) airPitch = MathUtils.clamp(hopVy * 0.055, -0.14, 0.24);
+      if (hopY <= 0) {
+        hopY = 0;
+        hopVy = 0;
+        landDip = bike ? 0.14 : 0.18;
+        audio.playFootstep();
+      }
+    } else {
+      landDip = MathUtils.damp(landDip, 0, 14, dt);
+      airPitch = MathUtils.damp(airPitch, 0, 12, dt);
+    }
+
+    const groundY = ground(x, z);
+    const y = groundY + hopY;
     if (dt > 0) v.y = (y - pos.y) / dt;
     pos.set(x, y, z);
     Object.assign(state.position, { x, y, z });
-    phase += distance * (bike ? 1 / 0.35 : 3.7);
+    const horizSpeed = dt > 0 ? distance / dt : Math.hypot(v.x, v.z);
+    strideAmp = MathUtils.damp(strideAmp, bike ? 1 : Math.min(1.15, horizSpeed / 3.4), 10, dt);
+    phase += distance * (bike ? 1 / 0.35 : 2.35);
     cadence += distance;
-    if (cadence > (bike ? 2.5 : 1)) {
+    if (hopY <= 0.02 && cadence > (bike ? 2.5 : 1.15)) {
       if (!bike) audio.playFootstep();
       else if (forward <= 0) audio.playFreewheel();
       cadence = 0;
@@ -256,24 +320,46 @@ export function createController(
     avatar.model.position.copy(pos);
     const sway = (Math.sin(clock * 0.8) + 0.4 * Math.sin(clock * 1.9 + 0.7)) / 1.4;
     avatar.model.rotation.set(Math.atan(grade) + stagger * 0.25, -state.heading, fx.roll * 2.5 * sway + stagger * 0.35, 'YXZ');
-    avatar.animate(bike, phase, steer, lean);
-    follow.lerp(pos, initialized ? 1 - Math.exp(-14 * dt) : 1);
+    avatar.animate({
+      riding: bike,
+      phase,
+      steer,
+      lean,
+      strideAmp,
+      sprinting,
+      airHeight: hopY,
+      airPitch,
+      landDip,
+    });
+
+    // Gentle camera auto-follow behind moving player when not actively orbiting.
+    if (orbit < 0 && clock - lastOrbitAt > 1.4 && (bike ? speed > 1.5 : forward > 0.3 && Math.abs(side) < 0.25)) {
+      const yawDiff = Math.atan2(Math.sin(state.heading - yaw), Math.cos(state.heading - yaw));
+      yaw += yawDiff * (1 - Math.exp(-(bike ? 2.3 : 1.1) * dt));
+    }
+
+    follow.x = MathUtils.damp(follow.x, pos.x, 14, dt);
+    follow.z = MathUtils.damp(follow.z, pos.z, 14, dt);
+    follow.y = MathUtils.damp(follow.y, groundY + hopY * 0.45, 14, dt);
+    if (!initialized) follow.set(pos.x, groundY + hopY * 0.45, pos.z);
+
     const wide = portrait || camera.aspect < 0.85;
-    const fov = (wide ? 70 : 58) + (bike ? speed * 0.6 : 0);
+    const fov = (wide ? 70 : 58) + (bike ? speed * 0.65 : sprinting ? 4 : 0);
     camera.fov = MathUtils.damp(camera.fov, fov, 5, dt);
     camera.updateProjectionMatrix();
     if (first) {
       camera.position.copy(pos);
-      camera.position.y += bike ? 1.8 : 1.65;
-      look.set(Math.sin(yaw), -Math.tan(pitch - 0.23), -Math.cos(yaw)).add(camera.position);
+      camera.position.y += bike ? 1.68 : 1.52;
+      look.set(Math.sin(yaw), -Math.tan(pitch - 0.20), -Math.cos(yaw)).add(camera.position);
     } else {
       look.copy(follow);
-      look.y += 1.25;
-      const boom = bike ? 5.5 : 4.4;
+      // Slightly higher look-at target frames the smaller student gently closer to the bottom edge.
+      look.y += 1.44;
+      const boom = bike ? 5.2 : 4.2;
       const bx = -Math.sin(yaw) * boom * Math.cos(pitch),
         bz = Math.cos(yaw) * boom * Math.cos(pitch);
       const hit = obstacles.hit(pos.x, pos.z, bx, bz, 0.18);
-      target.set(pos.x + bx * hit.t, look.y + (0.65 + boom * Math.sin(pitch)) * hit.t, pos.z + bz * hit.t);
+      target.set(pos.x + bx * hit.t, look.y + (0.42 + boom * Math.sin(pitch)) * hit.t, pos.z + bz * hit.t);
       target.y = Math.max(target.y, ground(target.x, target.z) + 0.35);
       camera.position.copy(target);
     }
@@ -303,6 +389,7 @@ export function createController(
     setPortrait(value: boolean) {
       portrait = value;
     },
+    randomizeBikeColor: avatar.randomizeBikeColor,
     toggleBike,
     toggleView,
     dispose() {

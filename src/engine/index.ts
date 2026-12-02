@@ -8,6 +8,7 @@ import { mountDrunkOverlay } from '../ui/drunk-overlay';
 import { createSoundscape } from '../audio';
 import { createFoliage } from '../world/foliage';
 import { createPond } from '../world/pond';
+import { createPondGeese } from '../world/geese';
 import { createBuildings } from '../world/buildings';
 import { createLandmarks, terrainCutouts } from '../world/landmarks';
 import { createTerrainSystem } from '../world/terrain';
@@ -112,6 +113,7 @@ export function createEngine(
   let architecture: ReturnType<typeof createBuildings> | undefined;
   let landmarks: ReturnType<typeof createLandmarks> | undefined;
   let pond: ReturnType<typeof createPond> | undefined;
+  let geese: ReturnType<typeof createPondGeese> | undefined;
   let foliage: ReturnType<typeof createFoliage> | undefined;
   let groundOrtho: Texture | undefined;
   let frame = 0;
@@ -131,6 +133,7 @@ export function createEngine(
     architecture?.update(camera.position);
     foliage?.update(seconds, focus, camera.position);
     pond?.update(seconds, focus);
+    geese?.cull(camera.position);
     if (pond) {
       let nearestSquared = Infinity;
       for (const fire of pond.fires) nearestSquared = Math.min(nearestSquared, fire.distanceToSquared(focus));
@@ -150,17 +153,19 @@ export function createEngine(
       const [px, ph, pz] = debugView.position, [lx, lh, lz] = debugView.look;
       camera.position.set(px, ground(px, pz) + ph, pz);
       camera.lookAt(debugLook.set(lx, ground(lx, lz) + lh, lz));
-      lighting.update(debugLook.set(lx, ground(lx, lz), lz));
+      lighting.update(debugLook.set(lx, ground(lx, lz), lz), 0);
       draw(debugLook);
       return;
     }
     if (!player) return;
     const now = performance.now();
     const dt = lastTime ? Math.min(.05, (now-lastTime)/1000) : 0;
+    const seconds = now / 1000;
     lastTime = now;
     if (intro && introActive()) {
       intro.update(dt);
-      lighting.update(intro.focus(introFocus));
+      lighting.update(intro.focus(introFocus), seconds);
+      geese?.update(dt, seconds, introFocus, camera.position, false);
       draw(introFocus);
       intro.afterRender();
       return;
@@ -171,9 +176,10 @@ export function createEngine(
     }
     player.update(dt);
     bar?.update(dt);
+    geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
     if (!bar?.blackoutActive) discovery?.update(player.pos.x, player.pos.z);
     updateHud?.(player.state.drunkLevel, player.state.beers);
-    lighting.update(player.pos);
+    lighting.update(player.pos, seconds);
     draw(player.pos);
   }
 
@@ -248,9 +254,10 @@ export function createEngine(
         requestRender();
       }, Math.min(4, renderer.capabilities.getMaxAnisotropy()));
       pond = createPond(data, world.sampler.getTerrainHeight);
+      geese = createPondGeese(data, world.sampler.getTerrainHeight, soundscape);
       const fireClearings = pond.fires.map(({ x, z }): Point => [x, z]);
       foliage = createFoliage(data, world.sampler.getTerrainHeight, fireClearings);
-      scene.add(pond.group, foliage.group);
+      scene.add(pond.group, geese.group, foliage.group);
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
         player = createController(canvas,camera,data,world.sampler.getTerrainHeight,soundscape,
@@ -288,6 +295,7 @@ export function createEngine(
       player?.dispose();
       cancelAnimationFrame(frame);
       pond?.dispose();
+      geese?.dispose();
       foliage?.dispose();
       landmarks?.dispose();
       architecture?.dispose();

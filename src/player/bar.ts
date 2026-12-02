@@ -147,6 +147,7 @@ export function createBarInteractions(
     }
     const [x, z] = at;
     player.teleport(x, z, Math.atan2(choice.look[0] - x, z - choice.look[1]));
+    player.randomizeBikeColor();
     state.drunkLevel = 0;
     state.beers = 0;
     return choice.line;

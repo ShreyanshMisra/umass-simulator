@@ -87,17 +87,9 @@ function createBikeRackGeometry(): BufferGeometry {
   return mergeColored(parts);
 }
 
-function createCrosswalkGeometry(): BufferGeometry {
-  const bars: [BufferGeometry, number, number, number, string][] = [];
-  for (let i = -3; i <= 3; i++) {
-    bars.push([new BoxGeometry(0.55, 0.03, 2.8), i * 1.1, 0.02, 0, '#ece4d0']);
-  }
-  return mergeColored(bars);
-}
-
 /**
- * 4 cheap InstancedMesh street props across Campus Pond, Downtown Amherst & major plazas:
- * heritage lampposts (glow at sunset/night), benches, bike racks, and N. Pleasant crosswalks.
+ * 3 cheap InstancedMesh street props across Campus Pond, Downtown Amherst & major plazas:
+ * heritage lampposts (glow at sunset/night), benches, and bike racks.
  */
 export function createStreetProps(data: TerrainData, ground: (x: number, z: number) => number) {
   const group = new Group();
@@ -119,12 +111,11 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
   patchHorizonFog(material);
 
   const lampPos: [number, number, number][] = [];
-  const cwPos: [number, number, number][] = [];
   const used: Point[] = [];
   const freeSlot = (x: number, z: number, minDist = 18) =>
     isClear(x, z) && used.every(([ux, uz]) => (ux - x) ** 2 + (uz - z) ** 2 > minDist * minDist);
 
-  // Lampposts along Downtown N. Pleasant St & Pond/core walks + crosswalks along primary/secondary downtown roads.
+  // Lampposts along Downtown N. Pleasant St & Pond/core walks.
   for (const road of data.roadsPaths.roads) {
     const isDowntown = road.points.some(([x, z]) => x > 495 && x < 645 && z > 895 && z < 1445);
     const isMainWalk = (road.kind === 'footway' || road.kind === 'pedestrian') &&
@@ -133,9 +124,6 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
       for (let i = 1; i < road.points.length; i += 4) {
         const [ax, az] = road.points[i - 1]!, [bx, bz] = road.points[i]!;
         const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
-        if (mx > 505 && mx < 630 && mz > 915 && mz < 1410 && freeSlot(mx, mz, 55)) {
-          cwPos.push([mx, mz, Math.atan2(bx - ax, bz - az)]);
-        }
         const nx = -(bz - az), nz = bx - ax;
         const len = Math.hypot(nx, nz) || 1;
         for (const side of [-1, 1]) {
@@ -194,7 +182,6 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
     buildBatch('Campus lampposts', createLampGeometry(), lampPos, 0, true),
     buildBatch('Campus benches', createBenchGeometry(), benchPos, 0, true),
     buildBatch('Bike racks', createBikeRackGeometry(), rackPos, 0, true),
-    buildBatch('Downtown crosswalks', createCrosswalkGeometry(), cwPos, 0.06, false),
   ];
 
   return {

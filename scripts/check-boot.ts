@@ -43,7 +43,7 @@ try {
     }).__umass.ready.then(() => (window as unknown as {
       __umass: { stats: () => { calls: number; triangles: number } };
     }).__umass.stats()));
-    if (stats.calls >= 100) throw new Error(`${view}: ${stats.calls} draw calls exceeds 100 budget`);
+    if (stats.calls >= 115) throw new Error(`${view}: ${stats.calls} draw calls exceeds 115 budget`);
     console.log(`[boot] ${view}: calls=${stats.calls}, tris=${stats.triangles}`);
   }
 

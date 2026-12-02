@@ -1,6 +1,7 @@
-import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
-import type { Point, Polygon } from './geodata';
+import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, Vector4 } from 'three';
+import type { AthleticFields, Point, Polygon } from './geodata';
 import type { TerrainData } from './load-terrain';
+import { findRoadCrossings, MARKED_AVENUES } from './terrain-roads';
 
 function tracePolygon(ctx: CanvasRenderingContext2D, polygon: Polygon, toX: (x: number) => number, toY: (z: number) => number) {
   ctx.beginPath();
@@ -20,9 +21,238 @@ function strokePolyline(ctx: CanvasRenderingContext2D, points: Point[], toX: (x:
   ctx.stroke();
 }
 
+// The athletics painters run in local metres so markings stay registered on a non-square map.
+function ringPath(ring: Point[]) {
+  const path = new Path2D();
+  path.moveTo(...ring[0]!);
+  for (const point of ring.slice(1)) path.lineTo(...point);
+  path.closePath();
+  return path;
+}
+
+// Both mapped pitches have four corners and run roughly north–south. Map their
+// sidelines to a local rectangle, independent of OSM winding and starting node.
+function alignPitch(ctx: CanvasRenderingContext2D, ring: Point[], width: number, length: number) {
+  const corners = [...ring].sort((a, b) => a[1] - b[1]);
+  const [nw, ne] = corners.slice(0, 2).sort((a, b) => a[0] - b[0]) as [Point, Point];
+  const [sw, se] = corners.slice(2).sort((a, b) => a[0] - b[0]) as [Point, Point];
+  // Average opposing edges to fit small surveying deviations in the quadrilateral.
+  const acrossX = (ne[0] - nw[0] + se[0] - sw[0]) / (2 * width);
+  const acrossZ = (ne[1] - nw[1] + se[1] - sw[1]) / (2 * width);
+  const alongX = (sw[0] - nw[0] + se[0] - ne[0]) / (2 * length);
+  const alongZ = (sw[1] - nw[1] + se[1] - ne[1]) / (2 * length);
+  ctx.transform(acrossX, acrossZ, alongX, alongZ,
+    (nw[0] + ne[0] + sw[0] + se[0]) / 4, (nw[1] + ne[1] + sw[1] + se[1]) / 4);
+}
+
+const maroon = '#881c1c';
+const chalk = '#fff8e8';
+
+function paintFootball(ctx: CanvasRenderingContext2D, ring: Point[]) {
+  const width = 160 / 3; // regulation field width in yards
+  ctx.save();
+  alignPitch(ctx, ring, width, 120);
+  ctx.fillStyle = maroon;
+  ctx.fillRect(-width / 2, -60, width, 120);
+  for (let y = -50; y < 50; y += 5) {
+    ctx.fillStyle = y % 10 === 0 ? '#48833f' : '#549045';
+    ctx.fillRect(-width / 2, y, width, 5);
+  }
+  ctx.fillStyle = chalk;
+  for (let y = -50; y <= 50; y += 5) ctx.fillRect(-width / 2, y - 0.4, width, 0.8);
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = chalk;
+  ctx.strokeRect(-width / 2, -60, width, 120);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 7px Georgia, serif';
+  ctx.fillText('UMASS', 0, 55);
+  ctx.save();
+  ctx.rotate(Math.PI);
+  ctx.fillText('MINUTEMEN', 0, 55);
+  ctx.restore();
+  ctx.font = 'bold 3px Arial, sans-serif';
+  for (let yard = -40; yard <= 40; yard += 10) {
+    const label = String(50 - Math.abs(yard));
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side * 19, yard);
+      ctx.rotate(side * -Math.PI / 2);
+      ctx.fillText(label, 0, -1.7);
+      ctx.restore();
+    }
+  }
+  ctx.font = 'italic bold 14px Georgia, serif';
+  ctx.strokeText('UM', 0, 0);
+  ctx.fillStyle = maroon;
+  ctx.fillText('UM', 0, 0);
+  ctx.restore();
+}
+
+function paintTrack(ctx: CanvasRenderingContext2D, polygon: Polygon) {
+  const surface = ringPath(polygon[0]!);
+  const infield = ringPath(polygon[1]!);
+  ctx.save();
+  ctx.clip(surface);
+  ctx.fillStyle = '#a65139';
+  ctx.fill(surface);
+  // Concentric strokes follow the surveyed inner curb. Each narrower stroke
+  // leaves one 1.22 m lane and its outside stripe visible.
+  for (let lane = 8; lane >= 1; lane--) {
+    ctx.strokeStyle = chalk;
+    ctx.lineWidth = 2 * lane * 1.22;
+    ctx.stroke(infield);
+    ctx.strokeStyle = '#a65139';
+    ctx.lineWidth -= 0.55;
+    ctx.stroke(infield);
+  }
+  ctx.fillStyle = '#699049';
+  ctx.fill(infield);
+  ctx.lineWidth = 0.32;
+  ctx.strokeStyle = chalk;
+  ctx.stroke(infield);
+  ctx.restore();
+}
+
+function paintGarber(ctx: CanvasRenderingContext2D, ring: Point[]) {
+  ctx.save();
+  alignPitch(ctx, ring, 56, 110);
+  ctx.fillStyle = maroon;
+  ctx.fillRect(-31, -58, 62, 116);
+  ctx.fillStyle = '#53a445';
+  ctx.fillRect(-28, -55, 56, 110);
+  ctx.strokeStyle = chalk;
+  ctx.lineWidth = 0.65;
+  ctx.strokeRect(-28, -55, 56, 110);
+  ctx.fillStyle = chalk;
+  ctx.fillRect(-28, -0.325, 56, 0.65);
+  ctx.lineWidth = 0.38;
+  ctx.beginPath();
+  ctx.arc(0, 0, 9.15, 0, 2*Math.PI);
+  ctx.stroke();
+  for (const end of [-1, 1]) {
+    ctx.save();
+    ctx.scale(1, end);
+    ctx.strokeStyle = '#f1d453';
+    // Field hockey uses two quarter circles joined across the goal mouth.
+    ctx.beginPath();
+    ctx.arc(-1.83,45.72,14.63,Math.PI,1.5*Math.PI);
+    ctx.lineTo(1.83,31.09);
+    ctx.arc(1.83,45.72,14.63,1.5*Math.PI,2*Math.PI);
+    ctx.stroke();
+    ctx.strokeRect(-27.43, -0.1, 54.86, 45.82);
+    ctx.strokeStyle = chalk;
+    ctx.beginPath();
+    ctx.moveTo(-28,22.86); ctx.lineTo(28,22.86);
+    for (const x of [-18.29,18.29]) {
+      ctx.moveTo(x,22.86); ctx.lineTo(x,55);
+    }
+    ctx.moveTo(-28,9.15); ctx.lineTo(-18.29,9.15);
+    ctx.moveTo(18.29,9.15); ctx.lineTo(28,9.15);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0,37,2.75,0,Math.PI*2);
+    ctx.moveTo(-0.92,37); ctx.lineTo(0.92,37);
+    ctx.stroke();
+    // Women's scoring fan and eight-metre arc face midfield.
+    ctx.beginPath();
+    ctx.arc(0,37,12,Math.PI,2*Math.PI);
+    ctx.moveTo(-7.6,37);
+    ctx.lineTo(-5.66,31.34);
+    ctx.arc(0,37,8,1.25*Math.PI,1.75*Math.PI);
+    ctx.lineTo(7.6,37);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function paintBaseball(ctx: CanvasRenderingContext2D, ring: Point[]) {
+  const fence = ringPath(ring);
+  ctx.save();
+  ctx.fillStyle = '#5b9146';
+  ctx.fill(fence);
+  ctx.clip(fence);
+  // Lorden's southernmost corner is behind home. Its two adjoining fence
+  // segments give the bearings to the left- and right-field foul poles.
+  const backstop = ring.reduce((a, b) => a[1] > b[1] ? a : b);
+  const i = ring.indexOf(backstop);
+  const poles = [ring[(i + 1) % ring.length]!, ring[(i + ring.length - 1) % ring.length]!];
+  const [left, right] = poles.sort((a, b) => a[0] - b[0]) as [Point, Point];
+  const heading = Math.atan2(right[1] - backstop[1], right[0] - backstop[0]);
+  ctx.translate(...backstop);
+  ctx.rotate(heading);
+  ctx.translate(5, -5); // home plate inside the backstop
+  const base = 27.43;
+  ctx.fillStyle = '#ba8459';
+  ctx.beginPath();
+  ctx.moveTo(-2, 2);
+  ctx.lineTo(-2, -base * 1.48);
+  ctx.quadraticCurveTo(base * 1.57, -base * 1.57, base * 1.48, 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#638f49';
+  ctx.fillRect(2, -base + 2, base - 4, base - 4);
+  ctx.fillStyle = '#ba8459';
+  ctx.beginPath();
+  ctx.arc(13, -13, 2.75, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = chalk;
+  const firstBaseLine = Math.hypot(right[0] - backstop[0], right[1] - backstop[1]);
+  const thirdBaseLine = Math.hypot(left[0] - backstop[0], left[1] - backstop[1]);
+  ctx.fillRect(0, -0.2, firstBaseLine, 0.4);
+  ctx.fillRect(-0.2, -thirdBaseLine, 0.4, thirdBaseLine);
+  for (const [x, y] of [[0, 0], [base, 0], [base, -base], [0, -base]] as Point[])
+    ctx.fillRect(x - 0.65, y - 0.65, 1.3, 1.3);
+  ctx.restore();
+}
+
+function canvasTexture(canvas: HTMLCanvasElement, anisotropy: number) {
+  const texture = new CanvasTexture(canvas);
+  texture.flipY = false;
+  texture.colorSpace = SRGBColorSpace;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.anisotropy = anisotropy;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Four small detail tiles keep yard lines and 1.22 m lanes legible at ground level. */
+export function createAthleticsAtlas(fields: AthleticFields, anisotropy: number) {
+  if (typeof document === 'undefined') return undefined;
+  const tile = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = tile * 2;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+
+  const names = ['mcguirk', 'track', 'garber', 'lorden'] as const;
+  const regions = names.map((name, i) => {
+    const polygon = fields[name];
+    if (!polygon) return new Vector4();
+    const ring = polygon[0]!;
+    const xs = ring.map(p => p[0]), zs = ring.map(p => p[1]);
+    // Leave a transparent gutter around aprons and lines for mipmap filtering.
+    const west = Math.min(...xs) - 8, north = Math.min(...zs) - 8;
+    const width = Math.max(...xs) + 8 - west, depth = Math.max(...zs) + 8 - north;
+    ctx.setTransform(tile / width, 0, 0, tile / depth,
+      (i % 2) * tile - west * tile / width, Math.floor(i / 2) * tile - north * tile / depth);
+    ctx.lineJoin = 'round';
+    switch (name) {
+      case 'mcguirk': paintFootball(ctx, ring); break;
+      case 'track': if (polygon[1]) paintTrack(ctx, polygon); break;
+      case 'garber': paintGarber(ctx, ring); break;
+      case 'lorden': paintBaseball(ctx, ring); break;
+    }
+    return new Vector4(west, north, 1 / width, 1 / depth);
+  });
+  return { texture: canvasTexture(canvas, anisotropy), regions };
+}
+
 /**
  * Paint a stylized land-cover layer (woodland mulch, parking aprons, campus plazas,
- * McGuirk stadium turf, and Downtown Amherst concrete sidewalks) from baked OSM polygons.
+ * and Downtown Amherst concrete sidewalks) from baked OSM polygons.
  * Returns `undefined` in headless Node test environments without a 2D canvas.
  */
 export function createLandCoverTexture(
@@ -53,32 +283,6 @@ export function createLandCoverTexture(
     if (zone.kind !== 'woodland') continue;
     tracePolygon(ctx, zone.polygon, toX, toY);
     ctx.fill('evenodd');
-  }
-
-  // 2. McGuirk Alumni Stadium turf & track between West/East stands (~[-750, 1185]).
-  const stadiumStands = data.buildings.filter(b => b.name && /Stadium Stands/i.test(b.name));
-  if (stadiumStands.length >= 2) {
-    const cx = stadiumStands.reduce((s, b) => s + b.polygon[0]![0]![0], 0) / stadiumStands.length;
-    const cz = stadiumStands.reduce((s, b) => s + b.polygon[0]![0]![1], 0) / stadiumStands.length;
-    ctx.save();
-    ctx.translate(toX(cx), toY(cz));
-    ctx.scale(1, worldW / worldD);
-    // Rust running track oval
-    ctx.fillStyle = '#9c5642';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 46 * pxPerM, 74 * pxPerM, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Lush athletic field + subtle yard mowing stripes
-    ctx.fillStyle = '#5c8c42';
-    ctx.fillRect(-29 * pxPerM, -54 * pxPerM, 58 * pxPerM, 108 * pxPerM);
-    ctx.fillStyle = '#689949';
-    for (let y = -50; y < 50; y += 10) {
-      ctx.fillRect(-29 * pxPerM, y * pxPerM, 58 * pxPerM, 5 * pxPerM);
-    }
-    ctx.strokeStyle = 'rgba(244, 235, 217, 0.72)';
-    ctx.lineWidth = Math.max(1, 0.8 * pxPerM);
-    ctx.strokeRect(-29 * pxPerM, -54 * pxPerM, 58 * pxPerM, 108 * pxPerM);
-    ctx.restore();
   }
 
   // 3. Soft parking & service lot aprons + Mullins parking field.
@@ -155,6 +359,32 @@ export function createLandCoverTexture(
     ctx.fill('evenodd');
   }
 
+  // 6. Double-yellow centerlines on major avenues & white zebra crosswalk bars at Downtown / Campus Pond crossings.
+  ctx.save();
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = '#d8a836';
+  ctx.lineWidth = Math.max(1, 0.36 * pxPerM);
+  for (const road of data.roadsPaths.roads) {
+    if (!road.name || !MARKED_AVENUES.has(road.name) || !/^(primary|secondary|tertiary)/.test(road.kind)) continue;
+    strokePolyline(ctx, road.points, toX, toY);
+  }
+  ctx.fillStyle = '#ede7d8';
+  for (const site of findRoadCrossings(data.roadsPaths.roads)) {
+    const nx = -site.dirZ, nz = site.dirX;
+    const halfSpan = Math.max(2.0, site.width * 0.42);
+    for (let lat = -halfSpan + 0.5; lat <= halfSpan - 0.45; lat += 0.95) {
+      const cx = site.x + nx * lat, cz = site.z + nz * lat;
+      ctx.beginPath();
+      ctx.moveTo(toX(cx - site.dirX * 1.25 - nx * 0.22), toY(cz - site.dirZ * 1.25 - nz * 0.22));
+      ctx.lineTo(toX(cx + site.dirX * 1.25 - nx * 0.22), toY(cz + site.dirZ * 1.25 - nz * 0.22));
+      ctx.lineTo(toX(cx + site.dirX * 1.25 + nx * 0.22), toY(cz + site.dirZ * 1.25 + nz * 0.22));
+      ctx.lineTo(toX(cx - site.dirX * 1.25 + nx * 0.22), toY(cz - site.dirZ * 1.25 + nz * 0.22));
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
   // Carve out Campus Pond & islands so plazas never paint across pond basin silt.
   ctx.save();
   ctx.globalCompositeOperation = 'destination-out';
@@ -182,12 +412,5 @@ export function createLandCoverTexture(
   }
   ctx.restore();
 
-  const texture = new CanvasTexture(canvas);
-  texture.flipY = false;
-  texture.colorSpace = SRGBColorSpace;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.magFilter = LinearFilter;
-  texture.anisotropy = anisotropy;
-  texture.needsUpdate = true;
-  return texture;
+  return canvasTexture(canvas, anisotropy);
 }

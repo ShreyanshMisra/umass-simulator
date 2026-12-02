@@ -1,11 +1,23 @@
-import { BufferGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshLambertMaterial } from 'three';
 import { patchHorizonFog } from '../engine/horizon-fog';
 import type { HeightmapMetadata, Point, RoadsPathsData } from './geodata';
 import type { TerrainSampler } from './terrain-sampler';
 
-type Road = RoadsPathsData['roads'][number];
+export type Road = RoadsPathsData['roads'][number];
 const colors = { asphalt: 0x65666a, concrete: 0xbdb9a8, brick: 0xa57860, dirt: 0x9a805b };
-type Surface = keyof typeof colors;
+export type Surface = keyof typeof colors;
+export const SURFACE_BIAS: Record<Surface, number> = {
+  asphalt: 0.075,
+  brick: 0.062,
+  concrete: 0.055,
+  dirt: 0.045,
+};
+export const MARKED_AVENUES = new Set([
+  'North Pleasant Street',
+  'Massachusetts Avenue',
+  'Commonwealth Avenue',
+]);
+
 const unpaved = new Set(['unpaved', 'ground', 'earth', 'grass', 'dirt', 'gravel', 'fine_gravel', 'compacted', 'granite;grass']);
 const widths: Record<string, number> = {
   primary: 10, primary_link: 5, secondary: 8, tertiary: 7, residential: 6, unclassified: 5.5,
@@ -23,7 +35,13 @@ function roadSurface({ kind, surface }: Road): Surface {
   return walks.has(kind) ? 'concrete' : 'asphalt';
 }
 
-type Batch = { positions: number[]; normals: number[]; indices: number[]; vertices: Map<number, number> };
+type Batch = {
+  positions: number[];
+  normals: number[];
+  colors: number[];
+  indices: number[];
+  vertices: Map<string, number>;
+};
 
 /** Clip a convex polygon in grid coordinates against a half-plane ax + bz >= c. */
 function clip(polygon: Point[], a: number, b: number, c: number): Point[] {
@@ -45,8 +63,18 @@ function clip(polygon: Point[], a: number, b: number, c: number): Point[] {
 }
 
 /** Emit a fan on one DEM triangle's plane, including the ribbon's lateral edges. */
-function emitFace(batch: Batch, polygon: Point[], meta: HeightmapMetadata, sampler: TerrainSampler,
-  col: number, row: number, southeast: boolean): void {
+function emitFace(
+  batch: Batch,
+  polygon: Point[],
+  meta: HeightmapMetadata,
+  sampler: TerrainSampler,
+  col: number,
+  row: number,
+  southeast: boolean,
+  bias: number,
+  color: Color,
+  layerTag: string,
+): void {
   if (polygon.length < 3) return;
   const i = row * meta.width + col, grid = sampler.elevations;
   const ne = grid[i + 1]!, sw = grid[i + meta.width]!;
@@ -57,16 +85,17 @@ function emitFace(batch: Batch, polygon: Point[], meta: HeightmapMetadata, sampl
   const face: number[] = [];
   for (const [u, v] of polygon) {
     const x = Math.fround(meta.xMin + u * meta.stepX), z = Math.fround(meta.zMin + v * meta.stepZ);
-    // Bucket nearby intersections, then reuse only exact Float32 coordinates.
-    const key = Math.round(v * 4096) * (meta.width * 4096) + Math.round(u * 4096);
+    // Bucket nearby intersections per layer so markings never share vertices with asphalt.
+    const key = `${layerTag}:${Math.round(v * 4096) * (meta.width * 4096) + Math.round(u * 4096)}`;
     let vertex = batch.vertices.get(key);
     if (vertex === undefined || batch.positions[vertex * 3] !== x || batch.positions[vertex * 3 + 2] !== z) {
       vertex = batch.positions.length / 3;
       batch.vertices.set(key, vertex);
       const y = origin + (u - cornerX) * slopeX + (v - cornerZ) * slopeZ;
       const normal = sampler.getTerrainNormal(x, z);
-      batch.positions.push(x, y + 0.06, z);
+      batch.positions.push(x, y + bias, z);
       batch.normals.push(normal.x, normal.y, normal.z);
+      batch.colors.push(color.r, color.g, color.b);
     }
     face.push(vertex);
   }
@@ -76,7 +105,15 @@ function emitFace(batch: Batch, polygon: Point[], meta: HeightmapMetadata, sampl
   }
 }
 
-function drapePolygon(polygon: Point[], batch: Batch, meta: HeightmapMetadata, sampler: TerrainSampler): void {
+function drapePolygon(
+  polygon: Point[],
+  batch: Batch,
+  meta: HeightmapMetadata,
+  sampler: TerrainSampler,
+  bias: number,
+  color: Color,
+  layerTag: string,
+): void {
   const grid: Point[] = polygon.map(([x, z]) => [(x - meta.xMin) / meta.stepX, (z - meta.zMin) / meta.stepZ]);
   const rows = grid.map(p => p[1]);
   const firstRow = Math.max(0, Math.floor(Math.min(...rows)));
@@ -90,61 +127,163 @@ function drapePolygon(polygon: Point[], batch: Batch, meta: HeightmapMetadata, s
     for (let col = firstCol; col <= lastCol; col++) {
       const cell = clip(clip(strip, 1, 0, col), -1, 0, -col - 1);
       const diagonal = col + row + 1;
-      emitFace(batch, clip(cell, -1, -1, -diagonal), meta, sampler, col, row, false);
-      emitFace(batch, clip(cell, 1, 1, diagonal), meta, sampler, col, row, true);
+      emitFace(batch, clip(cell, -1, -1, -diagonal), meta, sampler, col, row, false, bias, color, layerTag);
+      emitFace(batch, clip(cell, 1, 1, diagonal), meta, sampler, col, row, true, bias, color, layerTag);
     }
   }
 }
 
-function drapeRoad(road: Road, batch: Batch, meta: HeightmapMetadata, sampler: TerrainSampler): void {
-  const half = roadWidth(road.kind) * 0.5;
-  const { points } = road;
+function drapeStrip(
+  points: Point[],
+  half: number,
+  offset: number,
+  batch: Batch,
+  meta: HeightmapMetadata,
+  sampler: TerrainSampler,
+  bias: number,
+  color: Color,
+  layerTag: string,
+): void {
   let lastNormal: Point | undefined;
   for (let i = 1; i < points.length; i++) {
     const [ax, az] = points[i - 1]!, [bx, bz] = points[i]!;
     const dx = bx - ax, dz = bz - az, length = Math.hypot(dx, dz);
     if (length === 0) continue;
-    const nx = -dz * half / length, nz = dx * half / length;
-    // Offset the two sides independently. A bevel on the outside of the turn
-    // closes the gap without stretching short switchbacks into miter spikes.
-    drapePolygon([[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]], batch, meta, sampler);
-    if (lastNormal) {
+    const ux = -dz / length, uz = dx / length;
+    const cx0 = ax + ux * offset, cz0 = az + uz * offset;
+    const cx1 = bx + ux * offset, cz1 = bz + uz * offset;
+    const nx = ux * half, nz = uz * half;
+    drapePolygon(
+      [[cx0 + nx, cz0 + nz], [cx1 + nx, cz1 + nz], [cx1 - nx, cz1 - nz], [cx0 - nx, cz0 - nz]],
+      batch, meta, sampler, bias, color, layerTag,
+    );
+    if (lastNormal && offset === 0) {
       const [px, pz] = lastNormal;
       const turn = px * nz - pz * nx;
       if (Math.abs(turn) > 1e-6) {
         const bevel: Point[] = turn > 0
           ? [[ax, az], [ax - nx, az - nz], [ax - px, az - pz]]
           : [[ax, az], [ax + px, az + pz], [ax + nx, az + nz]];
-        drapePolygon(bevel, batch, meta, sampler);
+        drapePolygon(bevel, batch, meta, sampler, bias, color, layerTag);
       }
     }
     lastNormal = [nx, nz];
   }
 }
 
+export interface CrosswalkSite {
+  x: number;
+  z: number;
+  dirX: number;
+  dirZ: number;
+  width: number;
+}
+
+function segmentHit(a: Point, b: Point, c: Point, d: Point): Point | undefined {
+  const [ax, az] = a, [bx, bz] = b, [cx, cz] = c, [dx, dz] = d;
+  const den = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
+  if (Math.abs(den) < 1e-6) return undefined;
+  const t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / den;
+  const u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / den;
+  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return [ax + t * (bx - ax), az + t * (bz - az)];
+  return undefined;
+}
+
+/** Locate pedestrian & street crossings along major avenues in Downtown Amherst and around Campus Pond. */
+export function findRoadCrossings(roads: Road[]): CrosswalkSite[] {
+  const mains = roads.filter(r => r.name && MARKED_AVENUES.has(r.name) && /^(primary|secondary|tertiary)/.test(r.kind));
+  const crossers = roads.filter(r =>
+    !r.name || !MARKED_AVENUES.has(r.name)
+      ? /^(primary|primary_link|secondary|tertiary|residential|unclassified|footway|pedestrian|cycleway)$/.test(r.kind)
+      : false,
+  );
+  const sites: CrosswalkSite[] = [];
+  for (const main of mains) {
+    const w = roadWidth(main.kind);
+    for (let i = 1; i < main.points.length; i++) {
+      const a = main.points[i - 1]!, b = main.points[i]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 0.1) continue;
+      const dirX = (b[0] - a[0]) / len, dirZ = (b[1] - a[1]) / len;
+      for (const cross of crossers) {
+        for (let j = 1; j < cross.points.length; j++) {
+          const hit = segmentHit(a, b, cross.points[j - 1]!, cross.points[j]!);
+          if (!hit) continue;
+          const [x, z] = hit;
+          const inDowntown = x > 480 && x < 660 && z > 860 && z < 1460;
+          const inPond = x > -350 && x < 350 && z > -400 && z < 360;
+          if (!inDowntown && !inPond) continue;
+          if (sites.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < 22 * 22)) continue;
+          sites.push({ x, z, dirX, dirZ, width: w });
+        }
+      }
+    }
+  }
+  return sites;
+}
+
 export function createRoadMeshes(roads: Road[], meta: HeightmapMetadata, sampler: TerrainSampler) {
   const batches = new Map<Surface, Batch>();
-  for (const road of roads) {
-    const surface = roadSurface(road);
+  const baseColors = Object.fromEntries(
+    (Object.entries(colors) as [Surface, number][]).map(([s, hex]) => [s, new Color(hex)]),
+  ) as Record<Surface, Color>;
+  const yellowPaint = new Color(0xd8a836);
+  const whitePaint = new Color(0xede7d8);
+
+  const getBatch = (surface: Surface): Batch => {
     let batch = batches.get(surface);
     if (!batch) {
-      batch = { positions: [], normals: [], indices: [], vertices: new Map() };
+      batch = { positions: [], normals: [], colors: [], indices: [], vertices: new Map() };
       batches.set(surface, batch);
     }
-    drapeRoad(road, batch, meta, sampler);
+    return batch;
+  };
+
+  for (const road of roads) {
+    const surface = roadSurface(road);
+    const batch = getBatch(surface);
+    const bias = SURFACE_BIAS[surface];
+    drapeStrip(road.points, roadWidth(road.kind) * 0.5, 0, batch, meta, sampler, bias, baseColors[surface], surface);
+
+    if (surface === 'asphalt' && road.name && MARKED_AVENUES.has(road.name) && /^(primary|secondary|tertiary)/.test(road.kind)) {
+      for (const side of [-0.145, 0.145]) {
+        drapeStrip(road.points, 0.055, side, batch, meta, sampler, bias + 0.004, yellowPaint, 'yellow');
+      }
+    }
   }
+
+  const asphaltBatch = batches.get('asphalt');
+  if (asphaltBatch) {
+    const cwBias = SURFACE_BIAS.asphalt + 0.007;
+    for (const site of findRoadCrossings(roads)) {
+      const nx = -site.dirZ, nz = site.dirX;
+      const halfSpan = Math.max(2.0, site.width * 0.42);
+      const barHalfL = 1.25;
+      const barHalfW = 0.22;
+      for (let lat = -halfSpan + 0.5; lat <= halfSpan - 0.45; lat += 0.95) {
+        const cx = site.x + nx * lat, cz = site.z + nz * lat;
+        const p0: Point = [cx - site.dirX * barHalfL - nx * barHalfW, cz - site.dirZ * barHalfL - nz * barHalfW];
+        const p1: Point = [cx + site.dirX * barHalfL - nx * barHalfW, cz + site.dirZ * barHalfL - nz * barHalfW];
+        const p2: Point = [cx + site.dirX * barHalfL + nx * barHalfW, cz + site.dirZ * barHalfL + nz * barHalfW];
+        const p3: Point = [cx - site.dirX * barHalfL + nx * barHalfW, cz - site.dirZ * barHalfL + nz * barHalfW];
+        drapePolygon([p3, p2, p1, p0], asphaltBatch, meta, sampler, cwBias, whitePaint, 'crosswalk');
+      }
+    }
+  }
+
   const meshes = [];
   for (const [surface, batch] of batches) {
     if (!batch.indices.length) continue;
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute(batch.positions, 3));
     geometry.setAttribute('normal', new Float32BufferAttribute(batch.normals, 3));
+    geometry.setAttribute('color', new Float32BufferAttribute(batch.colors, 3));
     geometry.setIndex(batch.indices);
     geometry.computeBoundingSphere();
     // Deterministic priorities keep crossings between unlike surfaces stable.
     const priority = { asphalt: 4, brick: 3, concrete: 2, dirt: 1 }[surface];
     const material = patchHorizonFog(new MeshLambertMaterial({
-      color: colors[surface], polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -priority,
+      vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -priority,
     }));
     const mesh = new Mesh(geometry, material);
     mesh.name = 'Paths - ' + surface;

@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, type Texture } from 'three';
 import type { BuildingFootprint, HeightmapMetadata, Point, RoadsPathsData, ZonesData } from './geodata';
-import { createLandCoverTexture } from './terrain-landcover';
+import { createAthleticsAtlas, createLandCoverTexture } from './terrain-landcover';
 import { createGroundMaterial, terrainColor } from './terrain-palette';
 import { createRoadMeshes } from './terrain-roads';
 import { createTerrainSampler, type TerrainSampler } from './terrain-sampler';
@@ -206,6 +206,9 @@ export function createTerrainSystem(
       )
     : undefined;
   if (landCover) groundMaterial.setLandCover(landCover);
+  const athletics = landCoverConfig?.zones.athleticFields
+    && createAthleticsAtlas(landCoverConfig.zones.athleticFields, landCoverConfig.anisotropy ?? 4);
+  if (athletics) groundMaterial.setAthletics(athletics.texture, athletics.regions);
   const roads = createRoadMeshes(roadsPaths.roads, meta, sampler);
   const object = new Group();
   object.name = 'UMass terrain and paths';
@@ -217,6 +220,7 @@ export function createTerrainSystem(
     setGroundOrtho(texture: Texture) { groundMaterial.setOrtho(texture); },
     dispose() {
       landCover?.dispose();
+      athletics?.texture.dispose();
       groundMaterial.dispose();
       for (const mesh of groundMeshes) mesh.geometry.dispose();
       for (const mesh of roads) {

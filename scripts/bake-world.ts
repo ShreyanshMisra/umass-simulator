@@ -2,7 +2,7 @@ import { bakeDiscovery } from './discovery-zones';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import osmtogeojson from 'osmtogeojson';
-import type { BuildingFootprint, Point, Polygon, RoadsPathsData, ZoneDef, ZonesData } from '../src/world/geodata';
+import type { AthleticFields, BuildingFootprint, Point, Polygon, RoadsPathsData, ZoneDef, ZonesData } from '../src/world/geodata';
 import { classify, extractLandmarks, landmarkFootprints, type Footprint, type Poi, type Tags } from './buildings';
 import { cache, world, writeAtomic } from './files';
 import { project, bounds } from './geography';
@@ -18,6 +18,12 @@ features.sort((a, b) => String(a.id).localeCompare(String(b.id), 'en'));
 const footprints: Footprint[] = [], pois: Poi[] = [];
 const roadsPaths: RoadsPathsData = { roads: [], pond: [] };
 const zones: ZoneDef[] = [];
+// Keep the original pitch outlines and the track's infield ring for the terrain painter.
+const fieldWays = new Map<string, keyof AthleticFields>([
+  ['way/182055817', 'mcguirk'], ['relation/5314380', 'track'],
+  ['way/130730344', 'garber'], ['way/40692086', 'lorden'],
+]);
+const athleticFields: AthleticFields = {};
 const mappedTrees: Point[] = [], treeClearings: Polygon[] = [];
 const residential = new Set(['Southwest Residential Area', 'Central Residential Area', 'Orchard Hill Residential Area',
   'Northeast Residential Area', 'Sylvan', 'Commonwealth Honors College', 'North Apartments']);
@@ -62,7 +68,9 @@ for (const feature of features) {
     if (mall) haigisMall = polygon;
     if (building) footprints.push({ id: partId, tags, polygon });
     if (tower) libraryTower = { id: partId, tags, polygon };
-    if (clearing) treeClearings.push(polygon);
+    const field = fieldWays.get(id);
+    if (field) athleticFields[field] = polygon;
+    if (clearing) treeClearings.push(field === 'track' ? [polygon[0]!] : polygon);
     if (pond) roadsPaths.pond.push(polygon);
     if (woodland || district) zones.push({ id: partId, kind: woodland ? 'woodland' : 'residential',
       name: tags.name ?? 'Woodland', polygon });
@@ -72,16 +80,16 @@ const downtown = [[-72.5214, bounds.south], [-72.5185, bounds.south], [-72.5184,
 zones.push({ id: 'downtown-strip', name: 'North Pleasant Street', kind: 'downtown', polygon: clipPolygon([downtown])[0]! });
 if (!roadsPaths.pond.length || !roadsPaths.roads.length || !zones.some(z => z.kind === 'woodland') ||
     !zones.some(z => z.kind === 'residential')) throw new Error('Missing a required OSM layer.');
-const { landmarks, reserved } = extractLandmarks(footprints, pois, libraryTower);
+const { landmarks, reserved, garberFootprints } = extractLandmarks(footprints, pois, libraryTower, athleticFields);
 const buildings: BuildingFootprint[] = footprints.filter(b => !reserved.has(b.id)).map(b => ({
   id: b.id, ...(b.tags.name && { name: b.tags.name }), ...(b.tags.building && { use: b.tags.building }),
   ...(b.tags["roof:shape"] && { roof: b.tags["roof:shape"] }),
   ...(b.tags["building:material"] && { material: b.tags["building:material"] }),
   polygon: b.polygon, ...classify(b, zones),
 }));
-const discoveryZones = bakeDiscovery(zones, landmarks, footprints, roadsPaths, haigisMall);
-const zoneData: ZonesData = { discoveryZones, zones, landmarks, treeClearings, mappedTrees,
-  landmarkFootprints: landmarkFootprints(footprints, reserved, zones, libraryTower) };
+const discoveryZones = bakeDiscovery(zones, landmarks, footprints, roadsPaths, haigisMall, athleticFields);
+const zoneData: ZonesData = { athleticFields, discoveryZones, zones, landmarks, treeClearings, mappedTrees,
+  landmarkFootprints: [...landmarkFootprints(footprints, reserved, zones, libraryTower), ...garberFootprints] };
 const outputs = [
   ['buildings.json', buildings], ['roads-paths.json', roadsPaths], ['zones.json', zoneData],
 ] as const;

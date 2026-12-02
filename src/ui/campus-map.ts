@@ -101,7 +101,7 @@ export function createCampusMap(
     const places = layers.places.filter(place => place.sheet === sheet);
     const coords = places.flatMap(p => p.polygon[0]!);
     // Include the player's position on their current sheet, even at the terrain boundary.
-    if (sheet === (z >= 885 ? 'downtown' : 'campus')) coords.push([x, z]);
+    if (sheet === (x > 0 && z >= 885 ? 'downtown' : 'campus')) coords.push([x, z]);
     const xs = coords.map(p => p[0]), zs = coords.map(p => p[1]);
     const west = Math.min(...xs) - 45, east = Math.max(...xs) + 45;
     const north = Math.min(...zs) - 62, south = Math.max(...zs) + 62;
@@ -198,7 +198,7 @@ export function createCampusMap(
   for (const button of buttons) button.onclick = () => { sheet = button.dataset.sheet as Sheet; draw(); };
   function toggle() {
     if (dialog.open) dialog.close();
-    else { sheet = z >= 885 ? 'downtown' : 'campus'; dialog.showModal(); draw(); }
+    else { sheet = x > 0 && z >= 885 ? 'downtown' : 'campus'; dialog.showModal(); draw(); }
   }
   dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = toggle;
   const resize = new ResizeObserver(draw);

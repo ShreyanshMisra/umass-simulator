@@ -5,10 +5,11 @@ import { patchHorizonFog } from '../../engine/horizon-fog';
 import { DECALS, DECAL_SHEET, type Decal } from './kit';
 
 /**
- * Two shared 512 x 512 canvas sheets for every hero landmark:
- * - a 4 x 4 grid of seamless 128 px surface tiles (brick, granite, slate...)
- * - a decal sheet for signs, clocks and Romanesque openings (alpha-tested)
- * Sharing them keeps each landmark to two draw calls and one texture upload.
+ * Two shared canvas sheets for every hero landmark (Wave 1, Athletics, and Wave 2):
+ * - an 8 x 4 grid (1024 x 512) of seamless 128 px surface tiles (brick, granite, slate,
+ *   Southwest terracotta, Lederle waffle concrete, Isenberg copper fins, mass timber, turf...)
+ * - a 1024 x 1024 decal sheet for signs, clocks, stadium endzones/scoreboards, and openings
+ * Sharing them keeps every landmark on two shared materials with zero extra material binds.
  */
 
 const TILE = 128;
@@ -232,15 +233,150 @@ const painters: Painter[] = [
     }
     speckle(ctx, r, 300, ['rgba(0,0,0,.25)']);
   },
+  // 16 swTowerBrick: Southwest terracotta/red-brown brick piers + light concrete spandrel band + recessed dark glass.
+  (ctx, r) => {
+    bricks(ctx, r, '#6e4e42', ['#924232', '#85392a', '#9c4a39', '#7b3325'], 8, 21.333);
+    ctx.fillStyle = '#d4cdc0'; ctx.fillRect(0, 0, TILE, 15); ctx.fillRect(0, 113, TILE, 15);
+    ctx.fillStyle = '#5c5249'; ctx.fillRect(0, 15, TILE, 3);
+    ctx.fillStyle = '#e4ddd0'; ctx.fillRect(0, 111, TILE, 2);
+    ctx.fillStyle = '#332d2a'; ctx.fillRect(20, 18, 88, 93);
+    const glass = ctx.createLinearGradient(0, 21, 0, 108);
+    glass.addColorStop(0, '#51616b'); glass.addColorStop(1, '#1b2126');
+    ctx.fillStyle = glass; ctx.fillRect(24, 21, 80, 87);
+    ctx.fillStyle = '#3c3936'; ctx.fillRect(62, 21, 4, 87); ctx.fillRect(24, 57, 80, 3);
+    speckle(ctx, r, 160, ['rgba(40,15,8,.16)', 'rgba(255,230,210,.08)']);
+  },
+  // 17 lederleWaffle: white/cream fluted precast concrete grid with deep shadowed window bays.
+  (ctx, r) => {
+    ctx.fillStyle = '#e4dfd3'; ctx.fillRect(0, 0, TILE, TILE);
+    for (let x = 0; x < TILE; x += 16) {
+      ctx.fillStyle = 'rgba(255,255,252,.35)'; ctx.fillRect(x, 0, 5, TILE);
+      ctx.fillStyle = 'rgba(85,80,72,.14)'; ctx.fillRect(x + 12, 0, 3, TILE);
+    }
+    ctx.fillStyle = '#d2ccbe'; ctx.fillRect(0, 0, TILE, 22); ctx.fillRect(0, 104, TILE, 24);
+    ctx.fillStyle = '#b4ada0'; ctx.fillRect(0, 22, TILE, 3);
+    ctx.fillStyle = '#3b3834'; ctx.fillRect(16, 25, 96, 79);
+    const glass = ctx.createLinearGradient(0, 28, 0, 101);
+    glass.addColorStop(0, '#4c5b66'); glass.addColorStop(1, '#1b2228');
+    ctx.fillStyle = glass; ctx.fillRect(20, 28, 88, 73);
+    ctx.fillStyle = '#cdc7ba'; ctx.fillRect(62, 25, 4, 79);
+    speckle(ctx, r, 360, ['rgba(50,45,38,.09)', 'rgba(255,255,250,.18)']);
+  },
+  // 18 copperFins: Isenberg Innovation Hub weathered copper vertical fins over reflective glass.
+  (ctx, r) => {
+    const glass = ctx.createLinearGradient(0, 0, 0, TILE);
+    glass.addColorStop(0, '#6a8496'); glass.addColorStop(0.55, '#3b4e5c'); glass.addColorStop(1, '#24303a');
+    ctx.fillStyle = glass; ctx.fillRect(0, 0, TILE, TILE);
+    ctx.fillStyle = 'rgba(255,255,255,.11)';
+    ctx.beginPath(); ctx.moveTo(0, 96); ctx.lineTo(96, 0); ctx.lineTo(128, 0); ctx.lineTo(0, 128); ctx.fill();
+    for (let x = 0; x < TILE; x += 32) {
+      ctx.fillStyle = '#6c3c22'; ctx.fillRect(x, 0, 3, TILE);
+      ctx.fillStyle = '#b26e44'; ctx.fillRect(x + 3, 0, 8, TILE);
+      ctx.fillStyle = '#c88356'; ctx.fillRect(x + 4, 0, 2.5, TILE);
+      ctx.fillStyle = 'rgba(25,18,14,.35)'; ctx.fillRect(x + 11, 0, 2, TILE);
+    }
+    ctx.fillStyle = '#3a3430'; ctx.fillRect(0, 0, TILE, 6); ctx.fillRect(0, 118, TILE, 10);
+    speckle(ctx, r, 220, ['rgba(90,150,120,.08)', 'rgba(255,215,180,.08)']);
+  },
+  // 19 massTimber: Olver Design Building warm exposed Douglas-fir glulam beams & planks.
+  (ctx, r) => {
+    ctx.fillStyle = '#9c6234'; ctx.fillRect(0, 0, TILE, TILE);
+    const tones = ['#b57a45', '#a86e3b', '#be834d', '#9e6435'];
+    for (let y = 0; y < TILE; y += 16) {
+      ctx.fillStyle = shade(tones[Math.floor(r() * tones.length)]!, (r() - 0.5) * 0.12);
+      ctx.fillRect(0, y + 1, TILE, 14);
+      ctx.fillStyle = 'rgba(55,30,12,.28)'; ctx.fillRect(0, y, TILE, 1.5);
+      ctx.fillStyle = 'rgba(255,220,175,.10)'; ctx.fillRect(0, y + 1.5, TILE, 1.5);
+    }
+    for (let i = 0; i < 18; i++) {
+      ctx.fillStyle = 'rgba(70,38,16,.10)';
+      wrapRect(ctx, r() * TILE, Math.floor(r() * 8) * 16 + 4, 24 + r() * 48, 2);
+    }
+    speckle(ctx, r, 240, ['rgba(50,25,10,.10)', 'rgba(255,230,190,.09)']);
+  },
+  // 20 zincPanel: weathered charcoal-slate standing-seam zinc architectural cladding.
+  (ctx, r) => {
+    ctx.fillStyle = '#4c535b'; ctx.fillRect(0, 0, TILE, TILE);
+    for (let x = 0; x < TILE; x += 32) {
+      ctx.fillStyle = shade(['#535a63', '#4a5159', '#5a616b'][Math.floor(r() * 3)]!, (r() - 0.5) * 0.08);
+      ctx.fillRect(x + 2, 0, 28, TILE);
+      ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(x, 0, 1.5, TILE);
+      ctx.fillStyle = 'rgba(18,22,26,.45)'; ctx.fillRect(x + 1.5, 0, 2, TILE);
+    }
+    ctx.fillStyle = 'rgba(20,24,28,.30)';
+    for (let y = 0; y < TILE; y += 64) ctx.fillRect(0, y, TILE, 2);
+    speckle(ctx, r, 360, ['rgba(255,255,255,.06)', 'rgba(15,18,22,.12)']);
+  },
+  // 21 georgianBrick: classic Goodell / South College red brick with white cornice & stone sill.
+  (ctx, r) => {
+    bricks(ctx, r, '#9e8d7e', ['#a14d3b', '#944333', '#ac5846', '#8b3e2e', '#b35e4b'], 7.111, 18.285);
+    ctx.fillStyle = '#f0ece1'; ctx.fillRect(0, 0, TILE, 14);
+    ctx.fillStyle = '#d8d1c2'; ctx.fillRect(0, 14, TILE, 4);
+    for (let x = 2; x < TILE; x += 12) { ctx.fillStyle = '#ffffff'; ctx.fillRect(x, 8, 6, 6); }
+    ctx.fillStyle = '#8b7e70'; ctx.fillRect(0, 18, TILE, 2);
+    speckle(ctx, r, 240, ['rgba(50,15,8,.16)', 'rgba(255,230,210,.10)']);
+  },
+  // 22 turfStripes: lush athletic turf with alternating 5-yard mowed bands.
+  (ctx, r) => {
+    ctx.fillStyle = '#4e833a'; ctx.fillRect(0, 0, TILE, TILE / 2);
+    ctx.fillStyle = '#5a9142'; ctx.fillRect(0, TILE / 2, TILE, TILE / 2);
+    ctx.fillStyle = 'rgba(244,238,224,.75)';
+    ctx.fillRect(0, 0, TILE, 1.5); ctx.fillRect(0, TILE / 2, TILE, 1.5);
+    speckle(ctx, r, 900, ['rgba(25,55,15,.14)', 'rgba(180,220,120,.14)']);
+  },
+  // 23 endzoneMaroon: UMass maroon athletic turf / field apron.
+  (ctx, r) => {
+    ctx.fillStyle = '#821b1b'; ctx.fillRect(0, 0, TILE, TILE);
+    ctx.fillStyle = 'rgba(244,235,217,.14)'; ctx.fillRect(0, 0, TILE, 2);
+    speckle(ctx, r, 850, ['rgba(45,8,8,.20)', 'rgba(200,80,80,.14)']);
+  },
+  // 24 terracottaBrick: solid deep Southwest terracotta brick without window openings.
+  (ctx, r) => {
+    bricks(ctx, r, '#6e4e42', ['#924232', '#85392a', '#9c4a39', '#7b3325'], 8, 21.333);
+    speckle(ctx, r, 260, ['rgba(40,15,8,.18)', 'rgba(255,220,195,.09)']);
+  },
+  // 25 buffLimestone: smooth warm cream-buff limestone ashlar panels (CHC, ISB, South College).
+  (ctx, r) => {
+    ctx.fillStyle = '#d6cbb5'; ctx.fillRect(0, 0, TILE, TILE);
+    for (let y = 0; y < TILE; y += 32) {
+      const offset = (y / 32) % 2 ? 32 : 0;
+      ctx.fillStyle = 'rgba(85,72,56,.14)'; ctx.fillRect(0, y, TILE, 1.5);
+      for (let x = 0; x < TILE; x += 64) ctx.fillRect((x + offset) % TILE, y, 1.5, 32);
+    }
+    speckle(ctx, r, 600, ['rgba(65,55,40,.08)', 'rgba(255,252,244,.16)']);
+  },
+  // 26 bleacher: stepped aluminum & concrete stadium seating tiers.
+  (ctx, r) => {
+    ctx.fillStyle = '#8b8780'; ctx.fillRect(0, 0, TILE, TILE);
+    for (let y = 0; y < TILE; y += 16) {
+      ctx.fillStyle = '#c8ccd0'; ctx.fillRect(0, y + 2, TILE, 7);
+      ctx.fillStyle = '#eef1f4'; ctx.fillRect(0, y + 2, TILE, 2);
+      ctx.fillStyle = 'rgba(28,26,24,.35)'; ctx.fillRect(0, y + 9, TILE, 3);
+    }
+    speckle(ctx, r, 320, ['rgba(30,30,30,.12)', 'rgba(255,255,255,.12)']);
+  },
+  // 27 warmGlass: modern low-iron curtain-wall glass for dining halls & academic atriums.
+  (ctx, r) => {
+    const glass = ctx.createLinearGradient(0, 0, 0, TILE);
+    glass.addColorStop(0, '#8ba6b8'); glass.addColorStop(0.55, '#4f6878'); glass.addColorStop(1, '#36444e');
+    ctx.fillStyle = glass; ctx.fillRect(0, 0, TILE, TILE);
+    ctx.fillStyle = 'rgba(255,235,190,.16)'; ctx.fillRect(6, 54, TILE - 12, 66);
+    ctx.fillStyle = 'rgba(255,255,255,.14)';
+    ctx.beginPath(); ctx.moveTo(0, 80); ctx.lineTo(80, 0); ctx.lineTo(116, 0); ctx.lineTo(0, 116); ctx.fill();
+    ctx.fillStyle = '#2d3238'; ctx.fillRect(0, 0, 4, TILE); ctx.fillRect(62, 0, 3, TILE);
+    ctx.fillRect(0, 0, TILE, 4); ctx.fillRect(0, 50, TILE, 3);
+    speckle(ctx, r, 100, ['rgba(255,255,255,.06)']);
+  },
 ];
 
 function paintSurfaces(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = TILE * 4;
+  canvas.width = TILE * 8;
+  canvas.height = TILE * 4;
   const ctx = canvas.getContext('2d')!;
   painters.forEach((paint, i) => {
     ctx.save();
-    ctx.translate((i % 4) * TILE, Math.floor(i / 4) * TILE);
+    ctx.translate((i % 8) * TILE, Math.floor(i / 8) * TILE);
     ctx.beginPath(); ctx.rect(0, 0, TILE, TILE); ctx.clip();
     paint(ctx, rng(1013 + i * 7919));
     ctx.restore();
@@ -383,6 +519,14 @@ const decalPainters: Record<Decal, (ctx: Ctx, w: number, h: number) => void> = {
     c.fillStyle = '#3b4148'; c.fillRect(6, 6, w - 12, h * 0.42);
     c.fillStyle = '#d8c27a'; c.fillRect(w - 9, h * 0.52, 3, 3);
   },
+  stadiumSign: (c,w,h) => lettering(c, 'MCGUIRK ALUMNI STADIUM', w,h, 'bold $px Arial, sans-serif', '#ffffff'),
+  scoreboard: (c,w,h) => {
+    c.fillStyle = '#221b20'; c.fillRect(0,0,w,h);
+    c.fillStyle = '#881c1c'; c.fillRect(0,0,w,h*0.46);
+    lettering(c,'MASSACHUSETTS',w,h*0.46,'bold italic $px Georgia, serif','#ffffff');
+    c.translate(0,h*0.49);
+    lettering(c,'UMASS 28 - OPP 14 • 4TH QTR',w,h*0.45,'bold $px Arial, sans-serif','#ffdb8b');
+  },
   neonBeer: (c, w, h) => lettering(c, 'BEER', w, h, 'bold $px Verdana, sans-serif', '#ffb347', { glow: '#ff7a1a', stroke: '#ff5a1a' }),
   neonOpen: (c, w, h) => lettering(c, 'OPEN', w, h, 'bold $px Verdana, sans-serif', '#ff4a5a', { glow: '#ff2040', stroke: '#ff8090' }),
   pizzaSlice: (c, w, h) => {
@@ -406,6 +550,88 @@ const decalPainters: Record<Decal, (ctx: Ctx, w: number, h: number) => void> = {
     c.fillStyle = '#c4bdb0'; archPath(c, 0, 0, w, h); c.fill();
     c.fillStyle = '#39424a'; archPath(c, 6, 6, w - 12, h - 6); c.fill();
     c.fillStyle = '#c4bdb0'; c.fillRect(w / 2 - 1, 6, 2, h); c.fillRect(6, h * 0.6, w - 12, 2);
+  },
+  goodellSign: (c, w, h) => {
+    c.fillStyle = '#2d2622'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#d4b878'; c.lineWidth = 1.5; c.strokeRect(2, 2, w - 4, h - 4);
+    lettering(c, 'GOODELL HALL', w, h, 'bold $px Georgia, serif', '#f4ebd9', { tracking: 2 });
+  },
+  isenbergSign: (c, w, h) => lettering(c, 'ISENBERG SCHOOL OF MANAGEMENT', w, h, 'bold $px Verdana, sans-serif', '#2c2926', { tracking: 1 }),
+  isbSign: (c, w, h) => lettering(c, 'INTEGRATED SCIENCES BUILDING', w, h, 'bold $px Verdana, sans-serif', '#2a2e33', { tracking: 1 }),
+  worcesterSign: (c, w, h) => lettering(c, 'WORCESTER COMMONS', w, h, 'bold $px Verdana, sans-serif', '#f3eee4', { tracking: 2 }),
+  recCenterSign: (c, w, h) => {
+    c.fillStyle = '#881c1c'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f4ebd9'; c.fillRect(0, h - 3, w, 2);
+    lettering(c, 'RECREATION CENTER', w, h - 2, 'bold $px Verdana, sans-serif', '#ffffff', { tracking: 2 });
+  },
+  honorsSign: (c, w, h) => {
+    c.fillStyle = '#881c1c'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#f4ebd9'; c.lineWidth = 1.5; c.strokeRect(2, 2, w - 4, h - 4);
+    lettering(c, 'COMMONWEALTH HONORS COLLEGE', w, h, 'bold $px Georgia, serif', '#f4ebd9', { tracking: 1 });
+  },
+  berkshireSign: (c, w, h) => {
+    c.fillStyle = '#7c1a1a'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#e7d8b9'; c.fillRect(0, 2, w, 2); c.fillRect(0, h - 4, w, 2);
+    lettering(c, 'BERKSHIRE DINING', w, h, 'bold $px Georgia, serif', '#ffffff', { tracking: 2 });
+  },
+  hampshireSign: (c, w, h) => {
+    c.fillStyle = '#7c1a1a'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#e7d8b9'; c.fillRect(0, 2, w, 2); c.fillRect(0, h - 4, w, 2);
+    lettering(c, 'HAMPSHIRE DINING', w, h, 'bold $px Georgia, serif', '#ffffff', { tracking: 2 });
+  },
+  franklinSign: (c, w, h) => {
+    c.fillStyle = '#7c1a1a'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#e7d8b9'; c.fillRect(0, 2, w, 2); c.fillRect(0, h - 4, w, 2);
+    lettering(c, 'FRANKLIN DINING', w, h, 'bold $px Georgia, serif', '#ffffff', { tracking: 2 });
+  },
+  garberMesh: (c,w,h) => {
+    c.strokeStyle = '#383331'; c.lineWidth = 1.6;
+    c.beginPath();
+    for (let x=-h; x<=w+h; x+=12) {
+      c.moveTo(x,0); c.lineTo(x+h,h);
+      c.moveTo(x,0); c.lineTo(x-h,h);
+    }
+    c.stroke();
+  },
+  garberSign: (c, w, h) => {
+    c.fillStyle = '#881c1c'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#ffffff'; c.fillRect(0, h - 3, w, 2);
+    lettering(c, 'GARBER FIELD', w, h - 2, 'bold $px Verdana, sans-serif', '#ffffff', { tracking: 2 });
+  },
+  garberScoreboard: (c, w, h) => {
+    c.fillStyle = '#1e191d'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#881c1c'; c.fillRect(0, 0, w, h * 0.44);
+    lettering(c, 'UMASS LACROSSE', w, h * 0.44, 'bold $px Verdana, sans-serif', '#ffffff', { tracking: 1 });
+    c.translate(0, h * 0.48);
+    lettering(c, 'UMASS 14 - OPP 9 • 2ND HALF', w, h * 0.46, 'bold $px Arial, sans-serif', '#ffdb8b');
+  },
+  umassEndzone: (c, w, h) => {
+    c.fillStyle = '#821b1b'; c.fillRect(0, 0, w, h);
+    lettering(c, 'UMASS', w, h, 'bold $px Georgia, serif', '#f6f2e8', { tracking: 8 });
+  },
+  minutemenEndzone: (c, w, h) => {
+    c.fillStyle = '#821b1b'; c.fillRect(0, 0, w, h);
+    lettering(c, 'MINUTEMEN', w, h, 'bold $px Georgia, serif', '#f6f2e8', { tracking: 4 });
+  },
+  midfieldEmblem: (c, w, h) => {
+    const r = Math.min(w, h) / 2;
+    c.fillStyle = '#821b1b'; c.beginPath(); c.arc(w / 2, h / 2, r - 3, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#f4ebd9'; c.lineWidth = 4; c.beginPath(); c.arc(w / 2, h / 2, r - 6, 0, Math.PI * 2); c.stroke();
+    lettering(c, 'UM', w, h, 'bold $px Georgia, serif', '#ffffff', { tracking: 2 });
+  },
+  palladianWindow: (c, w, h) => {
+    c.fillStyle = '#f0ece2'; archPath(c, 0, 0, w, h); c.fill();
+    c.fillStyle = '#d4cab6'; c.fillRect(0, h - 8, w, 8);
+    c.fillStyle = stainedGlass(c, 0, 0, w, h); archPath(c, 5, 5, w - 10, h - 13); c.fill();
+    c.fillStyle = '#f0ece2';
+    c.fillRect(w / 2 - 1.5, 10, 3, h - 18);
+    c.fillRect(5, h * 0.36, w - 10, 3);
+    c.fillRect(5, h * 0.64, w - 10, 2);
+  },
+  cupolaWindow: (c, w, h) => {
+    c.fillStyle = '#f3efe6'; archPath(c, 0, 0, w, h); c.fill();
+    c.fillStyle = stainedGlass(c, 0, 0, w, h); archPath(c, 4, 4, w - 8, h - 8); c.fill();
+    c.fillStyle = '#f3efe6'; c.fillRect(w / 2 - 1, 8, 2, h - 12); c.fillRect(4, h * 0.5, w - 8, 2);
   },
 };
 
@@ -433,19 +659,29 @@ function patchSurface(material: MeshLambertMaterial, tiled: boolean) {
     if (tiled) {
       fragment = fragment.replace('#include <map_fragment>', `
         float tileId = floor(vSurface.x + 0.5);
-        vec2 cell = vec2(mod(tileId, 4.0), 3.0 - floor(tileId / 4.0));
-        vec2 tileUV = (cell + mix(vec2(0.0078125), vec2(0.9921875), fract(vMapUv))) * 0.25;
-        diffuseColor *= textureGrad(map, tileUV, dFdx(vMapUv) * 0.25, dFdy(vMapUv) * 0.25);
+        vec2 cell = vec2(mod(tileId, 8.0), 3.0 - floor(tileId / 8.0));
+        vec2 tileUV = (cell + mix(vec2(0.0078125), vec2(0.9921875), fract(vMapUv))) * vec2(0.125, 0.25);
+        diffuseColor *= textureGrad(map, tileUV, dFdx(vMapUv) * vec2(0.125, 0.25), dFdy(vMapUv) * vec2(0.125, 0.25));
       `);
     }
     shader.fragmentShader = fragment.replace('#include <emissivemap_fragment>',
       tiled
         ? `#include <emissivemap_fragment>
            float tid = floor(vSurface.x + 0.5);
-           float winTile = step(abs(tid - 5.0), 0.1) + step(abs(tid - 10.0), 0.1) + step(abs(tid - 12.0), 0.1) + step(abs(tid - 13.0), 0.1);
+           float winTile = step(abs(tid - 5.0), 0.1) + step(abs(tid - 10.0), 0.1) + step(abs(tid - 12.0), 0.1)
+             + step(abs(tid - 13.0), 0.1) + step(abs(tid - 16.0), 0.1) + step(abs(tid - 17.0), 0.1)
+             + step(abs(tid - 18.0), 0.1) + step(abs(tid - 27.0), 0.1);
+           // The skybox glazing leans out over the stands. Its reflected sky
+           // brightens at grazing angles as the player moves along the field.
+           if (tid == 13.0 && vSurface.y < 0.0) {
+             vec3 reflected = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
+             float sky = smoothstep(-0.2, 0.55, reflected.y);
+             totalEmissiveRadiance += mix(vec3(0.02,0.03,0.035), vec3(0.27,0.40,0.53), sky)
+               * (1.0 - 0.86 * uNight);
+           }
            vec2 wf = fract(vMapUv);
            float winMask = step(0.14, wf.x) * step(wf.x, 0.86) * step(0.18, wf.y) * step(wf.y, 0.86);
-           totalEmissiveRadiance += diffuseColor.rgb * vSurface.y * (1.0 + uNight * 1.1)
+           totalEmissiveRadiance += diffuseColor.rgb * (max(vSurface.y, 0.0) * (1.0 + uNight * 1.1) + max(-vSurface.y, 0.0) * uNight * (1.0 - step(abs(tid - 13.0), 0.1)))
              + vec3(1.0, 0.78, 0.42) * min(1.0, winTile) * winMask * uNight * 0.48;`
         : `#include <emissivemap_fragment>
            totalEmissiveRadiance += diffuseColor.rgb * (vSurface.y * (1.0 + uNight * 1.3) + uNight * 0.12);`);

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { origin, project } from './geography';
+import { bounds, origin, project, xMin } from './geography';
 import { centre, clipLine, clipPolygon, contains, rotation } from './geometry';
 import { sampleGrid } from '../src/world/elevation';
 
 test('Campus Pond origin and east/south metre axes', () => {
+  assert.deepEqual(origin, { lat: 42.3886, lon: -72.5267 });
   assert.deepEqual(project(origin.lon, origin.lat), [0, 0]);
+  assert.equal(bounds.west, -72.5415);
+  assert.ok(Math.abs(xMin + 1215.49) < 0.01);
   const [x, z] = project(origin.lon + 0.001, origin.lat + 0.001);
   assert.ok(Math.abs(x - 82.13) < 0.1);
   assert.ok(Math.abs(z + 111.195) < 0.01);
@@ -28,13 +31,13 @@ test('a road leaving and re-entering the map has disconnected clipped paths', ()
 
 test('clipping a footprint at the west edge preserves its interior courtyard', () => {
   const [polygon] = clipPolygon([
-    [[-72.54, 42.39], [-72.53, 42.39], [-72.53, 42.38], [-72.54, 42.38]],
+    [[-72.545, 42.39], [-72.53, 42.39], [-72.53, 42.38], [-72.545, 42.38]],
     [[-72.535, 42.388], [-72.534, 42.388], [-72.534, 42.386], [-72.535, 42.386]],
   ]);
   assert.equal(polygon?.length, 2);
   assert.ok(contains(project(-72.531, 42.385), polygon!));
   assert.ok(!contains(project(-72.5345, 42.387), polygon!));
-  assert.ok(!contains(project(-72.538, 42.385), polygon!));
+  assert.ok(!contains(project(-72.543, 42.385), polygon!));
 });
 
 test('landmark pose uses area centroid and Three.js Y rotation in radians', () => {

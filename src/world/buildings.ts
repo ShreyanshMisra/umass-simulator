@@ -28,10 +28,14 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
   const small=/^(shed|garage|garages|outbuilding|hut)$/.test(b.use??'') || (area<52 && b.use==='yes');
   const house=/^(house|detached|residential|semidetached_house|terrace)$/.test(b.use??'') ||
     (b.archetype==='generic_campus' && area<250 && b.height<=10 && !small && b.use==='yes');
-  const pitched=b.roof ? /gabled|hipped|pyramidal|gambrel/.test(b.roof) : dorm || house || small;
+  const pitched=b.roof ? /gabled|hipped|pyramidal|gambrel/.test(b.roof) :
+    (b.roofStyle==='pitched_slate' || (b.roofStyle!=='flat' && b.roofStyle!=='metal' && (dorm || house || small)));
   let seed=0; for(const c of b.id) seed=(Math.imul(seed,31)+c.charCodeAt(0))>>>0;
-  const wall=small?5:house?4:b.archetype==='southwest_tower'?1:dorm || b.material==='brick' || b.archetype==='downtown_storefront'?0:
-    b.material==='concrete'?2:[0,2,2,4][seed%4]!;
+  const wall=b.facadeRow ?? (small?5:house?4:b.archetype==='southwest_tower'?1:b.archetype==='southwest_lowrise'?13:
+    b.archetype==='chc_modern'?8:b.archetype==='sylvan_concrete'?9:
+    dorm || b.material==='brick' || b.archetype==='downtown_storefront'?0:
+    b.material==='concrete'?2:[0,10,2,4][seed%4]!);
+  const roofRow=b.roofStyle==='metal'?14:b.roofStyle==='pitched_slate'?15:6;
   const widthCoord=(p:Vector2)=>-axisZ*p.x+axisX*p.y;
   const offsets=outer.map(widthCoord), low=Math.min(...offsets), upper=Math.max(...offsets);
   const ridge=(low+upper)/2, half=Math.max(0.01,(upper-low)/2);
@@ -57,7 +61,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
     const poly=tri.map(i=>points[i]!);
     for(const face of rise?[split(poly,1),split(poly,-1)]:[poly]){
       for(let j=1;j+1<face.length;j++) for(const p of [face[0]!,face[j+1]!,face[j]!])
-        vertex(p,roofY(p),p.x/4,p.y/4,6);
+        vertex(p,roofY(p),p.x/4,p.y/4,roofRow);
     }
   }
   // A raised mechanical enclosure gives the five Southwest towers their stepped skyline.
@@ -112,19 +116,31 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground){
     shader.vertexShader='attribute float atlasRow; varying float vAtlasRow;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vAtlasRow=atlasRow;');
     shader.fragmentShader='varying float vAtlasRow;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',
-        'vec2 tileUV=vec2(vMapUv.x,(7.0-vAtlasRow+mix(0.015625,0.984375,fract(vMapUv.y)))/8.0); diffuseColor*=textureGrad(map,tileUV,dFdx(vMapUv)*vec2(1.,0.125),dFdy(vMapUv)*vec2(1.,0.125));')
+        'vec2 tileUV=vec2(vMapUv.x,(15.0-vAtlasRow+mix(0.00390625,0.99609375,fract(vMapUv.y)))/16.0); diffuseColor*=textureGrad(map,tileUV,dFdx(vMapUv)*vec2(1.,0.0625),dFdy(vMapUv)*vec2(1.,0.0625));')
       .replace('#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        if (uNight > 0.01 && vAtlasRow < 4.5) {
-          float rowId = floor(vAtlasRow + 0.5);
+        float rowId = floor(vAtlasRow + 0.5);
+        bool hasWindows = (rowId < 4.5) || (rowId > 7.5 && rowId < 13.5);
+        if (uNight > 0.01 && hasWindows) {
           vec2 cell = floor(vMapUv);
           vec2 f = fract(vMapUv);
-          float wx = rowId > 2.5 && rowId < 3.5 ? 0.06 : rowId > 1.5 && rowId < 2.5 ? 0.09 : rowId > 3.5 ? 0.30 : 0.24;
-          float inGlass = step(wx, f.x) * step(f.x, 1.0 - wx) * step(0.16, f.y) * step(f.y, 0.78);
-          float mullion = step(0.03, abs(f.x - 0.5));
+          float wx = rowId < 0.5 ? 0.22 : rowId < 1.5 ? 0.19 : rowId < 2.5 ? 0.16 : rowId < 3.5 ? 0.06 :
+            rowId < 4.5 ? 0.30 : rowId < 8.5 ? 0.14 : rowId < 9.5 ? 0.11 : rowId < 10.5 ? 0.17 :
+            rowId < 11.5 ? 0.04 : rowId < 12.5 ? 0.27 : 0.17;
+          float wy0 = rowId < 1.5 ? (rowId < 0.5 ? 0.20 : 0.16) : rowId < 2.5 ? 0.21 : rowId < 3.5 ? 0.09 :
+            rowId < 4.5 ? 0.23 : rowId < 8.5 ? 0.16 : rowId < 9.5 ? 0.27 : rowId < 10.5 ? 0.20 :
+            rowId < 11.5 ? 0.11 : rowId < 12.5 ? 0.14 : 0.23;
+          float wy1 = rowId < 1.5 ? (rowId < 0.5 ? 0.81 : 0.84) : rowId < 2.5 ? 0.78 : rowId < 3.5 ? 0.81 :
+            rowId < 4.5 ? 0.78 : rowId < 8.5 ? 0.86 : rowId < 9.5 ? 0.78 : rowId < 10.5 ? 0.81 :
+            rowId < 11.5 ? 0.89 : rowId < 12.5 ? 0.86 : 0.81;
+          float inGlass = step(wx, f.x) * step(f.x, 1.0 - wx) * step(wy0, f.y) * step(f.y, wy1);
+          float mullion = rowId > 12.5 ? step(0.04, abs(f.x - 0.5)) : step(0.025, abs(f.x - 0.5));
           float h = fract(dot(cell + vec2(rowId * 7.0, 3.0), vec2(0.3183099, 0.3678794)));
           h = fract(h * (17.0 + rowId * 5.0));
-          float litChance = (rowId > 2.5 && rowId < 3.5) ? step(0.08, h) * 1.15 : step(0.34, h) * (0.45 + 0.55 * fract(h * 13.0));
+          float modern = step(7.5, rowId) * step(rowId, 11.5) * (1.0 - step(8.5, rowId) * step(rowId, 10.5));
+          float litChance = (rowId > 2.5 && rowId < 3.5) ? step(0.08, h) * 1.15 :
+            modern > 0.5 ? step(0.24, h) * (0.55 + 0.45 * fract(h * 11.0)) :
+            step(0.34, h) * (0.45 + 0.55 * fract(h * 13.0));
           totalEmissiveRadiance += vec3(1.0, 0.76, 0.38) * inGlass * mullion * litChance * uNight * 0.95;
         }`);
   };
@@ -132,7 +148,8 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground){
   const chunks=new Map<string,BufferGeometry[]>();
   const originX=Math.min(...buildings.map(b=>b.polygon[0]![0]![0]));
   const originZ=Math.min(...buildings.map(b=>b.polygon[0]![0]![1]));
-  const chunkSize=250;
+  // Group the expanded west strip into the existing aerial-view draw budget.
+  const chunkSize=300;
   for(const b of buildings){
     const [x,z]=b.polygon[0]![0]! as Point;
     const key=Math.floor((x-originX)/chunkSize)+','+Math.floor((z-originZ)/chunkSize);

@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
+import { Mesh, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { createDrunkPass } from './drunk-pass';
 import { createCampusMap, type MapTravelTarget } from '../ui/campus-map';
 import { createDiscovery } from '../world/discovery';
@@ -375,8 +375,13 @@ export function createEngine(
       architecture?.dispose();
       world?.dispose();
       groundOrtho?.dispose();
-      ring?.geometry.dispose();
-      ring?.material.dispose();
+      ring?.traverse(child => {
+        if (child instanceof Mesh) {
+          child.geometry.dispose();
+          if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+          else child.material.dispose();
+        }
+      });
       lighting.dispose();
       drunkPass.dispose();
       renderer.dispose();

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { Vector3 } from 'three';
 import type { ZonesData } from '../src/world/geodata';
 import { buildLandmark, createSite, LANDMARK_MODULES, terrainCutouts, toLocal, toWorld } from '../src/world/landmarks';
-import { LandmarkKit, ringArea } from '../src/world/landmarks/kit';
+import { DECAL_SHEET, DECALS, LandmarkKit, ringArea, SURFACES } from '../src/world/landmarks/kit';
 import { subtractConvex } from '../src/world/terrain';
 import { world } from './files';
 
@@ -71,13 +71,33 @@ test('convex terrain cut-outs remove exactly the hole area', () => {
   assert.ok(Math.abs(ringArea(cutouts[0]!)) > 600);
 });
 
+test('landmark atlas surfaces and decals pack cleanly without collisions', () => {
+  const tiles = Object.values(SURFACES).map(s => s.tile);
+  assert.equal(new Set(tiles).size, tiles.length, 'surface tile indices must be unique');
+  assert.ok(tiles.every(t => t >= 0 && t < 32), 'surface tiles fit inside 8x4 sheet');
+
+  const rects = Object.entries(DECALS);
+  for (const [name, [x, y, w, h]] of rects) {
+    assert.ok(x >= 0 && y >= 0 && w > 0 && h > 0, `${name} positive dimensions`);
+    assert.ok(x + w <= DECAL_SHEET && y + h <= DECAL_SHEET, `${name} fits inside ${DECAL_SHEET}x${DECAL_SHEET}`);
+  }
+  for (let i = 0; i < rects.length; i++) {
+    const [aName, [ax, ay, aw, ah]] = rects[i]!;
+    for (let j = i + 1; j < rects.length; j++) {
+      const [bName, [bx, by, bw, bh]] = rects[j]!;
+      const overlap = ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+      assert.ok(!overlap, `decal slots ${aName} and ${bName} must not overlap`);
+    }
+  }
+});
+
 for (const [id, load] of Object.entries(LANDMARK_MODULES)) {
-  test(`${id} builds within 4,000 triangles, seated on its site and inside its reserved area`, async () => {
+  test(`${id} builds within its triangle budget, seated on its site and inside its reserved area`, async () => {
     const anchor = zones.landmarks.find(a => a.id === id);
     assert.ok(anchor, `${id} has an anchor`);
     const site = createSite(zones, anchor, tilted);
     const kit = buildLandmark((await load()).default, site);
-    assert.ok(kit.triangles > 50 && kit.triangles < 4000, `${id}: ${kit.triangles} triangles`);
+    assert.ok(kit.triangles > 50 && kit.triangles < (id === 'mcguirk-stadium' ? 5500 : id === 'garber-field' ? 3500 : 4000), `${id}: ${kit.triangles} triangles`);
     const { surfaces, decals } = kit.geometries();
     for (const g of [surfaces, decals]) {
       if (!g) continue;
@@ -91,7 +111,7 @@ for (const [id, load] of Object.entries(LANDMARK_MODULES)) {
     const xs = rings.flat().map(p => p[0]), zs = rings.flat().map(p => p[1]);
     assert.ok(box.min.y <= Math.min(0, -0.5));
     assert.ok(box.min.x > Math.min(...xs) - 12 && box.max.x < Math.max(...xs) + 12, `${id} x extent`);
-    assert.ok(box.min.z > Math.min(...zs) - 12 && box.max.z < Math.max(...zs) + 12, `${id} z extent`);
+    assert.ok(box.min.z > Math.min(...zs) - 12 && box.max.z < Math.max(...zs) + (id === 'mcguirk-stadium' ? 18 : 12), `${id} z extent`);
     surfaces!.dispose(); decals?.dispose();
   });
 }

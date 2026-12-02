@@ -14,7 +14,7 @@ async function json<T>(file: string): Promise<T> {
 }
 const buildings = await json<BuildingFootprint[]>('buildings.json');
 const { roads, pond } = await json<RoadsPathsData>('roads-paths.json');
-const { zones, landmarks, landmarkFootprints } = await json<ZonesData>('zones.json');
+const { zones, landmarks, landmarkFootprints, athleticFields } = await json<ZonesData>('zones.json');
 
 test('1 m lidar source covers the exact campus bounds on the 512-node grid and preserves relief', async () => {
   const meta = await json<HeightmapMetadata>('heightmap.json');
@@ -41,26 +41,43 @@ test('1 m lidar source covers the exact campus bounds on the 512-node grid and p
   assert.ok(elevation(-72.51835, 42.38985) - elevation(-72.5226, 42.38931) > 20); // Central slope
 });
 
-test('roads, pond island, woods, residential areas and seven building archetypes survived baking', () => {
+test('roads, pond island, woods, residential areas and nine building archetypes survived baking', () => {
   for (const name of ['North Pleasant Street', 'Massachusetts Avenue', 'Commonwealth Avenue', 'Orchard Hill Drive'])
     assert.ok(roads.some(r => r.name === name), name);
   assert.ok(roads.some(r => r.kind === 'footway'));
   assert.ok(pond.some(p => p.length > 1 && contains(project(-72.5264, 42.3897), p)));
   assert.ok(zones.some(z => z.kind === 'woodland'));
   assert.equal(new Set(zones.filter(z => z.kind === 'residential').map(z => z.name)).size, 7);
-  assert.equal(new Set(buildings.map(b => b.archetype)).size, 7);
+  assert.equal(new Set(buildings.map(b => b.archetype)).size, 9);
   assert.ok(buildings.some(b => b.name === 'Coolidge Hall' && b.archetype === 'southwest_tower' && b.height > 40));
 });
 
-test('all 11 landmark anchors reference reserved footprints and retain distinct generic building IDs', () => {
-  assert.equal(new Set(landmarks.map(a => a.id)).size, 11);
+test('the expanded west strip contains complete stadium buildings and four mapped playing surfaces', () => {
+  const oldEdge = project(-72.5365, origin.lat)[0];
+  for (const name of ['way/145173738', 'way/145173739', 'way/307329662']) {
+    const footprint = landmarkFootprints.find(b => b.id === name);
+    assert.ok(footprint, name);
+    const left = Math.min(...footprint.polygon[0]!.map(p => p[0]));
+    assert.ok(left > xMin + 300, name);
+    if (name === 'way/145173738') assert.ok(left < oldEdge - 25);
+  }
+  assert.ok(roads.some(r => r.name === 'Stadium Drive' && r.points.some(p => p[0] < oldEdge - 200)));
+  assert.ok(athleticFields?.mcguirk && contains(project(-72.53602, 42.37730), athleticFields.mcguirk));
+  assert.ok(athleticFields?.garber && contains(project(-72.52930, 42.38656), athleticFields.garber));
+  assert.ok(athleticFields?.lorden && contains(project(-72.53505, 42.39073), athleticFields.lorden));
+  const infield = athleticFields?.track?.[1];
+  assert.ok(infield && contains(project(-72.53718, 42.38257), [infield]));
+});
+
+test('all 13 landmark anchors reference reserved footprints and retain distinct generic building IDs', () => {
+  assert.equal(new Set(landmarks.map(a => a.id)).size, 13);
   const reserved = new Set(landmarkFootprints.map(b => b.id));
   assert.ok(buildings.every(b => !reserved.has(b.id) && b.height > 0));
   assert.equal(new Set(buildings.map(b => b.id)).size, buildings.length);
   for (const anchor of landmarks) {
     assert.ok(anchor.footprintIds.length && anchor.footprintIds.every(id => reserved.has(id)), anchor.name);
     assert.ok([anchor.x, anchor.z, anchor.rotY].every(Number.isFinite));
-    assert.ok(anchor.rotY >= 0 && anchor.rotY <= Math.PI);
+    assert.ok(anchor.rotY >= -Math.PI && anchor.rotY <= Math.PI);
   }
 });
 

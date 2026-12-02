@@ -14,6 +14,8 @@ type Ground = (x: number, z: number) => number;
  * resident once built.
  */
 export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkBuilder }>> = {
+  'garber-field': () => import('./garber-field'),
+  'mcguirk-stadium': () => import('./mcguirk-stadium'),
   'du-bois': () => import('./du-bois'),
   'old-chapel': () => import('./old-chapel'),
   'fine-arts-center': () => import('./fine-arts-center'),
@@ -123,7 +125,8 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
       const module = await load();
       if (disposed) return;
       const kit = buildLandmark(module.default, createSite(zones, anchor, ground));
-      if (import.meta.env.DEV && kit.triangles >= 4000) console.warn(`${anchor.id}: ${kit.triangles} triangles exceeds the 4,000 budget.`);
+      const budget = anchor.id === 'mcguirk-stadium' ? 5500 : anchor.id === 'garber-field' ? 3500 : 4000;
+      if (import.meta.env.DEV && kit.triangles >= budget) console.warn(`${anchor.id}: ${kit.triangles} triangles exceeds the ${budget} budget.`);
       const { surfaces, decals } = kit.geometries();
       const model = new Group();
       model.name = anchor.name;

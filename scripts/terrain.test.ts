@@ -6,6 +6,7 @@ import { Mesh, type BufferGeometry } from 'three';
 import { createTerrainSystem } from '../src/world/terrain';
 import { createSurroundings } from '../src/world/surroundings';
 import type { HeightmapMetadata, RoadsPathsData } from '../src/world/geodata';
+import { SURFACE_BIAS } from '../src/world/terrain-roads';
 import { createTerrainSampler } from '../src/world/terrain-sampler';
 import { world } from './files';
 import { project } from './geography';
@@ -157,7 +158,7 @@ function planeHeight(triangle: Triangle, x: number, z: number): number | undefin
   return u * a[1] + v * b[1] + (1 - u - v) * c[1];
 }
 
-test('road ribbons and unlike-surface crossings clear the rendered saddle triangles by 6 cm', () => {
+test('road ribbons layer surface vertical bias cleanly at unlike-surface crossings', () => {
   const meta = { ...metadata, width: 4, height: 4, xMin: 0, zMin: 0, stepX: 10, stepZ: 10 };
   const samples = new Float32Array([0, 80, 0, 60, 70, 0, 90, 0, 0, 100, 0, 70, 60, 0, 80, 0]);
   const roads: RoadsPathsData['roads'] = [
@@ -177,6 +178,8 @@ test('road ribbons and unlike-surface crossings clear the rendered saddle triang
     assert.equal(new Set(paths.map(mesh => mesh.renderOrder)).size, 4, 'surface crossings have stable distinct priorities');
     const crossingSurfaces = new Set<string>();
     for (const path of paths) {
+      const surface = path.name.replace('Paths - ', '') as keyof typeof SURFACE_BIAS;
+      const expectedBias = SURFACE_BIAS[surface];
       const faces = triangles(path.geometry);
       assert.ok(faces.length > 0);
       for (const face of faces) {
@@ -185,7 +188,7 @@ test('road ribbons and unlike-surface crossings clear the rendered saddle triang
         const z = face.reduce((sum, p) => sum + p[2], 0) / 3;
         const groundY = groundFaces.map(triangle => planeHeight(triangle, x, z)).find(value => value !== undefined);
         assert.notEqual(groundY, undefined, 'road triangle must stay over the playable ground');
-        near(y - groundY!, 0.06, 2e-5);
+        near(y - groundY!, expectedBias, 2e-5);
         if (Math.hypot(x - 15, z - 15) < 6) crossingSurfaces.add(path.name);
       }
     }

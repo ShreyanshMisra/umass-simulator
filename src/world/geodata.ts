@@ -27,7 +27,10 @@ export interface HeightmapMetadata {
 }
 
 export type Archetype = 'southwest_tower' | 'southwest_lowrise' | 'northeast_brick'
-  | 'central_ohill_dorm' | 'academic_brutalist' | 'downtown_storefront' | 'generic_campus';
+  | 'central_ohill_dorm' | 'chc_modern' | 'sylvan_concrete'
+  | 'academic_brutalist' | 'downtown_storefront' | 'generic_campus';
+
+export type RoofStyle = 'flat' | 'pitched_slate' | 'metal';
 
 export interface BuildingFootprint {
   id: string;
@@ -37,6 +40,8 @@ export interface BuildingFootprint {
   heightSource?: 'usgs-lidar-p90' | 'osm-or-archetype';
   preLidarHeight?: number;
   archetype: Archetype;
+  facadeRow?: number;
+  roofStyle?: RoofStyle;
   use?: string;
   roof?: string;
   material?: string;
@@ -78,7 +83,10 @@ export interface LandmarkFootprint {
   height: number;
 }
 
+export type AthleticFields = Partial<Record<'mcguirk' | 'track' | 'garber' | 'lorden', Polygon>>;
+
 export interface ZonesData {
+  athleticFields?: AthleticFields;
   discoveryZones: DiscoveryZone[];
   mappedTrees?: Point[];
   treeClearings?: Polygon[];

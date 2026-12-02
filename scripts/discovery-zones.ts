@@ -1,4 +1,4 @@
-import type { DiscoveryZone, LandmarkAnchor, Point, Polygon, RoadsPathsData, ZoneDef } from '../src/world/geodata';
+import type { AthleticFields, DiscoveryZone, LandmarkAnchor, Point, Polygon, RoadsPathsData, ZoneDef } from '../src/world/geodata';
 import type { Footprint } from './buildings';
 import { round } from './geometry';
 
@@ -13,7 +13,7 @@ const districts = [
 ] as const;
 
 export function bakeDiscovery(zones: ZoneDef[], heroes: LandmarkAnchor[], buildings: Footprint[],
-  roads: RoadsPathsData, mall?: Polygon): DiscoveryZone[] {
+  roads: RoadsPathsData, mall: Polygon | undefined, fields: AthleticFields): DiscoveryZone[] {
   const result: DiscoveryZone[] = [];
   function add(id: string, name: string, kind: DiscoveryZone['kind'], polygon?: Polygon) {
     if (!polygon?.[0]?.length) throw new Error('Missing mapped discovery outline for ' + name);
@@ -38,8 +38,9 @@ export function bakeDiscovery(zones: ZoneDef[], heroes: LandmarkAnchor[], buildi
     // The library podium reaches the walkways around the tower. Venue POIs
     // use their mapped host building even when their source is an amenity node.
     const f = buildings.find(b => b.id === h.sourceId) ?? buildings.find(b => h.footprintIds.includes(b.id));
-    add(h.id, h.name, venues.has(h.id) ? 'venue' : 'landmark', f?.polygon);
+    add(h.id, h.name, venues.has(h.id) ? 'venue' : 'landmark', h.id === 'mcguirk-stadium' ? fields.mcguirk : h.id === 'garber-field' ? fields.garber : f?.polygon);
   }
+  add('track-complex', 'UMass Track & Field Complex', 'landmark', fields.track && [fields.track[0]!]);
   add('campus-pond', 'Campus Pond', 'landmark', roads.pond[0]);
   add('haigis-mall', 'Haigis Mall', 'landmark', mall);
   add('goodell-hall', 'Goodell Hall', 'landmark', buildings.find(b => b.tags.name === 'Goodell Hall')?.polygon);

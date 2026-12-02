@@ -1,4 +1,4 @@
-import { Color, DataTexture, LinearFilter, MeshLambertMaterial, RepeatWrapping, RGBAFormat, Vector2, type Texture } from 'three';
+import { Color, DataTexture, LinearFilter, MeshLambertMaterial, RepeatWrapping, RGBAFormat, Vector2, Vector4, type Texture } from 'three';
 import { patchHorizonFog } from '../engine/horizon-fog';
 
 function lattice(x: number, z: number): number {
@@ -90,6 +90,8 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
     uOrtho: { value: null as Texture | null },
     uOrthoWeight: { value: 0 },
     uLandCover: { value: null as Texture | null },
+    uAthletics: { value: null as Texture | null },
+    uFieldRegions: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, 0, 0)) },
     uHasLandCover: { value: 0 },
     uOrthoOrigin: { value: new Vector2(ortho?.xMin ?? 0, ortho?.zMin ?? 0) },
     uOrthoSize: { value: new Vector2(ortho?.width ?? 1, ortho?.depth ?? 1) },
@@ -107,7 +109,8 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
         return (n - 0.5) * (1.0 - smoothstep(0.35, 1.4, max(width.x, width.y)));
       }
     ` + (ortho ? `
-      uniform sampler2D uOrtho, uLandCover;
+      uniform sampler2D uOrtho, uLandCover, uAthletics;
+      uniform vec4 uFieldRegions[4];
       uniform float uOrthoWeight, uHasLandCover;
       uniform vec2 uOrthoOrigin, uOrthoSize;
       // October grade for leaf-off aerial pixels (all colours linear).
@@ -143,6 +146,18 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
         vec4 lc = texture2D(uLandCover, orthoUv);
         paved = lc.a * edgeFade;
         diffuseColor.rgb = mix(diffuseColor.rgb, lc.rgb, paved);
+      }
+      for (int field = 0; field < 4; field++) {
+        vec4 region = uFieldRegions[field];
+        vec2 uv = (vGroundXZ - region.xy) * region.zw;
+        if (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
+          vec2 tile = vec2(mod(float(field), 2.0), floor(float(field) / 2.0));
+          vec4 turf = texture2D(uAthletics, (tile + uv) * 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, turf.rgb, turf.a);
+          // The McGuirk tile receives the stadium banks' cool evening fill.
+          if (field == 0) totalEmissiveRadiance += uNight * turf.a * turf.rgb * vec3(0.70, 0.80, 0.88);
+          paved = max(paved, turf.a);
+        }
       }` : ''}
       float grainWeight = mix(1.0, 0.32, paved);
       diffuseColor.rgb *= 1.0 + grainWeight * (0.14 * grassNoise(vGroundXZ * 0.43)
@@ -157,6 +172,10 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
     setOrtho(texture: Texture) {
       uniforms.uOrtho.value = texture;
       uniforms.uOrthoWeight.value = ORTHO_WEIGHT;
+    },
+    setAthletics(texture: Texture, regions: Vector4[]) {
+      uniforms.uAthletics.value = texture;
+      uniforms.uFieldRegions.value = regions;
     },
     setLandCover(texture: Texture) {
       uniforms.uLandCover.value = texture;

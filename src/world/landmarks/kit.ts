@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, Matrix3, Matrix4, ShapeUtils, Vector2, Vector3 } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Matrix3, Matrix4, Quaternion, ShapeUtils, Vector2, Vector3 } from 'three';
 import type { Point } from '../geodata';
 
 /**
@@ -11,7 +11,7 @@ import type { Point } from '../geodata';
 export type V3 = [number, number, number];
 export type Ring = Point[];
 
-/** Repeating atlas tiles. `size` is the world size of one repeat in metres. */
+/** Repeating atlas tiles (8 x 4 grid of 128 px cells). `size` is the world size of one repeat in metres. */
 export const SURFACES = {
   brick: { tile: 0, size: [2, 2] },
   granite: { tile: 1, size: [2.2, 2.2] },
@@ -29,10 +29,23 @@ export const SURFACES = {
   curtain: { tile: 13, size: [1.6, 3.6] },
   ribs: { tile: 14, size: [1.5, 4] },
   foliage: { tile: 15, size: [3, 3] },
+  // Wave 2 & Athletics expansion tiles (slots 16..27)
+  swTowerBrick: { tile: 16, size: [2.4, 3.3] },
+  lederleWaffle: { tile: 17, size: [2.4, 3.4] },
+  copperFins: { tile: 18, size: [1.6, 3.4] },
+  massTimber: { tile: 19, size: [2.4, 2.4] },
+  zincPanel: { tile: 20, size: [2, 2] },
+  georgianBrick: { tile: 21, size: [2.8, 3.6] },
+  turfStripes: { tile: 22, size: [9.14, 9.14] },
+  endzoneMaroon: { tile: 23, size: [4, 4] },
+  terracottaBrick: { tile: 24, size: [2.2, 2.2] },
+  buffLimestone: { tile: 25, size: [3, 3] },
+  bleacher: { tile: 26, size: [2.4, 1.6] },
+  warmGlass: { tile: 27, size: [2, 3.6] },
 } as const satisfies Record<string, { tile: number; size: readonly [number, number] }>;
 export type Surface = keyof typeof SURFACES;
 
-/** Pixel rectangles in the 512 x 512 decal sheet. */
+/** Pixel rectangles in the 1024 x 1024 decal sheet (top-left 512 x 512 preserves Wave 1 + Phase 9 slots). */
 export const DECALS = {
   duBoisSign: [0, 0, 256, 28],
   studentUnionSign: [0, 28, 256, 28],
@@ -44,6 +57,8 @@ export const DECALS = {
   monkeySign: [0, 248, 256, 48],
   mcmurphysSign: [0, 296, 256, 48],
   antoniosSign: [0, 344, 256, 48],
+  stadiumSign: [0, 394, 256, 30],
+  scoreboard: [0, 426, 256, 72],
   clock: [256, 0, 64, 64],
   rose: [320, 0, 64, 64],
   arch: [384, 0, 32, 64],
@@ -58,15 +73,33 @@ export const DECALS = {
   shopWindow: [480, 64, 32, 64],
   sashWindow: [256, 128, 32, 48],
   bayArch: [288, 128, 64, 64],
+  // Wave 2 & Athletics decal slots (512..1024 quadrants)
+  goodellSign: [512, 0, 256, 32],
+  isenbergSign: [512, 32, 320, 32],
+  isbSign: [512, 64, 320, 32],
+  worcesterSign: [512, 96, 256, 32],
+  recCenterSign: [512, 128, 256, 32],
+  honorsSign: [512, 160, 320, 32],
+  berkshireSign: [512, 192, 256, 40],
+  hampshireSign: [512, 232, 256, 40],
+  franklinSign: [512, 272, 256, 40],
+  garberMesh: [256, 224, 128, 96],
+  garberSign: [512, 312, 256, 36],
+  garberScoreboard: [512, 352, 256, 72],
+  umassEndzone: [512, 424, 256, 64],
+  minutemenEndzone: [768, 424, 256, 64],
+  midfieldEmblem: [832, 0, 128, 128],
+  palladianWindow: [832, 128, 64, 128],
+  cupolaWindow: [896, 128, 48, 96],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 export type Decal = keyof typeof DECALS;
-export const DECAL_SHEET = 512;
+export const DECAL_SHEET = 1024;
 
 export type Tint = number | string;
 export interface Paint {
   surface: Surface;
   color?: Tint;
-  /** Adds the texel as emitted light, for lit glass and signs. */
+  /** Positive values emit continuously. Negative values scale emission with the sunset/night lighting uniform. */
   glow?: number;
   /** Map the face's quad corners to exactly nu x nv repeats instead of world-scale UVs. */
   fit?: [number, number];
@@ -224,6 +257,15 @@ export class LandmarkKit {
     if (!skip.has('top')) this.poly([[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], options.top ?? paint, [0, 1, 0]);
     if (!skip.has('bottom')) this.poly([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], paint, [0, -1, 0]);
     return this;
+  }
+
+  /** Square-section post or rail joining two points in the current local frame. */
+  beam(a: V3, b: V3, width: number, paint: Paint) {
+    const start = new Vector3(...a), direction = new Vector3(...b).sub(start);
+    const length = direction.length();
+    const rotation = new Quaternion().setFromUnitVectors(new Vector3(0,1,0), direction.normalize());
+    const matrix = new Matrix4().makeRotationFromQuaternion(rotation).setPosition(start);
+    return this.within(matrix, () => this.box([-width/2,0,-width/2],[width/2,length,width/2],paint));
   }
 
   /** Extrude an outline with optional holes. Walls face out of solid material; caps are optional. */

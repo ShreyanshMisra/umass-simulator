@@ -1,19 +1,22 @@
 /**
- * Beer spots, drinking and the blackout/respawn sequence (roadmap Task 4.3).
- * Bar spots come from the sidewalk `beer` markers the hero builders record;
- * the Southwest courtyard cooler is placed here.
+ * Beer coolers, grab/carry inventory, quick hold-to-drink, and the blackout/respawn sequence.
+ * Coolers sit outside every downtown bar (from landmark `beer` markers) and near major
+ * campus landmarks & residential quads. All coolers render in a single InstancedMesh.
  */
 import {
   BoxGeometry,
   BufferGeometry,
   Color,
+  CylinderGeometry,
   Float32BufferAttribute,
-  Mesh,
+  InstancedMesh,
   MeshLambertMaterial,
+  Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AudioSystem } from '../audio';
 import type { DrunkOverlay } from '../ui/drunk-overlay';
+import type { LandmarkAnchor } from '../world/geodata';
 import type { V3 } from '../world/landmarks/kit';
 import type { createController } from './controller';
 import { BLACKOUT_LEVEL, drinkBeer, drunkEffects, soberUp } from './drunk';
@@ -29,15 +32,37 @@ interface Spot {
   z: number;
 }
 
-const BARS: Record<string, Omit<Spot, 'x' | 'z'>> = {
-  'the-spoke': { name: 'The Spoke', blackout: 'BLACKED OUT AT THE SPOKE.' },
-  stackers: { name: "Stacker's Pub", blackout: "TOO MANY AT STACKER'S." },
-  'monkey-bar': { name: 'Monkey Bar', blackout: 'MONKEY BAR WINS AGAIN.' },
-  mcmurphys: { name: "McMurphy's", blackout: "LAST CALL AT McMURPHY'S." },
+interface CoolerSite {
+  name: string;
+  blackout: string;
+  at: [number, number];
+  yaw: number;
+}
+
+const BARS: Record<string, { name: string; blackout: string }> = {
+  'the-spoke': { name: 'The Spoke Cooler', blackout: 'BLACKED OUT AT THE SPOKE.' },
+  stackers: { name: "Stacker's Cooler", blackout: "TOO MANY AT STACKER'S." },
+  'monkey-bar': { name: 'Monkey Bar Cooler', blackout: 'MONKEY BAR WINS AGAIN.' },
+  mcmurphys: { name: "McMurphy's Cooler", blackout: "LAST CALL AT McMURPHY'S." },
 };
-const COOLER = { name: 'Southwest Cooler', blackout: 'THE SOUTHWEST COOLER WON.' };
-/** Open ground in the Southwest courtyard between Kennedy and Coolidge towers. */
-const COOLER_SITE: [number, number] = [-222, 528];
+
+const CAMPUS_COOLERS: CoolerSite[] = [
+  { name: 'Campus Pond Cooler', blackout: 'CAMPUS POND CHILLED YOU OUT.', at: [-16, -2], yaw: 0.45 },
+  { name: 'Old Chapel Cooler', blackout: 'OLD CHAPEL STOPPED TOLLING.', at: [-82, -38], yaw: 1.7 },
+  { name: 'Du Bois Cooler', blackout: 'SHUSHED AT DU BOIS.', at: [-64, -138], yaw: 1.6 },
+  { name: 'Fine Arts Cooler', blackout: 'BLACKED OUT AT FINE ARTS.', at: [35, 108], yaw: 0.3 },
+  { name: 'Student Union Cooler', blackout: 'OUT COLD AT STUDENT UNION.', at: [-34, -238], yaw: 0.35 },
+  { name: 'Campus Center Cooler', blackout: 'DOWN ON CAMPUS CENTER PLAZA.', at: [-16, -296], yaw: 1.85 },
+  { name: 'Haigis Mall Cooler', blackout: 'PASSED OUT ON HAIGIS MALL.', at: [68, 225], yaw: 0.3 },
+  { name: 'Mullins Cooler', blackout: 'OVERTIME AT MULLINS CENTER.', at: [-486, -88], yaw: 1.5 },
+  { name: 'Southwest Cooler', blackout: 'THE SOUTHWEST COOLER WON.', at: [-222, 528], yaw: 0.4 },
+  { name: 'Honors College Cooler', blackout: 'DROPPED HONORS OUTSIDE CHC.', at: [-305, 88], yaw: 0.5 },
+  { name: 'Orchard Hill Cooler', blackout: 'ROLLED DOWN ORCHARD HILL.', at: [615, -365], yaw: -0.6 },
+  { name: 'Central Cooler', blackout: 'LOST IN CENTRAL.', at: [475, -60], yaw: -1.1 },
+  { name: 'Northeast Cooler', blackout: 'NORTHEAST NIGHTS WIN.', at: [128, -685], yaw: 2.1 },
+];
+
+const FALLBACK_SPOT: Spot = { name: 'Campus Cooler', blackout: 'BLACKED OUT ON CAMPUS.', x: 0, z: 0 };
 
 /** Where you wake up. `look` sets the facing on arrival. */
 const RESPAWNS: { line: string; at: [number, number]; look: [number, number] }[] = [
@@ -49,34 +74,41 @@ const RESPAWNS: { line: string; at: [number, number]; look: [number, number] }[]
   { line: 'Woke up face down on Haigis Mall.', at: [30, 150], look: [74, 42] },
 ];
 
-const REACH = 2.6;
-const COOLDOWN = 1.1;
+const REACH = 3.0;
+const TAP_GRAB_WINDOW = 0.16;
+const DRINK_HOLD_TIME = 0.44;
+const GRAB_ANIM_TIME = 0.30;
+const DRINK_FINISH_TIME = 0.22;
 // Blackout timeline, seconds: stagger, fade to black, 2.5 s message beat, fade back in.
 const STAGGER_END = 0.6;
 const BLACK_AT = 1.8;
 const BEAT_END = BLACK_AT + 2.5;
 const AWAKE_AT = BEAT_END + 1.2;
 
-function createCooler(): Mesh {
-  const parts: [w: number, h: number, d: number, y: number, color: string][] = [
-    [0.72, 0.4, 0.44, 0.2, '#881c1c'],
-    [0.76, 0.08, 0.48, 0.44, '#f4ebd9'],
-    [0.3, 0.04, 0.06, 0.5, '#f4ebd9'],
+function createCoolerGeometry(): BufferGeometry {
+  const parts: [BufferGeometry, number, number, number, string][] = [
+    [new BoxGeometry(0.72, 0.05, 0.42), 0, 0.025, 0, '#2a221d'],
+    [new BoxGeometry(0.76, 0.38, 0.46), 0, 0.24, 0, '#881c1c'],
+    [new BoxGeometry(0.80, 0.08, 0.50), 0, 0.47, 0, '#f4ebd9'],
+    [new BoxGeometry(0.30, 0.14, 0.02), 0, 0.25, 0.235, '#f4ebd9'],
+    [new BoxGeometry(0.16, 0.06, 0.04), 0, 0.43, 0.255, '#d6cfc0'],
+    [new BoxGeometry(0.04, 0.05, 0.22), -0.40, 0.36, 0, '#e4d8c0'],
+    [new BoxGeometry(0.04, 0.05, 0.22), 0.40, 0.36, 0, '#e4d8c0'],
+    [new CylinderGeometry(0.032, 0.032, 0.11, 8), 0.25, 0.565, 0.10, '#c23426'],
+    [new CylinderGeometry(0.032, 0.032, 0.11, 8), 0.17, 0.565, 0.13, '#d4a240'],
   ];
-  const geometries = parts.map(([w, h, d, y, hex]) => {
-    const box = new BoxGeometry(w, h, d).toNonIndexed();
-    box.translate(0, y, 0);
-    const { r, g, b } = new Color(hex);
-    const count = box.getAttribute('position').count;
-    box.setAttribute('color', new Float32BufferAttribute(Array.from({ length: count }, () => [r, g, b]).flat(), 3));
-    return box;
+  const geometries = parts.map(([raw, x, y, z, hex]) => {
+    const g = raw.toNonIndexed();
+    raw.dispose();
+    g.translate(x, y, z);
+    const { r, g: gr, b } = new Color(hex);
+    const count = g.getAttribute('position').count;
+    g.setAttribute('color', new Float32BufferAttribute(Array.from({ length: count }, () => [r, gr, b]).flat(), 3));
+    return g;
   });
-  const geometry = mergeGeometries(geometries) as BufferGeometry;
+  const merged = mergeGeometries(geometries) as BufferGeometry;
   geometries.forEach((g) => g.dispose());
-  const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true }));
-  mesh.name = 'Southwest courtyard cooler';
-  mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
+  return merged;
 }
 
 export function createBarInteractions(
@@ -86,17 +118,35 @@ export function createBarInteractions(
   audio: AudioSystem,
   overlay: DrunkOverlay,
   inputPaused = () => false,
+  anchors: readonly LandmarkAnchor[] = [],
 ) {
   const state = player.state;
   const spots: Spot[] = [];
-  const cooler = createCooler();
-  const coolerAt = player.clearSpot(...COOLER_SITE);
-  if (coolerAt) {
-    const [x, z] = coolerAt;
-    cooler.position.set(x, ground(x, z), z);
-    cooler.rotation.y = 0.4;
-    spots.push({ ...COOLER, x, z });
-  } else cooler.visible = false;
+  const maxCoolers = CAMPUS_COOLERS.length + Object.keys(BARS).length;
+  const coolers = new InstancedMesh(createCoolerGeometry(), new MeshLambertMaterial({ vertexColors: true }), maxCoolers);
+  coolers.name = 'Beer coolers';
+  coolers.castShadow = coolers.receiveShadow = true;
+  coolers.frustumCulled = false;
+
+  const instancePose = new Object3D();
+  let instanceCount = 0;
+
+  function placeCooler(spot: Spot, yaw: number) {
+    spots.push(spot);
+    if (instanceCount >= maxCoolers) return;
+    instancePose.position.set(spot.x, ground(spot.x, spot.z), spot.z);
+    instancePose.rotation.set(0, yaw, 0);
+    instancePose.updateMatrix();
+    coolers.setMatrixAt(instanceCount++, instancePose.matrix);
+    coolers.count = instanceCount;
+    coolers.instanceMatrix.needsUpdate = true;
+  }
+
+  for (const site of CAMPUS_COOLERS) {
+    const clear = player.clearSpot(...site.at);
+    if (!clear) continue;
+    placeCooler({ name: site.name, blackout: site.blackout, x: clear[0], z: clear[1] }, site.yaw);
+  }
 
   // Bar markers arrive as each hero builder finishes; pick up new ones each frame.
   let seenMarkers = 0;
@@ -104,32 +154,64 @@ export function createBarInteractions(
     for (; seenMarkers < markers.length; seenMarkers++) {
       const { landmark, kind, position } = markers[seenMarkers]!;
       const bar = BARS[landmark];
-      if (kind === 'beer' && bar) spots.push({ ...bar, x: position[0], z: position[2] });
+      if (kind !== 'beer' || !bar) continue;
+      const [x, , z] = position;
+      const anchor = anchors.find((a) => a.id === landmark);
+      const yaw = anchor ? Math.atan2(x - anchor.x, z - anchor.z) : 0;
+      placeCooler({ ...bar, x, z }, yaw);
     }
   }
+  collectMarkers();
 
-  let cooldown = 0,
-    near: Spot | undefined,
+  let near: Spot | undefined,
     lastSpot: Spot | undefined,
     blackoutClock = -1,
     lastRespawn = -1,
-    disposed = false;
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+    grabClock = -1,
+    drinkClock = 0,
+    drinkFinishClock = -1,
+    eHeld = false,
+    eHoldClock = 0,
+    eConsumedByGrab = false,
+    eDrinkActive = false,
+    eFinishedThisHold = false,
+    autoDrinking = false,
+    poppedThisDrink = false,
+    gulpedThisDrink = false;
+  const beerOrigins: Spot[] = [];
 
-  function drink() {
-    if (inputPaused() || !near || cooldown > 0 || blackoutClock >= 0) return;
-    cooldown = COOLDOWN;
-    lastSpot = near;
+  function grabFrom(spot: Spot | undefined = near) {
+    if (inputPaused() || !spot || blackoutClock >= 0) return;
+    state.carriedBeers++;
+    beerOrigins.push(spot);
+    lastSpot = spot;
+    grabClock = 0;
+    audio.playGrabBeer();
+  }
+
+  function startDrinkNow() {
+    if (inputPaused() || blackoutClock >= 0 || state.carriedBeers <= 0) return;
+    if (eDrinkActive || autoDrinking) return;
+    autoDrinking = true;
+    drinkClock = 0;
+    drinkFinishClock = -1;
+    poppedThisDrink = gulpedThisDrink = false;
+  }
+
+  function completeDrink() {
+    if (state.carriedBeers <= 0) return;
+    state.carriedBeers--;
+    lastSpot = beerOrigins.shift() ?? near ?? lastSpot ?? FALLBACK_SPOT;
     state.beers++;
     state.drunkLevel = drinkBeer(state.drunkLevel);
-    audio.playBottlePop();
-    const gulp = setTimeout(() => {
-      timers.delete(gulp);
-      if (!disposed) audio.playGulp();
-    }, 380);
-    timers.add(gulp);
+    drinkClock = 0;
+    drinkFinishClock = 0;
+    eDrinkActive = false;
+    autoDrinking = false;
+    eFinishedThisHold = true;
     if (state.drunkLevel >= BLACKOUT_LEVEL) {
       blackoutClock = 0;
+      eHeld = false;
       player.setFrozen(true);
       overlay.hidePrompt();
     }
@@ -150,21 +232,71 @@ export function createBarInteractions(
     player.randomizeBikeColor();
     state.drunkLevel = 0;
     state.beers = 0;
+    state.carriedBeers = 0;
+    beerOrigins.length = 0;
+    grabClock = drinkFinishClock = -1;
+    drinkClock = 0;
     return choice.line;
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (inputPaused() || e.code !== 'KeyE' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  function cancelHold() {
+    eHeld = false;
+    eHoldClock = 0;
+    eConsumedByGrab = false;
+    eDrinkActive = false;
+    eFinishedThisHold = false;
+    autoDrinking = false;
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (inputPaused() || blackoutClock >= 0 || e.code !== 'KeyE' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target instanceof HTMLInputElement) return;
     e.preventDefault();
-    drink();
+    eHeld = true;
+    eHoldClock = 0;
+    eDrinkActive = false;
+    eConsumedByGrab = false;
+    eFinishedThisHold = false;
+    if (near) {
+      // Empty hands grab right away; holding beers lets a quick tap grab more or a hold chug.
+      if (state.carriedBeers === 0) {
+        grabFrom(near);
+        eConsumedByGrab = true;
+      }
+    } else if (state.carriedBeers > 0) {
+      eDrinkActive = true;
+      drinkClock = 0;
+      drinkFinishClock = -1;
+      poppedThisDrink = gulpedThisDrink = false;
+    }
   }
-  window.addEventListener('keydown', onKey);
 
-  /** Call after the player has moved and the camera is placed for this frame. */
+  function onKeyUp(e: KeyboardEvent) {
+    if (e.code !== 'KeyE') return;
+    if (eHeld && near && !eConsumedByGrab && !eDrinkActive && !eFinishedThisHold && eHoldClock < TAP_GRAB_WINDOW) {
+      grabFrom(near);
+    }
+    eHeld = false;
+    eHoldClock = 0;
+    eConsumedByGrab = false;
+    eDrinkActive = false;
+    eFinishedThisHold = false;
+  }
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', cancelHold);
+
+  function promptAction() {
+    if (near) grabFrom(near);
+    else if (state.carriedBeers > 0) startDrinkNow();
+  }
+
+  /** Advance beer coolers, holds, drinking animations and blackout state. */
   function update(dt: number) {
     collectMarkers();
-    cooldown = Math.max(0, cooldown - dt);
+
+    if (inputPaused()) cancelHold();
 
     if (blackoutClock >= 0) {
       const before = blackoutClock;
@@ -185,6 +317,7 @@ export function createBarInteractions(
         player.setFrozen(false);
         overlay.setBlackout(0);
       }
+      player.setBeerPose({ hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 });
       return;
     }
 
@@ -202,23 +335,80 @@ export function createBarInteractions(
         near = spot;
       }
     }
-    if (near) overlay.showPrompt(near.name);
-    else overlay.hidePrompt();
+
+    if (grabClock >= 0) {
+      grabClock += dt / GRAB_ANIM_TIME;
+      if (grabClock >= 1) grabClock = -1;
+    }
+    if (drinkFinishClock >= 0) {
+      drinkFinishClock += dt / DRINK_FINISH_TIME;
+      if (drinkFinishClock >= 1) drinkFinishClock = -1;
+    }
+
+    if (eHeld && near && !eConsumedByGrab && !eDrinkActive && !eFinishedThisHold) {
+      eHoldClock += dt;
+      if (eHoldClock >= TAP_GRAB_WINDOW && state.carriedBeers > 0) {
+        eDrinkActive = true;
+        drinkClock = 0;
+        drinkFinishClock = -1;
+        poppedThisDrink = gulpedThisDrink = false;
+      }
+    }
+
+    const drinking = (eDrinkActive || autoDrinking) && state.carriedBeers > 0;
+    if (drinking) {
+      drinkClock += dt / DRINK_HOLD_TIME;
+      if (drinkClock >= 0.25 && !poppedThisDrink) {
+        poppedThisDrink = true;
+        audio.playBottlePop();
+      }
+      if (drinkClock >= 0.62 && !gulpedThisDrink) {
+        gulpedThisDrink = true;
+        audio.playGulp();
+      }
+      if (drinkClock >= 1) completeDrink();
+    } else if (drinkClock > 0) {
+      drinkClock = Math.max(0, drinkClock - dt / 0.18);
+    }
+
+    player.setBeerPose({
+      hasBeer: state.carriedBeers > 0,
+      grabAnim: grabClock >= 0 ? Math.min(1, grabClock) : 0,
+      drinkAnim: drinkClock,
+      drinkFinish: drinkFinishClock >= 0 ? Math.min(1, drinkFinishClock) : 0,
+    });
+
+    if (blackoutClock >= 0) return;
+    if ((eDrinkActive || autoDrinking) && state.carriedBeers > 0) {
+      overlay.showPrompt('Drinking Beer', `${state.carriedBeers} in hand`, drinkClock);
+    } else if (near) {
+      const action = overlay.touch ? 'Grab Beer' : state.carriedBeers > 0 ? '[E] Grab / Hold Drink' : '[E] Grab Beer';
+      const detail = state.carriedBeers > 0 ? `${near.name} (${state.carriedBeers} in hand)` : near.name;
+      overlay.showPrompt(action, detail, 0);
+    } else if (state.carriedBeers > 0) {
+      const action = overlay.touch ? 'Drink Beer' : 'Hold [E] Drink Beer';
+      overlay.showPrompt(action, `${state.carriedBeers} in hand`, 0);
+    } else {
+      overlay.hidePrompt();
+    }
   }
 
   return {
     get blackoutActive() { return blackoutClock >= 0; },
-    object: cooler,
+    object: coolers,
     update,
-    drink,
-    /** Beer spots found so far, for debugging. */
+    grab: () => grabFrom(near),
+    drink: startDrinkNow,
+    promptAction,
+    /** Beer cooler spots found so far, for debugging and tests. */
     spots: () => spots.map(({ name, x, z }) => ({ name, x, z })),
     dispose() {
-      disposed = true;
-      timers.forEach(clearTimeout);
-      window.removeEventListener('keydown', onKey);
-      cooler.geometry.dispose();
-      (cooler.material as MeshLambertMaterial).dispose();
+      cancelHold();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', cancelHold);
+      coolers.geometry.dispose();
+      (coolers.material as MeshLambertMaterial).dispose();
     },
   };
 }

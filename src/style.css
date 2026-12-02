@@ -62,6 +62,8 @@ canvas:focus-visible { outline: 1px solid #f4ebd9; outline-offset: -2px; }
   font: 11px/1.2 Tahoma, Verdana, sans-serif;
   pointer-events: none;
 }
+.drunk-hand { display: block; color: #d8c7a8; margin-top: 1px; }
+.drunk-hand[hidden], .drunk-segments[hidden] { display: none; }
 .drunk-segments { display: flex; gap: 2px; margin-top: 2px; }
 .drunk-segments i {
   width: 6px;
@@ -145,6 +147,23 @@ canvas:focus-visible { outline: 1px solid #f4ebd9; outline-offset: -2px; }
 .beer-prompt[hidden] { display: none; }
 .beer-prompt-action { font-weight: bold; }
 .beer-prompt-place { font-size: 11px; color: #d8c7a8; }
+.beer-prompt-place[hidden] { display: none; }
+.beer-prompt-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 3px;
+  background: #1b1713;
+  border: 1px solid;
+  border-color: #151813 #7d705c #7d705c #151813;
+}
+.beer-prompt-bar[hidden] { display: none; }
+.beer-prompt-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #e9b452;
+}
 
 /* 9:16 recording mode (Task 6.1) */
 body.recording #app {

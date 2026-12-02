@@ -16,6 +16,9 @@ export function mountTerrainUI(
   meter.className = 'drunk-meter';
   meter.hidden = true;
   const count = document.createElement('strong');
+  const handCount = document.createElement('span');
+  handCount.className = 'drunk-hand';
+  handCount.hidden = true;
   const bar = document.createElement('div');
   bar.className = 'drunk-segments';
   bar.setAttribute('role', 'meter');
@@ -24,8 +27,8 @@ export function mountTerrainUI(
   bar.setAttribute('aria-valuemax', '100');
   const segments = Array.from({ length: 10 }, () => document.createElement('i'));
   bar.append(...segments);
-  meter.append(count, bar);
-  let previousLevel = 0, previousBeers = -1, previousSegments = 0;
+  meter.append(count, handCount, bar);
+  let previousLevel = 0, previousBeers = -1, previousCarried = -1, previousSegments = 0;
 
   const hint = document.createElement('div');
   hint.className = 'view-hint';
@@ -109,20 +112,29 @@ export function mountTerrainUI(
         recHint.hidden = true;
       }
     },
-    update(level: number, beers: number) {
+    update(level: number, beers: number, carriedBeers = 0) {
       const percent = Math.ceil(Math.max(0, Math.min(100, level)));
-      if (percent === previousLevel && beers === previousBeers) return;
+      if (percent === previousLevel && beers === previousBeers && carriedBeers === previousCarried) return;
       previousLevel = percent;
-      meter.hidden = percent === 0;
+      meter.hidden = percent === 0 && carriedBeers === 0;
       meter.classList.toggle('unsteady', percent > 80);
+      bar.hidden = percent === 0;
       bar.setAttribute('aria-valuenow', String(percent));
       const filled = Math.ceil(percent / 10);
       if (filled !== previousSegments) {
         segments.forEach((segment, index) => segment.classList.toggle('filled', index < filled));
         previousSegments = filled;
       }
-      if (beers !== previousBeers) count.textContent = `BEERS: ${beers}`;
+      const label = percent > 0 ? `BEERS: ${beers}` : `IN HAND: ${carriedBeers}`;
+      if (count.textContent !== label) count.textContent = label;
+      if (percent > 0 && carriedBeers > 0) {
+        handCount.hidden = false;
+        handCount.textContent = `IN HAND: ${carriedBeers}`;
+      } else {
+        handCount.hidden = true;
+      }
       previousBeers = beers;
+      previousCarried = carriedBeers;
     },
     error(text: string) {
       status.hidden = false;

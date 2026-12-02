@@ -70,7 +70,8 @@ export function createController(
     slopForward = 0,
     slopSide = 0,
     frozen = false,
-    stagger = 0;
+    stagger = 0,
+    beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
   state.heading = yaw;
   let orbit = -1,
     stick = -1,
@@ -218,6 +219,7 @@ export function createController(
     Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
     speed = steer = lean = slopForward = slopSide = hopY = hopVy = landDip = airPitch = 0;
     tapSprint = false;
+    beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
     state.heading = yaw = heading;
     pitch = 0.20;
     pos.set(x, ground(x, z), z);
@@ -330,6 +332,7 @@ export function createController(
       airHeight: hopY,
       airPitch,
       landDip,
+      ...beerPose,
     });
 
     // Gentle camera auto-follow behind moving player when not actively orbiting.
@@ -388,6 +391,9 @@ export function createController(
     /** Use wider vertical FOV for 9:16 portrait recording framing. */
     setPortrait(value: boolean) {
       portrait = value;
+    },
+    setBeerPose(pose: { hasBeer: boolean; grabAnim: number; drinkAnim: number; drinkFinish: number }) {
+      beerPose = pose;
     },
     randomizeBikeColor: avatar.randomizeBikeColor,
     toggleBike,

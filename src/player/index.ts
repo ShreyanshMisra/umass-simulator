@@ -6,6 +6,7 @@ export interface PlayerState {
   mode: 'walk' | 'bike';
   drunkLevel: number;
   beers: number;
+  carriedBeers: number;
 }
 
 export function createPlayerState(): PlayerState {
@@ -16,5 +17,6 @@ export function createPlayerState(): PlayerState {
     mode: 'walk',
     drunkLevel: 0,
     beers: 0,
+    carriedBeers: 0,
   };
 }

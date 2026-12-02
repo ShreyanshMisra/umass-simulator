@@ -4,6 +4,7 @@ export interface AudioSystem {
   update(groundElevation: number, nearestFireDistance: number): void;
   playFootstep(): void;
   playFreewheel(): void;
+  playGrabBeer(): void;
   playBottlePop(): void;
   playGulp(): void;
   playGooseHonk(distance: number): void;
@@ -127,6 +128,10 @@ export function createSoundscape(): AudioSystem {
     playFootstep() { effect(true, 1050 + Math.random() * 300, 180, 0.31, 0.13); },
     playFreewheel() {
       for (let i = 0; i < 4; i++) effect(true, 6300, 2500, 0.19, 0.014, i * 0.039);
+    },
+    playGrabBeer() {
+      effect(false, 940, 1560, 0.09, 0.04);
+      effect(true, 3400, 1100, 0.15, 0.05, 0.012);
     },
     playBottlePop() {
       effect(false, 730, 250, 0.14, 0.045);

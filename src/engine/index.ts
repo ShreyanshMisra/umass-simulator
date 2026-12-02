@@ -24,7 +24,7 @@ import { mountTitle } from '../ui/title';
 
 export function createEngine(
   container: HTMLElement,
-  updateHud?: (level: number, beers: number) => void,
+  updateHud?: (level: number, beers: number, carriedBeers?: number) => void,
   onRecordChange?: (recording: boolean) => void,
   onContextLost?: (lost: boolean) => void,
 ) {
@@ -177,11 +177,11 @@ export function createEngine(
       requestRender();
       return;
     }
-    player.update(dt);
     bar?.update(dt);
+    player.update(dt);
     geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
     if (!bar?.blackoutActive) discovery?.update(player.pos.x, player.pos.z);
-    updateHud?.(player.state.drunkLevel, player.state.beers);
+    updateHud?.(player.state.drunkLevel, player.state.beers, player.state.carriedBeers);
     lighting.update(player.pos, seconds);
     draw(player.pos);
   }
@@ -271,8 +271,16 @@ export function createEngine(
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
         title = mountTitle(container, startPlay);
-        drunkOverlay = mountDrunkOverlay(container, () => bar?.drink());
-        bar = createBarInteractions(player, landmarks.markers, world.sampler.getTerrainHeight, soundscape, drunkOverlay, mapOpen);
+        drunkOverlay = mountDrunkOverlay(container, () => bar?.promptAction());
+        bar = createBarInteractions(
+          player,
+          landmarks.markers,
+          world.sampler.getTerrainHeight,
+          soundscape,
+          drunkOverlay,
+          mapOpen,
+          zones.landmarks,
+        );
         scene.add(bar.object);
         discovery = createDiscovery(container, zones.discoveryZones ?? []);
         map = createCampusMap(container, data, discovery.discovered);

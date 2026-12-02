@@ -32,6 +32,10 @@ export interface AvatarPoseInput {
   airHeight: number;
   airPitch: number;
   landDip: number;
+  hasBeer?: boolean;
+  grabAnim?: number;
+  drinkAnim?: number;
+  drinkFinish?: number;
 }
 
 /**
@@ -52,11 +56,13 @@ export function createAvatar() {
   const shins = [new Group(), new Group()];
   const arms = [new Group(), new Group()];
   const forearms = [new Group(), new Group()];
+  const beerPivot = new Group();
 
   root.add(body, bike);
   body.add(torso, ...legs);
   torso.add(headGroup, ...arms);
   arms.forEach((a, i) => a.add(forearms[i]!));
+  forearms[1]!.add(beerPivot);
   legs.forEach((l, i) => l.add(shins[i]!));
 
   bike.add(bars, wheels[0]!);
@@ -77,6 +83,7 @@ export function createAvatar() {
     pose: Object3D;
     color: Color;
     bikePart: boolean;
+    beerPart: boolean;
     paintable: boolean;
   }
   const parts: Part[][] = [[], [], [], []];
@@ -99,11 +106,13 @@ export function createAvatar() {
     parent.add(pose);
     let cur: Object3D | null = parent;
     let bikePart = false;
+    let beerPart = false;
     while (cur) {
       if (cur === bike) { bikePart = true; break; }
+      if (cur === beerPivot) { beerPart = true; break; }
       cur = cur.parent;
     }
-    parts[kind]!.push({ pose, color: new Color(color), bikePart, paintable });
+    parts[kind]!.push({ pose, color: new Color(color), bikePart, beerPart, paintable });
     return pose;
   }
 
@@ -195,6 +204,15 @@ export function createAvatar() {
     piece(forearm, 0, SKIN, 0, -forearmLen - 0.04, -0.01, 0.045, 0.058, 0.038); // hand
   }
 
+  // Cold longneck beer bottle cradled in right hand (rendered only when carrying/drinking).
+  beerPivot.position.set(0, -forearmLen - 0.045, -0.025);
+  piece(beerPivot, 1, '#8c4814', 0, 0.010, 0, 0.032, 0.105, 0.032); // amber bottle body
+  piece(beerPivot, 1, CREAM, 0, 0.012, 0, 0.0335, 0.046, 0.0335); // cream label
+  piece(beerPivot, 1, MAROON, 0, 0.012, 0, 0.0342, 0.016, 0.0342); // maroon band
+  piece(beerPivot, 0, '#8c4814', 0, 0.062, 0, 0.032, 0.038, 0.032); // shoulder taper
+  piece(beerPivot, 1, '#9e541a', 0, 0.102, 0, 0.013, 0.072, 0.013); // bottleneck
+  piece(beerPivot, 1, '#d4a240', 0, 0.141, 0, 0.0155, 0.012, 0.0155); // foil lip
+
   // --- Detailed Campus Bicycle + Front Basket ---
   const crank = new Group();
   crank.position.set(0, 0.32, 0);
@@ -276,6 +294,7 @@ export function createAvatar() {
   model.add(...meshes);
 
   let previousMode: boolean | undefined;
+  let previousBeer: boolean | undefined;
   let colorDirty = true;
 
   function randomizeBikeColor() {
@@ -297,17 +316,33 @@ export function createAvatar() {
   const armDelta = new Vector3();
   const downAxis = new Vector3(0, -1, 0);
 
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  const smoothstep = (t: number) => {
+    const c = Math.max(0, Math.min(1, t));
+    return c * c * (3 - 2 * c);
+  };
+
   function animate(input: AvatarPoseInput) {
     const { riding, phase, steer, lean, strideAmp, sprinting, airHeight, airPitch, landDip } = input;
+    const hasBeer = Boolean(input.hasBeer);
+    const grab = Math.max(0, Math.min(1, input.grabAnim ?? 0));
+    const drink = Math.max(0, Math.min(1, input.drinkAnim ?? 0));
+    const finish = Math.max(0, Math.min(1, input.drinkFinish ?? 0));
+    const showBeer = hasBeer || (grab > 0.22 && grab < 1) || drink > 0;
     const airborne = airHeight > 0.02;
+
+    const grabBell = grab > 0 ? Math.sin(Math.PI * smoothstep(grab)) : 0;
+    const drinkBlend = drink > 0 ? smoothstep(drink / 0.34) : finish > 0 ? 1 - smoothstep(finish) : 0;
+    const pourBlend = drink > 0 ? smoothstep((drink - 0.24) / 0.32) : finish > 0 ? Math.max(0, 1 - finish * 2.2) : 0;
+    const gulpBob = drink > 0.32 ? Math.sin((drink - 0.32) * 32) * 0.035 * pourBlend : 0;
 
     if (riding) {
       const crouch = sprinting ? -0.34 : -0.18;
       const standBoost = (sprinting ? 0.045 : 0) + (airborne ? 0.06 : 0) - landDip * 0.45;
       body.position.set(0, standBoost + Math.sin(phase * 0.9) * (sprinting ? 0.022 : 0.010), 0.19);
       body.rotation.set(0, 0, 0);
-      torso.rotation.set(crouch + airPitch * 0.3, 0, 0);
-      headGroup.rotation.set(-crouch * 0.65, 0, 0);
+      torso.rotation.set(crouch + airPitch * 0.3 + 0.08 * pourBlend - 0.12 * grabBell, 0.14 * grabBell, 0);
+      headGroup.rotation.set(-crouch * 0.65 + 0.40 * pourBlend - 0.12 * grabBell + gulpBob, -0.08 * grabBell, 0);
 
       root.rotation.set(airPitch, 0, -lean);
       bike.position.set(0, -landDip * 0.25, 0);
@@ -336,7 +371,7 @@ export function createAvatar() {
         shins[i]!.rotation.set(-(Math.PI - kneeInterior), 0, 0);
       }
 
-      // Aim both arms directly onto the turning handlebar grips.
+      // Aim arms onto the turning handlebar grips (left hand stays on bars during one-handed drink/carry).
       torso.updateMatrixWorld(true);
       bars.updateMatrixWorld(true);
       for (const [i, arm] of arms.entries()) {
@@ -358,8 +393,12 @@ export function createAvatar() {
       const forwardLean = airborne ? -0.14 : -(sprinting ? 0.22 : 0.07) * strideAmp;
       body.position.set(0, bob - landDip * 0.55, 0);
       body.rotation.set(0, 0, 0);
-      torso.rotation.set(forwardLean, Math.sin(phase) * (sprinting ? 0.14 : 0.07) * strideAmp, 0);
-      headGroup.rotation.set(-forwardLean * 0.7, -torso.rotation.y * 0.5, 0);
+      torso.rotation.set(
+        forwardLean + 0.10 * pourBlend - 0.14 * grabBell,
+        Math.sin(phase) * (sprinting ? 0.14 : 0.07) * strideAmp + 0.16 * grabBell,
+        0,
+      );
+      headGroup.rotation.set(-forwardLean * 0.7 + 0.42 * pourBlend - 0.14 * grabBell + gulpBob, -torso.rotation.y * 0.5, 0);
       root.rotation.set(0, 0, 0);
 
       for (const [i, leg] of legs.entries()) {
@@ -382,13 +421,69 @@ export function createAvatar() {
       }
     }
 
+    // Override right arm when grabbing, carrying, or chugging a beer (blends smoothly from idle/bike IK).
+    if (showBeer || drinkBlend > 0 || grabBell > 0) {
+      const baseRx = arms[1]!.rotation.x;
+      const baseRy = arms[1]!.rotation.y;
+      const baseRz = arms[1]!.rotation.z;
+      const baseForeRx = forearms[1]!.rotation.x;
+
+      let restRx = baseRx,
+        restRy = baseRy,
+        restRz = baseRz,
+        restForeRx = baseForeRx;
+      if (hasBeer) {
+        if (riding) {
+          restRx = 0.46 - torso.rotation.x * 0.45 + Math.sin(phase * 0.5) * 0.03;
+          restRy = 0.08;
+          restRz = 0.10 + steer * 0.15;
+          restForeRx = 1.06;
+        } else if (sprinting) {
+          restRx = 0.38 - torso.rotation.x * 0.5 + Math.sin(phase + Math.PI) * 0.14;
+          restRy = 0.12;
+          restRz = 0.09;
+          restForeRx = 1.24 + Math.cos(phase) * 0.06;
+        } else {
+          restRx = 0.25 - torso.rotation.x * 0.4 - strideAmp * 0.10 * Math.sin(phase + Math.PI);
+          restRy = 0.08;
+          restRz = 0.08;
+          restForeRx = 1.04 + strideAmp * 0.08;
+        }
+      }
+
+      const drinkRx = 1.46 - torso.rotation.x;
+      const drinkRy = 0.84;
+      const drinkRz = -0.08;
+      const drinkForeRx = 1.78 + 0.05 * pourBlend + gulpBob;
+
+      let armRx = lerp(restRx, drinkRx, drinkBlend);
+      let armRy = lerp(restRy, drinkRy, drinkBlend);
+      let armRz = lerp(restRz, drinkRz, drinkBlend);
+      let foreRx = lerp(restForeRx, drinkForeRx, drinkBlend);
+
+      if (grabBell > 0) {
+        const grabRx = 0.96 - torso.rotation.x * 0.4;
+        armRx = lerp(armRx, grabRx, grabBell);
+        armRy = lerp(armRy, -0.06, grabBell);
+        armRz = lerp(armRz, 0.06, grabBell);
+        foreRx = lerp(foreRx, 0.24, grabBell);
+      }
+
+      arms[1]!.rotation.set(armRx, armRy, armRz);
+      forearms[1]!.rotation.set(foreRx, 0, 0);
+
+      // Keep the bottle upright during carry/run/bike, then tip smoothly to lips while chugging.
+      const totalPitch = torso.rotation.x + armRx + foreRx;
+      beerPivot.rotation.set(-totalPitch - 0.10 + 1.25 * pourBlend + gulpBob * 2.2, 0, 0);
+    }
+
     root.updateMatrixWorld(true);
-    const updateColors = colorDirty || riding !== previousMode;
+    const updateColors = colorDirty || riding !== previousMode || showBeer !== previousBeer;
     parts.forEach((items, i) => {
       const mesh = meshes[i]!;
       let n = 0;
       for (const part of items) {
-        if (riding || !part.bikePart) {
+        if ((riding || !part.bikePart) && (showBeer || !part.beerPart)) {
           mesh.setMatrixAt(n, part.pose.matrixWorld);
           if (updateColors) mesh.setColorAt(n, part.color);
           n++;
@@ -400,6 +495,7 @@ export function createAvatar() {
     });
     colorDirty = false;
     previousMode = riding;
+    previousBeer = showBeer;
   }
 
   return {

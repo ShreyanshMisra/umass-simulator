@@ -1,8 +1,8 @@
 /**
- * Screen layers for the beer and drunk loop: the contextual `[E] Drink Beer`
+ * Screen layers for the beer and drunk loop: the contextual grab/drink
  * prompt, the warm drunk vignette and the blackout card.
  */
-export function mountDrunkOverlay(container: HTMLElement, onDrink: () => void) {
+export function mountDrunkOverlay(container: HTMLElement, onPromptAction: () => void) {
   const touch = matchMedia('(pointer: coarse)').matches;
 
   const vignette = document.createElement('div');
@@ -15,11 +15,15 @@ export function mountDrunkOverlay(container: HTMLElement, onDrink: () => void) {
   prompt.hidden = true;
   const action = document.createElement('span');
   action.className = 'beer-prompt-action';
-  action.textContent = touch ? 'Drink Beer' : '[E] Drink Beer';
   const place = document.createElement('span');
   place.className = 'beer-prompt-place';
-  prompt.append(action, place);
-  prompt.addEventListener('click', onDrink);
+  const progressBar = document.createElement('span');
+  progressBar.className = 'beer-prompt-bar';
+  progressBar.hidden = true;
+  const progressFill = document.createElement('i');
+  progressBar.append(progressFill);
+  prompt.append(action, place, progressBar);
+  prompt.addEventListener('click', onPromptAction);
 
   const blackout = document.createElement('div');
   blackout.className = 'blackout';
@@ -34,15 +38,32 @@ export function mountDrunkOverlay(container: HTMLElement, onDrink: () => void) {
   blackout.append(card);
 
   container.append(vignette, blackout, prompt);
-  let vignetteOpacity = '0';
+  let vignetteOpacity = '0',
+    lastAction = '',
+    lastDetail = '',
+    lastProgress = -1;
 
   return {
-    showPrompt(label: string) {
+    touch,
+    showPrompt(actionLabel: string, detail = '', drinkProgress = 0) {
       if (prompt.hidden) prompt.hidden = false;
-      if (place.textContent !== label) place.textContent = label;
+      if (actionLabel !== lastAction) action.textContent = lastAction = actionLabel;
+      if (detail !== lastDetail) {
+        place.textContent = lastDetail = detail;
+        place.hidden = detail === '';
+      }
+      const clamped = Math.max(0, Math.min(1, drinkProgress));
+      const pct = Math.round(clamped * 100);
+      if (pct !== lastProgress) {
+        lastProgress = pct;
+        progressBar.hidden = pct === 0;
+        progressFill.style.width = `${pct}%`;
+      }
     },
     hidePrompt() {
       if (!prompt.hidden) prompt.hidden = true;
+      lastProgress = -1;
+      progressBar.hidden = true;
     },
     setVignette(opacity: number) {
       const value = opacity.toFixed(2);
@@ -57,7 +78,7 @@ export function mountDrunkOverlay(container: HTMLElement, onDrink: () => void) {
       if (lines) [headline.textContent, subline.textContent] = lines;
     },
     dispose() {
-      prompt.removeEventListener('click', onDrink);
+      prompt.removeEventListener('click', onPromptAction);
       vignette.remove();
       blackout.remove();
       prompt.remove();

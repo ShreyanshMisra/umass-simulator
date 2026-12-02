@@ -1,12 +1,19 @@
-export function mountTerrainUI(container: HTMLElement, setMuted: (muted: boolean) => void) {
+export function mountTerrainUI(container: HTMLElement, setMuted: (muted: boolean) => void, toggleBike: () => void, toggleView: () => void) {
   const status = document.createElement('div');
   status.className = 'view-status';
   status.setAttribute('role', 'status');
   status.textContent = 'Loading terrain';
   const hint = document.createElement('div');
   hint.className = 'view-hint';
-  hint.textContent = matchMedia('(pointer: coarse)').matches
-    ? 'Drag to pan · Pinch to zoom' : 'Drag to pan · Shift-drag to orbit · Scroll to zoom';
+  const touch = matchMedia('(pointer: coarse)').matches;
+  hint.textContent = touch ? 'Left drag moves · Right drag looks' : 'WASD move · Shift jog · Drag look · Space brake';
+  for (const [label, action] of [['[B] Bike', toggleBike], ['[V] View', toggleView]] as const) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', action);
+    hint.append(' · ', button);
+  }
   const mute = document.createElement('button');
   let muted = false;
   mute.type = 'button';

@@ -6,7 +6,8 @@ import { loadGroundOrtho, loadTerrainData } from './world/load-terrain';
 const container = document.querySelector<HTMLElement>('#app');
 if (!container) throw new Error('Missing #app mount point.');
 
-const ui = mountTerrainUI(container, muted => engine?.soundscape.setMuted(muted));
+const ui = mountTerrainUI(container, muted => engine?.soundscape.setMuted(muted),
+  () => engine?.toggleBike(), () => engine?.toggleView());
 const controller = new AbortController();
 let engine: ReturnType<typeof createEngine> | undefined;
 

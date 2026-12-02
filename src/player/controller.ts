@@ -1,0 +1,305 @@
+import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import type { AudioSystem } from '../audio';
+import type { TerrainData } from '../world/load-terrain';
+import { createAvatar } from './avatar';
+import { SpatialHash } from './collision';
+import { drunkEffects } from './drunk';
+import { bikeAcceleration } from './bike-physics';
+import { createPlayerState } from './index';
+
+export function createController(
+  canvas: HTMLCanvasElement,
+  camera: PerspectiveCamera,
+  data: TerrainData,
+  ground: (x: number, z: number) => number,
+  audio: AudioSystem,
+) {
+  const {
+    buildings,
+    zones,
+    roadsPaths,
+    campus: { metadata: m },
+  } = data;
+  const maxX = m.xMin + m.stepX * (m.width - 1),
+    maxZ = m.zMin + m.stepZ * (m.height - 1);
+  const obstacles = new SpatialHash(
+    [...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(roadsPaths.pond),
+    [
+      [m.xMin, m.zMin],
+      [maxX, m.zMin],
+      [maxX, maxZ],
+      [m.xMin, maxZ],
+    ],
+  );
+  const state = createPlayerState(),
+    avatar = createAvatar(),
+    pos = new Vector3();
+  // Spawn on clear ground south of the pond, facing Old Chapel.
+  let placed = false;
+  for (let z = -16; !placed && z <= 32; z += 2)
+    for (let x = -25; x <= 25; x += 2) {
+      if (obstacles.canStand(x, z, 0.55)) {
+        pos.set(x, ground(x, z), z);
+        placed = true;
+        break;
+      }
+    }
+  if (!placed) throw new Error('No clear pond-side spawn.');
+  const keys = new Set<string>(),
+    events = new AbortController(),
+    options = { signal: events.signal };
+  let yaw = -1.18,
+    pitch = 0.23,
+    first = false,
+    speed = 0,
+    phase = 0,
+    cadence = 0,
+    steer = 0,
+    lean = 0,
+    clock = 0,
+    slopForward = 0,
+    slopSide = 0,
+    frozen = false,
+    stagger = 0;
+  state.heading = yaw;
+  let orbit = -1,
+    stick = -1,
+    startX = 0,
+    startY = 0,
+    touchX = 0,
+    touchY = 0,
+    lastX = 0,
+    lastY = 0;
+  function toggleBike() {
+    state.mode = state.mode === 'walk' ? 'bike' : 'walk';
+    speed = state.mode === 'bike' ? Math.hypot(state.velocity.x, state.velocity.z) : 0;
+  }
+  function toggleView() {
+    first = !first;
+    avatar.model.visible = !first;
+  }
+  function reset() {
+    keys.clear();
+    orbit = stick = -1;
+    touchX = touchY = 0;
+  }
+  window.addEventListener('blur', reset, options);
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+      if (
+        ![
+          'KeyW',
+          'KeyA',
+          'KeyS',
+          'KeyD',
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+          'ShiftLeft',
+          'ShiftRight',
+          'Space',
+          'KeyB',
+          'KeyV',
+        ].includes(e.code)
+      )
+        return;
+      if (e.code === 'Space' && e.target instanceof HTMLButtonElement) return;
+      e.preventDefault();
+      keys.add(e.code);
+      if (!e.repeat) {
+        if (e.code === 'KeyB') toggleBike();
+        if (e.code === 'KeyV') toggleView();
+      }
+    },
+    options,
+  );
+  window.addEventListener('keyup', (e) => keys.delete(e.code), options);
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.button !== 0) return;
+      canvas.focus();
+      canvas.setPointerCapture(e.pointerId);
+      if (e.pointerType === 'touch' && e.offsetX < canvas.clientWidth / 2) {
+        stick = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+      } else {
+        orbit = e.pointerId;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      }
+    },
+    options,
+  );
+  canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      if (e.pointerId === stick) {
+        touchX = MathUtils.clamp((e.clientX - startX) / 55, -1, 1);
+        touchY = MathUtils.clamp((startY - e.clientY) / 55, -1, 1);
+      }
+      if (e.pointerId === orbit) {
+        yaw += (e.clientX - lastX) * 0.005;
+        pitch = MathUtils.clamp(pitch + (e.clientY - lastY) * 0.004, -0.18, 1);
+        lastX = e.clientX;
+        lastY = e.clientY;
+      }
+    },
+    options,
+  );
+  canvas.addEventListener(
+    'lostpointercapture',
+    (e) => {
+      if (e.pointerId === stick) {
+        stick = -1;
+        touchX = touchY = 0;
+      }
+      if (e.pointerId === orbit) orbit = -1;
+    },
+    options,
+  );
+  const held = (...codes: string[]) => Number(codes.some((k) => keys.has(k)));
+  const target = new Vector3(),
+    look = new Vector3(),
+    follow = new Vector3().copy(pos);
+  let initialized = false;
+  /** Nearest clear standing spot within about 40 m, spiralling out from (x, z). */
+  function clearSpot(x: number, z: number): [number, number] | undefined {
+    for (let r = 0; r <= 40; r += 1.5)
+      for (let i = 0, n = Math.max(1, Math.round((2 * Math.PI * r) / 1.5)); i < n; i++) {
+        const px = x + r * Math.cos((i / n) * 2 * Math.PI),
+          pz = z + r * Math.sin((i / n) * 2 * Math.PI);
+        if (px > m.xMin + 1 && px < maxX - 1 && pz > m.zMin + 1 && pz < maxZ - 1 && obstacles.canStand(px, pz, 0.6))
+          return [px, pz];
+      }
+    return undefined;
+  }
+  /** Drop the player on foot at (x, z), facing `heading`, with the camera snapped behind. */
+  function teleport(x: number, z: number, heading: number) {
+    state.mode = 'walk';
+    Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
+    speed = steer = lean = slopForward = slopSide = 0;
+    state.heading = yaw = heading;
+    pitch = 0.23;
+    pos.set(x, ground(x, z), z);
+    Object.assign(state.position, { x, y: pos.y, z });
+    initialized = false;
+  }
+  function update(dt: number) {
+    clock += dt;
+    const fx = drunkEffects(state.drunkLevel);
+    const rawForward = frozen ? 0 : MathUtils.clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + touchY, -1, 1);
+    const rawSide = frozen ? 0 : MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + touchX, -1, 1);
+    // Drunk input slop: controls answer late.
+    const respond = fx.lag > 0 ? 1 - Math.exp(-dt / fx.lag) : 1;
+    slopForward += (rawForward - slopForward) * respond;
+    slopSide += (rawSide - slopSide) * respond;
+    const forward = slopForward,
+      side = slopSide;
+    // Two incommensurate waves read as aimless wandering rather than a regular weave.
+    const wander = Math.sin(clock * 0.53) * 0.7 + Math.sin(clock * 1.37 + 1) * 0.3;
+    const bike = state.mode === 'bike',
+      v = state.velocity;
+    let grade = 0;
+    if (bike) {
+      steer = MathUtils.damp(steer, side * 0.5 + fx.drift * wander, 9, dt);
+      const deltaHeading = steer * MathUtils.clamp(speed, 1.4, 4) * dt;
+      state.heading += deltaHeading;
+      yaw += deltaHeading;
+      const sx = Math.sin(state.heading),
+        sz = -Math.cos(state.heading);
+      grade = (ground(pos.x + sx, pos.z + sz) - ground(pos.x - sx, pos.z - sz)) / 2;
+      const brake = frozen ? 1 : held('Space');
+      const acceleration = bikeAcceleration(speed, grade, forward, brake);
+      speed = MathUtils.clamp(speed + acceleration * dt, 0, 19);
+      v.x = sx * speed;
+      v.z = sz * speed;
+    } else {
+      const pace = held('ShiftLeft', 'ShiftRight') ? 4.8 : 2.1;
+      const scale = pace / Math.max(1, Math.hypot(forward, side));
+      // Drunk stride: a sideways lurch each step plus a slow drift, only while moving.
+      const moving = Math.min(1, Math.hypot(forward, side));
+      const lurch = fx.wobble * moving * (Math.sin(phase * 0.5) * 0.6 + wander * 0.4);
+      const rx = Math.cos(state.heading),
+        rz = Math.sin(state.heading);
+      v.x = MathUtils.damp(v.x, scale * (Math.sin(yaw) * forward + Math.cos(yaw) * side) + rx * lurch, 10, dt);
+      v.z = MathUtils.damp(v.z, scale * (-Math.cos(yaw) * forward + Math.sin(yaw) * side) + rz * lurch, 10, dt);
+      if (Math.hypot(v.x, v.z) > 0.1) {
+        const angle = Math.atan2(v.x, -v.z) - state.heading;
+        state.heading += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-12 * dt));
+      }
+    }
+    const radius = 0.45,
+      dx = MathUtils.clamp(pos.x + v.x * dt, m.xMin + radius, maxX - radius) - pos.x;
+    const dz = MathUtils.clamp(pos.z + v.z * dt, m.zMin + radius, maxZ - radius) - pos.z;
+    const [x, z] = obstacles.move(pos.x, pos.z, dx, dz, radius);
+    const distance = Math.hypot(x - pos.x, z - pos.z);
+    if (dt > 0 && bike && distance < speed * dt * 0.98) speed = distance / dt;
+    const y = ground(x, z);
+    if (dt > 0) v.y = (y - pos.y) / dt;
+    pos.set(x, y, z);
+    Object.assign(state.position, { x, y, z });
+    phase += distance * (bike ? 1 / 0.35 : 3.7);
+    cadence += distance;
+    if (cadence > (bike ? 2.5 : 1)) {
+      if (!bike) audio.playFootstep();
+      else if (forward <= 0) audio.playFreewheel();
+      cadence = 0;
+    }
+    lean = MathUtils.damp(lean, bike ? steer * Math.min(speed / 10, 1) * 0.55 : 0, 7, dt);
+    avatar.model.position.copy(pos);
+    const sway = (Math.sin(clock * 0.8) + 0.4 * Math.sin(clock * 1.9 + 0.7)) / 1.4;
+    avatar.model.rotation.set(Math.atan(grade) + stagger * 0.25, -state.heading, fx.roll * 2.5 * sway + stagger * 0.35, 'YXZ');
+    avatar.animate(bike, phase, steer, lean);
+    follow.lerp(pos, initialized ? 1 - Math.exp(-14 * dt) : 1);
+    const fov = 58 + (bike ? speed * 0.6 : 0);
+    camera.fov = MathUtils.damp(camera.fov, fov, 5, dt);
+    camera.updateProjectionMatrix();
+    if (first) {
+      camera.position.copy(pos);
+      camera.position.y += bike ? 1.8 : 1.65;
+      look.set(Math.sin(yaw), -Math.tan(pitch - 0.23), -Math.cos(yaw)).add(camera.position);
+    } else {
+      look.copy(follow);
+      look.y += 1.25;
+      const boom = bike ? 5.5 : 4.4;
+      const bx = -Math.sin(yaw) * boom * Math.cos(pitch),
+        bz = Math.cos(yaw) * boom * Math.cos(pitch);
+      const hit = obstacles.hit(pos.x, pos.z, bx, bz, 0.18);
+      target.set(pos.x + bx * hit.t, look.y + (0.65 + boom * Math.sin(pitch)) * hit.t, pos.z + bz * hit.t);
+      target.y = Math.max(target.y, ground(target.x, target.z) + 0.35);
+      camera.position.copy(target);
+    }
+    look.y -= stagger * 1.2;
+    camera.lookAt(look);
+    // Cheerful roll sway that grows with the drunk level, plus a lurch during a blackout stagger.
+    camera.rotateZ(fx.roll * sway + stagger * 0.22);
+    initialized = true;
+  }
+  return {
+    state,
+    pos,
+    model: avatar.model,
+    update,
+    clearSpot,
+    teleport,
+    /** Ignore movement input (a bike brakes to a stop), e.g. during a blackout. */
+    setFrozen(value: boolean) {
+      frozen = value;
+    },
+    /** Blackout lurch, 0 to 1. */
+    setStagger(value: number) {
+      stagger = value;
+    },
+    toggleBike,
+    toggleView,
+    dispose() {
+      events.abort();
+      avatar.dispose();
+    },
+  };
+}

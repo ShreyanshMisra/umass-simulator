@@ -1,5 +1,8 @@
-import { MathUtils, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
-import { MapControls } from 'three/addons/controls/MapControls.js';
+import { PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
+import { createDrunkPass } from './drunk-pass';
+import { createController } from '../player/controller';
+import { createBarInteractions } from '../player/bar';
+import { mountDrunkOverlay } from '../ui/drunk-overlay';
 import { createSoundscape } from '../audio';
 import { createFoliage } from '../world/foliage';
 import { createPond } from '../world/pond';
@@ -16,10 +19,11 @@ export function createEngine(container: HTMLElement) {
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   const canvas = renderer.domElement;
-  canvas.setAttribute('aria-label', 'UMass Amherst terrain. Use arrow keys to pan.');
+  canvas.setAttribute('aria-label', 'UMass Amherst terrain. Use WASD to move and drag to look.');
   canvas.tabIndex = 0;
   container.append(canvas);
 
+  const drunkPass = createDrunkPass(renderer);
   const soundscape = createSoundscape();
   const unlockAudio = () => { void soundscape.unlock(); };
   container.addEventListener('click', unlockAudio);
@@ -27,13 +31,10 @@ export function createEngine(container: HTMLElement) {
   const scene = new Scene();
   const camera = new PerspectiveCamera(58, 1, 0.5, 10000);
   const lighting = createAutumnLighting(renderer, scene);
-  const controls = new MapControls(camera, canvas);
-  controls.enabled = false;
-  controls.listenToKeyEvents(canvas);
-  controls.minDistance = 18;
-  controls.maxDistance = 920;
-  controls.minPolarAngle = 0.12;
-  controls.maxPolarAngle = Math.PI * 0.46;
+  let player: ReturnType<typeof createController> | undefined;
+  let bar: ReturnType<typeof createBarInteractions> | undefined;
+  let drunkOverlay: ReturnType<typeof mountDrunkOverlay> | undefined;
+  let lastTime = 0;
 
   let world: ReturnType<typeof createTerrainSystem> | undefined;
   let metadata: HeightmapMetadata | undefined;
@@ -50,12 +51,12 @@ export function createEngine(container: HTMLElement) {
   const focus = new Vector3();
   function draw(target: Vector3) {
     const seconds = debugView ? 0 : performance.now() / 1000;
-    // At street height the viewer is the listener. In the overhead map use the
-    // point being explored so zooming out does not strand the effects in midair.
-    const { x, y, z } = camera.position;
-    const ground = world!.sampler.getTerrainHeight(x, z);
-    if (y - ground < 18) focus.set(x, ground, z);
-    else focus.copy(target);
+    focus.copy(target);
+    if (debugView && world) {
+      const { x, y, z } = camera.position;
+      const ground = world.sampler.getTerrainHeight(x,z);
+      if (y-ground < 18) focus.set(x,ground,z);
+    }
     foliage?.update(seconds, focus);
     pond?.update(seconds, focus);
     if (pond) {
@@ -64,6 +65,7 @@ export function createEngine(container: HTMLElement) {
       soundscape.update(focus.y, Math.sqrt(nearestSquared));
     }
     renderer.render(scene, camera);
+    if (player) drunkPass.draw(player.state.drunkLevel, seconds);
     if (!debugView) requestRender();
   }
 
@@ -79,18 +81,14 @@ export function createEngine(container: HTMLElement) {
       draw(debugLook);
       return;
     }
-    const target = controls.target;
-    const x = MathUtils.clamp(target.x, metadata.xMin, metadata.xMin + metadata.stepX * (metadata.width - 1));
-    const z = MathUtils.clamp(target.z, metadata.zMin, metadata.zMin + metadata.stepZ * (metadata.height - 1));
-    const y = world.sampler.getTerrainHeight(x, z);
-    camera.position.x += x - target.x;
-    camera.position.y += y - target.y;
-    camera.position.z += z - target.z;
-    target.set(x, y, z);
-    camera.position.y = Math.max(camera.position.y, world.sampler.getTerrainHeight(camera.position.x, camera.position.z) + 3);
-    camera.lookAt(target);
-    lighting.update(target);
-    draw(target);
+    if (!player) return;
+    const now = performance.now();
+    const dt = lastTime ? Math.min(.05, (now-lastTime)/1000) : 0;
+    player.update(dt);
+    bar?.update(dt);
+    lastTime = now;
+    lighting.update(player.pos);
+    draw(player.pos);
   }
 
   // Coalesce animation, input, landmark loads and resize into one frame.
@@ -105,7 +103,6 @@ export function createEngine(container: HTMLElement) {
     camera.updateProjectionMatrix();
     requestRender();
   }
-  controls.addEventListener('change', requestRender);
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   resize();
@@ -113,6 +110,8 @@ export function createEngine(container: HTMLElement) {
   return {
     renderer, scene, camera, soundscape,
     debugView,
+    toggleBike: () => player?.toggleBike(),
+    toggleView: () => player?.toggleView(),
     /** Resolves after every hero landmark has been built or kept its stand-in. */
     whenLandmarksReady: () => landmarks?.ready ?? Promise.resolve(),
     /** Sidewalk beer spots and other points the hero builders recorded (world space). */
@@ -143,14 +142,13 @@ export function createEngine(container: HTMLElement) {
       foliage = createFoliage(data, world.sampler.getTerrainHeight, fireClearings);
       scene.add(pond.group, foliage.group);
       scene.add(world.object, ring, architecture.group, landmarks.group);
-      // Look down from the northeast towards the pond and the late-afternoon southwest sky.
-      controls.target.set(0, world.sampler.getTerrainHeight(0, -125), -125);
-      camera.position.copy(controls.target);
-      camera.position.x += 235;
-      camera.position.y += 52;
-      camera.position.z -= 170;
-      controls.enabled = !debugView;
-      controls.update();
+      if (!debugView) {
+        player = createController(canvas,camera,data,world.sampler.getTerrainHeight,soundscape);
+        scene.add(player.model);
+        drunkOverlay = mountDrunkOverlay(container, () => bar?.drink());
+        bar = createBarInteractions(player, landmarks.markers, world.sampler.getTerrainHeight, camera, canvas, soundscape, drunkOverlay);
+        scene.add(bar.object);
+      }
       lighting.invalidateShadows();
       requestRender();
     },
@@ -158,8 +156,9 @@ export function createEngine(container: HTMLElement) {
       container.removeEventListener('click', unlockAudio);
       soundscape.dispose();
       observer.disconnect();
-      controls.removeEventListener('change', requestRender);
-      controls.dispose();
+      bar?.dispose();
+      drunkOverlay?.dispose();
+      player?.dispose();
       cancelAnimationFrame(frame);
       pond?.dispose();
       foliage?.dispose();
@@ -170,6 +169,7 @@ export function createEngine(container: HTMLElement) {
       ring?.geometry.dispose();
       ring?.material.dispose();
       lighting.dispose();
+      drunkPass.dispose();
       renderer.dispose();
       canvas.remove();
     },

@@ -17,9 +17,14 @@ import type { HeightmapMetadata, Point } from '../world/geodata';
 import { createAutumnLighting } from './lighting';
 import { readDebugView } from './debug-views';
 import { createIntro, type CameraPose } from './intro';
+import { createPerfMonitor } from './perf';
 import { mountTitle } from '../ui/title';
 
-export function createEngine(container: HTMLElement, updateHud?: (level: number, beers: number) => void) {
+export function createEngine(
+  container: HTMLElement,
+  updateHud?: (level: number, beers: number) => void,
+  onRecordChange?: (recording: boolean) => void,
+) {
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   const canvas = renderer.domElement;
@@ -28,6 +33,7 @@ export function createEngine(container: HTMLElement, updateHud?: (level: number,
   container.append(canvas);
 
   const drunkPass = createDrunkPass(renderer);
+  const perf = createPerfMonitor(container, renderer);
   const soundscape = createSoundscape();
   const unlockAudio = () => { void soundscape.unlock(); };
   container.addEventListener('click', unlockAudio);
@@ -45,17 +51,42 @@ export function createEngine(container: HTMLElement, updateHud?: (level: number,
   let title: ReturnType<typeof mountTitle> | undefined;
   const introActive = () => intro !== undefined && intro.phase !== 'done';
   const introFocus = new Vector3();
+  let recording = false;
+  function setRecording(next: boolean) {
+    if (recording === next) return;
+    recording = next;
+    player?.setPortrait(recording);
+    onRecordChange?.(recording);
+    resize();
+    requestRender();
+  }
+  function toggleRecord() {
+    if (!player || introActive() || mapOpen()) return;
+    setRecording(!recording);
+  }
   function toggleMap() {
-    if (!map || !player || introActive() || bar?.blackoutActive) return;
+    if (!map || !player || introActive() || bar?.blackoutActive || recording) return;
     player.resetInput();
     map.update(player.pos.x, player.pos.z, player.state.heading);
     map.toggle();
   }
   function mapKey(event: KeyboardEvent) {
-    if (!map || event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey) return;
-    if (event.code === 'KeyM' || (event.key === 'Escape' && map.open)) {
+    if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
+        event.target instanceof HTMLInputElement) return;
+    if (map && event.code === 'KeyM' && !recording) {
       event.preventDefault();
       toggleMap();
+    } else if (event.code === 'KeyR' && !introActive() && !mapOpen()) {
+      event.preventDefault();
+      toggleRecord();
+    } else if (event.key === 'Escape') {
+      if (map?.open) {
+        event.preventDefault();
+        toggleMap();
+      } else if (recording) {
+        event.preventDefault();
+        setRecording(false);
+      }
     }
   }
   window.addEventListener('keydown', mapKey);
@@ -76,13 +107,15 @@ export function createEngine(container: HTMLElement, updateHud?: (level: number,
   const focus = new Vector3();
   function draw(target: Vector3) {
     const seconds = debugView ? 0 : performance.now() / 1000;
+    perf.beginFrame();
     focus.copy(target);
     if (debugView && world) {
       const { x, y, z } = camera.position;
       const ground = world.sampler.getTerrainHeight(x,z);
       if (y-ground < 18) focus.set(x,ground,z);
     }
-    foliage?.update(seconds, focus);
+    architecture?.update(camera.position);
+    foliage?.update(seconds, focus, camera.position);
     pond?.update(seconds, focus);
     if (pond) {
       let nearestSquared = Infinity;
@@ -91,6 +124,7 @@ export function createEngine(container: HTMLElement, updateHud?: (level: number,
     }
     renderer.render(scene, camera);
     if (player) drunkPass.draw(player.state.drunkLevel, seconds);
+    perf.endFrame(lighting.shadowUpdates);
     if (!debugView) requestRender();
   }
 
@@ -171,6 +205,7 @@ export function createEngine(container: HTMLElement, updateHud?: (level: number,
     renderer, scene, camera, soundscape,
     debugView,
     toggleMap,
+    toggleRecord,
     toggleBike: () => { if (!mapOpen() && !introActive()) player?.toggleBike(); },
     toggleView: () => { if (!mapOpen() && !introActive()) player?.toggleView(); },
     /** Resolves after every hero landmark has been built or kept its stand-in. */
@@ -218,9 +253,12 @@ export function createEngine(container: HTMLElement, updateHud?: (level: number,
         map = createCampusMap(container, data, discovery.discovered);
       }
       lighting.invalidateShadows();
+      perf.markTerrainReady();
       requestRender();
     },
     dispose() {
+      setRecording(false);
+      perf.dispose();
       container.removeEventListener('click', unlockAudio);
       soundscape.dispose();
       window.removeEventListener('keydown', mapKey);

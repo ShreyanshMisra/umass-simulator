@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, ShapeUtils, Vector2 } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, ShapeUtils, Vector2, type Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingAtlas } from './building-atlas';
 import type { BuildingFootprint, Point } from './geodata';
@@ -115,17 +115,35 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground){
   const chunks=new Map<string,BufferGeometry[]>();
   const originX=Math.min(...buildings.map(b=>b.polygon[0]![0]![0]));
   const originZ=Math.min(...buildings.map(b=>b.polygon[0]![0]![1]));
+  const chunkSize=350;
   for(const b of buildings){
     const [x,z]=b.polygon[0]![0]! as Point;
-    const key=Math.floor((x-originX)/1024)+','+Math.floor((z-originZ)/1024);
+    const key=Math.floor((x-originX)/chunkSize)+','+Math.floor((z-originZ)/chunkSize);
     if(!chunks.has(key)) chunks.set(key,[]);
     chunks.get(key)!.push(buildingGeometry(b,ground));
   }
+  const chunkEntries:{mesh:Mesh;cx:number;cz:number;maxDistSq:number}[]=[];
   for(const [key,parts] of chunks){
-    const mesh=new Mesh(mergeGeometries(parts)!,material);
+    const merged=mergeGeometries(parts)!;
+    merged.computeBoundingSphere();
+    const sphere=merged.boundingSphere!;
+    const mesh=new Mesh(merged,material);
     mesh.name='Buildings '+key; mesh.castShadow=mesh.receiveShadow=true;
     group.add(mesh);
+    chunkEntries.push({mesh,cx:sphere.center.x,cz:sphere.center.z,maxDistSq:(1850+sphere.radius)**2});
     for(const g of parts) g.dispose();
   }
-  return {group,material,dispose(){for(const m of group.children)(m as Mesh).geometry.dispose(); material.dispose();texture.dispose();}};
+  return {
+    group,
+    material,
+    update(cameraPosition: Vector3) {
+      const overview = cameraPosition.y > 140;
+      for (const chunk of chunkEntries) {
+        if (overview) { chunk.mesh.visible = true; continue; }
+        const dx = chunk.cx - cameraPosition.x, dz = chunk.cz - cameraPosition.z;
+        chunk.mesh.visible = dx * dx + dz * dz <= chunk.maxDistSq;
+      }
+    },
+    dispose(){for(const m of group.children)(m as Mesh).geometry.dispose(); material.dispose();texture.dispose();},
+  };
 }

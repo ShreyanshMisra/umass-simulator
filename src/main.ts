@@ -7,13 +7,14 @@ const container = document.querySelector<HTMLElement>('#app');
 if (!container) throw new Error('Missing #app mount point.');
 
 const ui = mountTerrainUI(container, muted => engine?.soundscape.setMuted(muted),
-  () => engine?.toggleBike(), () => engine?.toggleView(), () => engine?.toggleMap());
+  () => engine?.toggleBike(), () => engine?.toggleView(), () => engine?.toggleMap(),
+  () => engine?.toggleRecord());
 const controller = new AbortController();
 let engine: ReturnType<typeof createEngine> | undefined;
 
 async function start(mount: HTMLElement) {
   try {
-    engine = createEngine(mount, ui.update);
+    engine = createEngine(mount, ui.update, ui.setRecording);
     const data = await loadTerrainData(controller.signal);
     if (controller.signal.aborted) return;
     engine.setTerrain(data);

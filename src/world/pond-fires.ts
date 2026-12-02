@@ -142,9 +142,16 @@ export function createBankFires(ground: (x: number, z: number) => number) {
     update(seconds: number, focus: Vector3) {
       clock.value = seconds;
       nearest.sort((left, right) => left.distanceToSquared(focus) - right.distanceToSquared(focus));
+      const nearestSq = nearest[0]!.distanceToSquared(focus);
+      const nearFx = nearestSq <= 550 * 550;
+      const nearProps = nearestSq <= 750 * 750;
+      flames.visible = embers.visible = nearFx;
+      stones.visible = logs.visible = nearProps;
+      const lit = nearestSq <= 50 * 50;
       lights.forEach((light, i) => {
         const fire = nearest[i]!;
         light.position.copy(fire); light.position.y += 1.05;
+        if (!lit) { light.intensity = 0; return; }
         const phase = seconds * 5 + fire.z;
         light.intensity = 29 + 2.9 * Math.sin(phase) + 1.6 * Math.sin(phase * 2.17);
       });

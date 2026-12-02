@@ -51,28 +51,51 @@ export function createFoliage(
     if (pick < 0.91) return { ...site, species: 'goldenBirch' };
     return { ...site, species: 'pine' };
   });
+  const { xMin, zMin, width, height, stepX, stepZ } = data.campus.metadata;
+  const spanX = Math.max(1, (width - 1) * stepX),
+    spanZ = Math.max(1, (height - 1) * stepZ);
+  const gridCells = 3;
   const pose = new Object3D();
-  const meshes = SPECIES.map((species) => {
-    const batch = trees.filter((t) => t.species === species);
-    const mesh = new InstancedMesh(createTreeGeometry(species), material, batch.length);
-    const naturalHeight = mesh.geometry.boundingBox!.max.y;
-    batch.forEach(({ x, z, canopyHeight }, i) => {
-      pose.position.set(x, ground(x, z) - 0.15, z);
-      pose.rotation.y = random() * Math.PI * 2;
-      const variation = 0.65 + 0.48 * random();
-      const heightScale = canopyHeight > 0 ? (canopyHeight + 0.15) / naturalHeight : variation;
-      // Crowns grow more slowly in width than height. Preserve clearance
-      // around roads when a tall mature tree occupies one planting site.
-      const crownScale = canopyHeight > 0 ? Math.sqrt(heightScale) : variation;
-      pose.scale.set(crownScale, heightScale, crownScale);
-      pose.updateMatrix();
-      mesh.setMatrixAt(i, pose.matrix);
-      mesh.setColorAt(i, canopyColor(species, random));
-    });
-    mesh.name = species;
-    mesh.castShadow = mesh.receiveShadow = true;
-    group.add(mesh);
-    return mesh;
+  const geometries = SPECIES.map((species) => createTreeGeometry(species));
+  const meshes: InstancedMesh[] = [];
+  const treeCells: { mesh: InstancedMesh; cx: number; cz: number; maxDistSq: number }[] = [];
+
+  SPECIES.forEach((species, speciesIndex) => {
+    const geometry = geometries[speciesIndex]!;
+    const naturalHeight = geometry.boundingBox!.max.y;
+    const bySpecies = trees.filter((t) => t.species === species);
+    const buckets = new Map<number, typeof bySpecies>();
+    for (const tree of bySpecies) {
+      const gx = Math.min(gridCells - 1, Math.max(0, Math.floor(((tree.x - xMin) / spanX) * gridCells)));
+      const gz = Math.min(gridCells - 1, Math.max(0, Math.floor(((tree.z - zMin) / spanZ) * gridCells)));
+      const cell = gz * gridCells + gx;
+      const list = buckets.get(cell);
+      if (list) list.push(tree);
+      else buckets.set(cell, [tree]);
+    }
+    for (const [cell, batch] of buckets) {
+      const mesh = new InstancedMesh(geometry, material, batch.length);
+      batch.forEach(({ x, z, canopyHeight }, i) => {
+        pose.position.set(x, ground(x, z) - 0.15, z);
+        pose.rotation.y = random() * Math.PI * 2;
+        const variation = 0.65 + 0.48 * random();
+        const heightScale = canopyHeight > 0 ? (canopyHeight + 0.15) / naturalHeight : variation;
+        // Crowns grow more slowly in width than height. Preserve clearance
+        // around roads when a tall mature tree occupies one planting site.
+        const crownScale = canopyHeight > 0 ? Math.sqrt(heightScale) : variation;
+        pose.scale.set(crownScale, heightScale, crownScale);
+        pose.updateMatrix();
+        mesh.setMatrixAt(i, pose.matrix);
+        mesh.setColorAt(i, canopyColor(species, random));
+      });
+      mesh.computeBoundingSphere();
+      const sphere = mesh.boundingSphere!;
+      mesh.name = `${species} ${cell}`;
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      meshes.push(mesh);
+      treeCells.push({ mesh, cx: sphere.center.x, cz: sphere.center.z, maxDistSq: (1850 + sphere.radius) ** 2 });
+    }
   });
   const leafMaterial = new MeshLambertMaterial({ side: DoubleSide });
   const focus = { value: new Vector3() };
@@ -108,15 +131,23 @@ export function createFoliage(
   group.add(leaves);
   return {
     group,
-    update(seconds: number, target: Vector3) {
+    update(seconds: number, target: Vector3, cameraPosition?: Vector3) {
       time.value = seconds;
       focus.value.copy(target);
+      if (cameraPosition) {
+        const overview = cameraPosition.y > 140;
+        for (const cell of treeCells) {
+          if (overview) { cell.mesh.visible = true; continue; }
+          const dx = cell.cx - cameraPosition.x, dz = cell.cz - cameraPosition.z;
+          cell.mesh.visible = dx * dx + dz * dz <= cell.maxDistSq;
+        }
+      }
     },
     dispose() {
-      for (const mesh of [...meshes, leaves]) {
-        mesh.geometry.dispose();
-        mesh.dispose();
-      }
+      for (const geometry of geometries) geometry.dispose();
+      for (const mesh of meshes) mesh.dispose();
+      leaves.geometry.dispose();
+      leaves.dispose();
       material.dispose();
       leafMaterial.dispose();
     },

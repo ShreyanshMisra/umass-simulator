@@ -4,6 +4,7 @@ export function mountTerrainUI(
   toggleBike: () => void,
   toggleView: () => void,
   toggleMap: () => void,
+  toggleRecord: () => void,
 ) {
   const status = document.createElement('div');
   status.className = 'view-status';
@@ -43,6 +44,7 @@ export function mountTerrainUI(
   control('B', 'Bike', 'Mount or dismount bike', toggleBike);
   control('V', 'View', 'Change camera view', toggleView);
   control('M', 'Map', 'Open campus map', toggleMap);
+  control('R', '9:16', 'Toggle 9:16 recording frame', toggleRecord);
   let muted = false;
   const audio = control('N', 'Audio', 'Mute sound', toggleMute);
   audio.setAttribute('aria-label', 'Game audio');
@@ -64,12 +66,32 @@ export function mountTerrainUI(
   credit.textContent = '© OpenStreetMap contributors';
   credit.target = '_blank';
   credit.rel = 'noopener noreferrer';
+
+  const recHint = document.createElement('div');
+  recHint.className = 'rec-hint';
+  recHint.setAttribute('role', 'status');
+  recHint.textContent = touch ? 'Tap [R] or ESC to exit' : 'ESC / R to exit';
+  recHint.hidden = true;
+  let recTimer: ReturnType<typeof setTimeout> | undefined;
+
   hint.hidden = credit.hidden = true;
-  container.append(status, meter, hint, credit);
+  container.append(status, meter, hint, credit, recHint);
   return {
     ready() {
       status.hidden = true;
       hint.hidden = credit.hidden = false;
+    },
+    setRecording(active: boolean) {
+      document.body.classList.toggle('recording', active);
+      clearTimeout(recTimer);
+      if (active) {
+        recHint.hidden = true;
+        void recHint.offsetWidth;
+        recHint.hidden = false;
+        recTimer = setTimeout(() => { recHint.hidden = true; }, 1500);
+      } else {
+        recHint.hidden = true;
+      }
     },
     update(level: number, beers: number) {
       const percent = Math.ceil(Math.max(0, Math.min(100, level)));
@@ -91,11 +113,14 @@ export function mountTerrainUI(
       status.textContent = text;
     },
     dispose() {
+      clearTimeout(recTimer);
+      document.body.classList.remove('recording');
       listeners.abort();
       status.remove();
       meter.remove();
       hint.remove();
       credit.remove();
+      recHint.remove();
     },
   };
 }

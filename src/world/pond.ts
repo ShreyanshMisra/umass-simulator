@@ -26,6 +26,7 @@ function createWater(data: TerrainData) {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
 
   const time = { value: 0 };
   const material = new ShaderMaterial({
@@ -123,6 +124,9 @@ export function createPond(data: TerrainData, ground: (x: number, z: number) => 
   return {
     group, fires: bank.fires,
     update(seconds: number, focus: Vector3) {
+      const center = water.water.material.uniforms.shoreCenter!.value as Vector2;
+      const dx = focus.x - center.x, dz = focus.z - center.y;
+      water.water.visible = dx * dx + dz * dz <= 1250 * 1250;
       water.time.value = seconds;
       bank.update(seconds, focus);
     },

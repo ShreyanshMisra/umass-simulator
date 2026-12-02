@@ -8,6 +8,7 @@ docs/grader-shots/**
 
 # Photos elsewhere, including camera originals and saved image pages.
 *.[jJ][pP][gG]
+!/public/og-image.jpg
 *.[jJ][pP][eE][gG]
 *.[jJ][pP][eE]
 *.[jJ][fF][iI][fF]

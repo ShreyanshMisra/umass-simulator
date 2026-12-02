@@ -52,6 +52,7 @@ export function createController(
   let yaw = -1.18,
     pitch = 0.23,
     first = false,
+    portrait = false,
     speed = 0,
     phase = 0,
     cadence = 0,
@@ -257,7 +258,7 @@ export function createController(
     avatar.model.rotation.set(Math.atan(grade) + stagger * 0.25, -state.heading, fx.roll * 2.5 * sway + stagger * 0.35, 'YXZ');
     avatar.animate(bike, phase, steer, lean);
     follow.lerp(pos, initialized ? 1 - Math.exp(-14 * dt) : 1);
-    const fov = 58 + (bike ? speed * 0.6 : 0);
+    const fov = (portrait ? 70 : 58) + (bike ? speed * 0.6 : 0);
     camera.fov = MathUtils.damp(camera.fov, fov, 5, dt);
     camera.updateProjectionMatrix();
     if (first) {
@@ -296,6 +297,10 @@ export function createController(
     /** Blackout lurch, 0 to 1. */
     setStagger(value: number) {
       stagger = value;
+    },
+    /** Use wider vertical FOV for 9:16 portrait recording framing. */
+    setPortrait(value: boolean) {
+      portrait = value;
     },
     toggleBike,
     toggleView,

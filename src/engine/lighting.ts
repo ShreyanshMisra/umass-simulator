@@ -97,7 +97,9 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene) {
   shadowMap.enabled = true;
   shadowMap.type = PCFSoftShadowMap;
 
+  let shadowUpdates = 0;
   function invalidateShadows(): void {
+    shadowUpdates++;
     shadowMap.needsUpdate = true;
     sun.shadow.needsUpdate = true;
   }
@@ -122,6 +124,7 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene) {
   return {
     update,
     invalidateShadows,
+    get shadowUpdates() { return shadowUpdates; },
     dispose(): void {
       scene.remove(sky, fill, sun, sun.target);
       sky.geometry.dispose();

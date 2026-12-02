@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PerspectiveCamera } from 'three';
+import { InstancedMesh, PerspectiveCamera } from 'three';
 import { createController } from '../src/player/controller';
 import type { TerrainData } from '../src/world/load-terrain';
 import { createSoundscape } from '../src/audio';
@@ -64,6 +64,12 @@ test('walking, jogging, double-tap sprinting, cycling cruise/sprint, hops, braki
         assert.equal(player.model.visible, false);
         key('keydown', 'KeyB');
         assert.equal(player.state.mode, 'walk');
+        player.update(1 / 60);
+        const boxCountWalk = (player.model.children[3] as InstancedMesh).count;
+        key('keydown', 'KeyB');
+        player.update(1 / 60);
+        const boxCountBike = (player.model.children[3] as InstancedMesh).count;
+        assert.ok(boxCountBike - boxCountWalk >= 10, 'bike rack, fenders, pedals and basket must hide while walking');
       }
       if (mode === 'walk') {
         key('keydown', 'Space');

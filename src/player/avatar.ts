@@ -97,12 +97,12 @@ export function createAvatar() {
     pose.position.set(x, y, z);
     pose.scale.set(sx, sy, sz);
     parent.add(pose);
-    const bikePart =
-      parent === bike ||
-      parent === bars ||
-      parent === wheels[0] ||
-      parent === wheels[1] ||
-      parent.parent === bike;
+    let cur: Object3D | null = parent;
+    let bikePart = false;
+    while (cur) {
+      if (cur === bike) { bikePart = true; break; }
+      cur = cur.parent;
+    }
     parts[kind]!.push({ pose, color: new Color(color), bikePart, paintable });
     return pose;
   }

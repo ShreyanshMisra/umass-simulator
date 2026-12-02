@@ -1,5 +1,5 @@
 import {
-  ACESFilmicToneMapping, BackSide, BoxGeometry, Color, DataTexture, DirectionalLight, Fog,
+  ACESFilmicToneMapping, BackSide, BoxGeometry, Color, DataTexture, DirectionalLight,
   HemisphereLight, LinearFilter, Mesh, PCFSoftShadowMap, RepeatWrapping, RGBAFormat, ShaderMaterial, Vector3,
   type Scene, type WebGLRenderer,
 } from 'three';
@@ -30,23 +30,29 @@ function noise2D(x: number, y: number, period: number): number {
   return a * (1 - ty) + b * ty;
 }
 
-/** Tileable 256x256 FBM cloud density texture (pure Uint8Array so it has zero DOM dependency). */
+/** Tileable 512x512 FBM cloud field storing density (R) and billow shade (G). */
 function createCloudTexture(): DataTexture {
-  const size = 256;
+  const size = 512;
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const u = x / size, v = y / size;
-      const fbm =
-        0.54 * noise2D(u * 5, v * 5, 5) +
-        0.28 * noise2D(u * 10, v * 10, 10) +
-        0.18 * noise2D(u * 20, v * 20, 20);
-      // Soft wispy coverage (~28% sky cover) that stays delicate and translucent.
-      const density = Math.max(0, Math.min(1, (fbm - 0.56) / 0.28));
+      const base =
+        0.50 * noise2D(u * 4, v * 4, 4) +
+        0.26 * noise2D(u * 8, v * 8, 8) +
+        0.15 * noise2D(u * 16, v * 16, 16) +
+        0.09 * noise2D(u * 32, v * 32, 32);
+      const detail =
+        0.60 * noise2D(u * 12 + 0.3, v * 12 + 0.7, 12) +
+        0.40 * noise2D(u * 24, v * 24, 24);
+      // Distinct fair-weather cumulus clusters with soft wispy borders.
+      const density = Math.max(0, Math.min(1, (base - 0.50) / 0.25));
       const smooth = density * density * (3 - 2 * density);
-      const val = Math.round(smooth * 255);
+      const shade = Math.max(0, Math.min(1, 0.45 + (detail - 0.5) * 0.9 + smooth * 0.35));
       const idx = (y * size + x) * 4;
-      data[idx] = data[idx + 1] = data[idx + 2] = val;
+      data[idx] = Math.round(smooth * 255);
+      data[idx + 1] = Math.round(shade * 255);
+      data[idx + 2] = 255;
       data[idx + 3] = 255;
     }
   }
@@ -68,9 +74,9 @@ function createSky() {
     uniforms: {
       horizonCool: HORIZON_FOG_UNIFORMS.uFogHorizon,
       horizonSun: HORIZON_FOG_UNIFORMS.uFogHorizonSun,
-      lowSky: { value: new Color('#b8d6f3') },
-      zenith: { value: new Color('#5f94d4') },
-      sunlight: { value: new Color('#fff3cb') },
+      lowSky: { value: new Color('#6eb0ec') },
+      zenith: { value: new Color('#1f5ab8') },
+      sunlight: { value: new Color('#fff4cc') },
       toSun: { value: TO_SUN },
       clouds: { value: cloudTexture },
       cloudTime,
@@ -96,24 +102,33 @@ function createSky() {
         float height = max(ray.y, 0.0);
         float toward = pow(max(dot(normalize(ray.xz + vec2(1e-5)), normalize(toSun.xz)), 0.0), 4.0);
         vec3 horizon = mix(horizonCool, horizonSun, toward);
-        vec3 sky = mix(horizon, lowSky, smoothstep(0.0, 0.22, height));
-        sky = mix(sky, zenith, smoothstep(0.08, 0.82, height));
+        vec3 sky = mix(horizon, lowSky, smoothstep(0.0, 0.16, height));
+        sky = mix(sky, zenith, smoothstep(0.08, 0.72, height));
 
-        // Clear sunny aureole and shining solar disc.
+        // Clear sunny aureole around the western sun.
         float angle = max(1.0 - dot(ray, toSun), 0.0);
-        float glow = 0.44 * exp2(-22.0 * angle) + 0.85 * exp2(-360.0 * angle);
-        sky = mix(sky, sunlight * 1.45, glow * smoothstep(0.0, 0.10, height));
+        float glow = 0.56 * exp2(-13.0 * angle) + 1.15 * exp2(-160.0 * angle);
+        sky = mix(sky, sunlight * 1.55, glow * smoothstep(0.0, 0.08, height));
 
-        // Sparse sunlit wisps kept away from the sun so the sun shines unimpeded.
-        vec2 cloudUv = ray.xz / (height + 0.22) * 0.14 + vec2(cloudTime * 0.0014, -cloudTime * 0.0005);
-        float wisp = texture2D(clouds, cloudUv).r * 0.72 + texture2D(clouds, cloudUv * 1.9 + vec2(0.37, 0.19)).r * 0.28;
-        float skyMask = smoothstep(0.06, 0.28, height) * smoothstep(0.04, 0.22, angle);
-        vec3 cloudColor = mix(vec3(0.92, 0.95, 0.99), vec3(1.08, 0.99, 0.89), pow(max(dot(ray, toSun), 0.0), 2.0));
-        sky = mix(sky, cloudColor, wisp * skyMask * 0.34);
+        // Crisp, sculpted fair-weather cumulus banks that stay clear of the sun disc.
+        vec2 uv1 = ray.xz / (height + 0.24) * 0.20 + vec2(cloudTime * 0.0020, -cloudTime * 0.0007);
+        vec2 uv2 = ray.xz / (height + 0.34) * 0.36 + vec2(cloudTime * 0.0012 + 0.41, cloudTime * 0.0004);
+        vec2 c1 = texture2D(clouds, uv1).rg;
+        vec2 c2 = texture2D(clouds, uv2).rg;
+        float puff = clamp(c1.r * 0.78 + c2.r * 0.34 - 0.08, 0.0, 1.0);
+        float billow = clamp(c1.g * 0.65 + c2.g * 0.35, 0.0, 1.0);
+        float sunClear = smoothstep(0.04, 0.18, angle);
+        float skyMask = smoothstep(0.04, 0.19, height) * sunClear;
+        float sunRim = pow(max(dot(ray, toSun), 0.0), 3.0);
+        vec3 cloudShadow = mix(vec3(0.68, 0.79, 0.94), vec3(0.96, 0.88, 0.82), sunRim);
+        vec3 cloudLit = mix(vec3(1.10, 1.12, 1.16), vec3(1.38, 1.24, 1.05), sunRim);
+        vec3 cloudCol = mix(cloudShadow, cloudLit, billow);
+        sky = mix(sky, cloudCol, puff * skyMask * 0.86);
 
+        // Bright unmistakable afternoon solar disc shining clearly through.
         float edge = max(fwidth(angle), 0.000001);
-        float disc = 1.0 - smoothstep(0.000028 - edge, 0.000028 + edge, angle);
-        gl_FragColor = vec4(mix(sky, sunlight * 4.5, disc), 1.0);
+        float disc = 1.0 - smoothstep(0.00015 - edge, 0.00015 + edge, angle);
+        gl_FragColor = vec4(mix(sky, sunlight * 8.5, disc), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <dithering_fragment>
@@ -134,10 +149,9 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene) {
   const shadowMap = renderer.shadowMap;
   const previousShadows = { enabled: shadowMap.enabled, type: shadowMap.type };
 
-  const fog = new Fog('#e7c8b6', 320, 4600);
   const { sky, cloudTime, cloudTexture } = createSky();
-  const fill = new HemisphereLight('#d4e2ff', '#b29177', 1.42);
-  const sun = new DirectionalLight('#ffd6a4', 3.45);
+  const fill = new HemisphereLight('#d8eaff', '#b49277', 1.48);
+  const sun = new DirectionalLight('#ffdaab', 3.6);
   sun.name = 'Late afternoon sun';
   sun.castShadow = true;
   sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
@@ -151,10 +165,10 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene) {
   sun.shadow.normalBias = 0.04;
   sun.shadow.autoUpdate = false;
 
-  scene.fog = fog;
+  scene.fog = null;
   scene.add(sky, fill, sun, sun.target);
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.03;
+  renderer.toneMappingExposure = 1.04;
   shadowMap.enabled = true;
   shadowMap.type = PCFSoftShadowMap;
 

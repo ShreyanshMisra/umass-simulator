@@ -9,6 +9,7 @@ import { createSoundscape } from '../audio';
 import { createFoliage } from '../world/foliage';
 import { createPond } from '../world/pond';
 import { createPondGeese } from '../world/geese';
+import { createSkyBirds } from '../world/birds';
 import { createBuildings } from '../world/buildings';
 import { createLandmarks, terrainCutouts } from '../world/landmarks';
 import { createTerrainSystem } from '../world/terrain';
@@ -114,6 +115,7 @@ export function createEngine(
   let landmarks: ReturnType<typeof createLandmarks> | undefined;
   let pond: ReturnType<typeof createPond> | undefined;
   let geese: ReturnType<typeof createPondGeese> | undefined;
+  let birds: ReturnType<typeof createSkyBirds> | undefined;
   let foliage: ReturnType<typeof createFoliage> | undefined;
   let groundOrtho: Texture | undefined;
   let frame = 0;
@@ -134,6 +136,7 @@ export function createEngine(
     foliage?.update(seconds, focus, camera.position);
     pond?.update(seconds, focus);
     geese?.cull(camera.position);
+    birds?.update(seconds);
     if (pond) {
       let nearestSquared = Infinity;
       for (const fire of pond.fires) nearestSquared = Math.min(nearestSquared, fire.distanceToSquared(focus));
@@ -255,9 +258,10 @@ export function createEngine(
       }, Math.min(4, renderer.capabilities.getMaxAnisotropy()));
       pond = createPond(data, world.sampler.getTerrainHeight);
       geese = createPondGeese(data, world.sampler.getTerrainHeight, soundscape);
+      birds = createSkyBirds();
       const fireClearings = pond.fires.map(({ x, z }): Point => [x, z]);
       foliage = createFoliage(data, world.sampler.getTerrainHeight, fireClearings);
-      scene.add(pond.group, geese.group, foliage.group);
+      scene.add(pond.group, geese.group, birds.mesh, foliage.group);
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
         player = createController(canvas,camera,data,world.sampler.getTerrainHeight,soundscape,
@@ -296,6 +300,7 @@ export function createEngine(
       cancelAnimationFrame(frame);
       pond?.dispose();
       geese?.dispose();
+      birds?.dispose();
       foliage?.dispose();
       landmarks?.dispose();
       architecture?.dispose();

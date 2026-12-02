@@ -10,8 +10,6 @@ import {
   Float32BufferAttribute,
   Mesh,
   MeshLambertMaterial,
-  Vector3,
-  type PerspectiveCamera,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AudioSystem } from '../audio';
@@ -85,10 +83,9 @@ export function createBarInteractions(
   player: Controller,
   markers: readonly Marker[],
   ground: (x: number, z: number) => number,
-  camera: PerspectiveCamera,
-  canvas: HTMLCanvasElement,
   audio: AudioSystem,
   overlay: DrunkOverlay,
+  inputPaused = () => false,
 ) {
   const state = player.state;
   const spots: Spot[] = [];
@@ -120,7 +117,7 @@ export function createBarInteractions(
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   function drink() {
-    if (!near || cooldown > 0 || blackoutClock >= 0) return;
+    if (inputPaused() || !near || cooldown > 0 || blackoutClock >= 0) return;
     cooldown = COOLDOWN;
     lastSpot = near;
     state.beers++;
@@ -156,21 +153,12 @@ export function createBarInteractions(
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.code !== 'KeyE' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (inputPaused() || e.code !== 'KeyE' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target instanceof HTMLInputElement) return;
     e.preventDefault();
     drink();
   }
   window.addEventListener('keydown', onKey);
-
-  const screen = new Vector3();
-  function placePrompt(spot: Spot) {
-    screen.set(spot.x, ground(spot.x, spot.z) + 2.1, spot.z).project(camera);
-    if (screen.z > 1 || Math.abs(screen.x) > 1.1 || Math.abs(screen.y) > 1.1) return overlay.hidePrompt();
-    const x = ((screen.x + 1) / 2) * canvas.clientWidth,
-      y = ((1 - screen.y) / 2) * canvas.clientHeight;
-    overlay.showPrompt(x, y, spot.name);
-  }
 
   /** Call after the player has moved and the camera is placed for this frame. */
   function update(dt: number) {
@@ -213,11 +201,12 @@ export function createBarInteractions(
         near = spot;
       }
     }
-    if (near) placePrompt(near);
+    if (near) overlay.showPrompt(near.name);
     else overlay.hidePrompt();
   }
 
   return {
+    get blackoutActive() { return blackoutClock >= 0; },
     object: cooler,
     update,
     drink,

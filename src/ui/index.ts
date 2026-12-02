@@ -1,38 +1,63 @@
-export function mountTerrainUI(container: HTMLElement, setMuted: (muted: boolean) => void, toggleBike: () => void, toggleView: () => void) {
+export function mountTerrainUI(
+  container: HTMLElement,
+  setMuted: (muted: boolean) => void,
+  toggleBike: () => void,
+  toggleView: () => void,
+  toggleMap: () => void,
+) {
   const status = document.createElement('div');
   status.className = 'view-status';
   status.setAttribute('role', 'status');
   status.textContent = 'Loading terrain';
+
+  const meter = document.createElement('div');
+  meter.className = 'drunk-meter';
+  meter.hidden = true;
+  const count = document.createElement('strong');
+  const bar = document.createElement('div');
+  bar.className = 'drunk-segments';
+  bar.setAttribute('role', 'meter');
+  bar.setAttribute('aria-label', 'Drunkenness');
+  bar.setAttribute('aria-valuemin', '0');
+  bar.setAttribute('aria-valuemax', '100');
+  const segments = Array.from({ length: 10 }, () => document.createElement('i'));
+  bar.append(...segments);
+  meter.append(count, bar);
+  let previousLevel = 0, previousBeers = -1, previousSegments = 0;
+
   const hint = document.createElement('div');
   hint.className = 'view-hint';
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
   const touch = matchMedia('(pointer: coarse)').matches;
-  hint.textContent = touch ? 'Left drag moves · Right drag looks' : 'WASD move · Shift jog · Drag look · Space brake';
-  for (const [label, action] of [['[B] Bike', toggleBike], ['[V] View', toggleView]] as const) {
+  function control(key: string, label: string, title: string, action: () => void) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = label;
-    button.addEventListener('click', action);
-    hint.append(' · ', button);
+    button.textContent = touch ? label : `[${key}] ${label}`;
+    button.title = title;
+    button.setAttribute('aria-keyshortcuts', key);
+    button.addEventListener('click', action, options);
+    hint.append(button);
+    return button;
   }
-  const mute = document.createElement('button');
+  control('B', 'Bike', 'Mount or dismount bike', toggleBike);
+  control('V', 'View', 'Change camera view', toggleView);
+  control('M', 'Map', 'Open campus map', toggleMap);
   let muted = false;
-  mute.type = 'button';
-  mute.textContent = '[N] Mute';
-  mute.setAttribute('aria-label', 'Mute sound');
-  mute.setAttribute('aria-pressed', 'false');
+  const audio = control('N', 'Audio', 'Mute sound', toggleMute);
+  audio.setAttribute('aria-label', 'Game audio');
+  audio.setAttribute('aria-pressed', 'true');
   function toggleMute() {
     muted = !muted;
     setMuted(muted);
-    mute.setAttribute('aria-pressed', String(muted));
-    mute.textContent = muted ? '[N] Unmute' : '[N] Mute';
+    audio.setAttribute('aria-pressed', String(!muted));
+    audio.title = muted ? 'Unmute sound' : 'Mute sound';
   }
-  function onKey(event: KeyboardEvent) {
-    if (!hint.hidden && !event.repeat && !event.altKey && !event.metaKey && !event.ctrlKey &&
-        event.key.toLowerCase() === 'n') toggleMute();
-  }
-  mute.addEventListener('click', toggleMute);
-  window.addEventListener('keydown', onKey);
-  hint.append(' · ', mute);
+  window.addEventListener('keydown', event => {
+    if (!hint.hidden && !event.defaultPrevented && !event.repeat && !event.altKey && !event.metaKey &&
+        !event.ctrlKey && event.code === 'KeyN') toggleMute();
+  }, options);
+
   const credit = document.createElement('a');
   credit.className = 'map-credit';
   credit.href = 'https://www.openstreetmap.org/copyright';
@@ -40,20 +65,35 @@ export function mountTerrainUI(container: HTMLElement, setMuted: (muted: boolean
   credit.target = '_blank';
   credit.rel = 'noopener noreferrer';
   hint.hidden = credit.hidden = true;
-  container.append(status, hint, credit);
+  container.append(status, meter, hint, credit);
   return {
     ready() {
       status.hidden = true;
       hint.hidden = credit.hidden = false;
+    },
+    update(level: number, beers: number) {
+      const percent = Math.ceil(Math.max(0, Math.min(100, level)));
+      if (percent === previousLevel && beers === previousBeers) return;
+      previousLevel = percent;
+      meter.hidden = percent === 0;
+      meter.classList.toggle('unsteady', percent > 80);
+      bar.setAttribute('aria-valuenow', String(percent));
+      const filled = Math.ceil(percent / 10);
+      if (filled !== previousSegments) {
+        segments.forEach((segment, index) => segment.classList.toggle('filled', index < filled));
+        previousSegments = filled;
+      }
+      if (beers !== previousBeers) count.textContent = `BEERS: ${beers}`;
+      previousBeers = beers;
     },
     error(text: string) {
       status.hidden = false;
       status.textContent = text;
     },
     dispose() {
-      window.removeEventListener('keydown', onKey);
-      mute.removeEventListener('click', toggleMute);
+      listeners.abort();
       status.remove();
+      meter.remove();
       hint.remove();
       credit.remove();
     },

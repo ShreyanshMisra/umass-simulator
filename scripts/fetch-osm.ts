@@ -5,7 +5,7 @@ import { cache, download, readCache, writeAtomic } from './files';
 const { south, west, north, east } = bounds;
 const cachePath = join(cache, 'osm.json');
 const query = `[out:json][timeout:55][bbox:${south},${west},${north},${east}];
-(nwr[building];way["building:part"]["building:levels"="28"];way[highway];node[natural=tree];nwr[leisure~"^(pitch|track)$"];nwr[amenity=parking];nwr[natural~"^(wood|water)$"];
+(nwr[building];way["building:part"]["building:levels"="28"];way[highway];node[natural=tree];way[leisure=park][name="Haigis Mall"];nwr[leisure~"^(pitch|track)$"];nwr[amenity=parking];nwr[natural~"^(wood|water)$"];
  nwr[landuse~"^(forest|residential)$"];nwr[water];nwr[amenity~"^(bar|pub|restaurant|fast_food)$"];);
 (._;>;);out body qt;`;
 interface Element {

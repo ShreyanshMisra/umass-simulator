@@ -27,23 +27,63 @@ canvas:focus-visible { outline: 1px solid #f4ebd9; outline-offset: -2px; }
 }
 .view-hint, .map-credit {
   bottom: 6px;
-  padding: 1px 4px;
-  background: rgb(34 37 28 / 82%);
+  background: rgb(31 33 26 / 78%);
+  color: #e3d9c2;
 }
-.view-hint { right: 6px; pointer-events: none; }
+.view-hint {
+  right: 6px;
+  display: flex;
+  border: 1px solid;
+  border-color: #918673 #302e26 #302e26 #918673;
+}
+.view-hint[hidden], .drunk-meter[hidden] { display: none; }
 .view-hint button {
-  pointer-events: auto;
   font: inherit;
   color: inherit;
   background: transparent;
   border: 0;
-  padding: 0 2px;
-  text-decoration: underline;
+  padding: 2px 5px;
   cursor: pointer;
 }
-.map-credit { left: 6px; }
-@media (max-width: 480px) {
-  .view-hint { bottom: 25px; }
+.view-hint button:hover, .view-hint button:focus-visible { background: #614438; color: #fff7e5; }
+.view-hint button:focus-visible, .beer-prompt:focus-visible { outline: 1px dotted #fff0cd; outline-offset: -3px; }
+.view-hint button[aria-pressed="false"] { text-decoration: line-through; }
+.map-credit { left: 6px; padding: 1px 4px; }
+.drunk-meter {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  padding: 3px 5px 4px;
+  background: #302922;
+  border: 1px solid;
+  border-color: #beab8d #151611 #151611 #beab8d;
+  font: 11px/1.2 Tahoma, Verdana, sans-serif;
+  pointer-events: none;
+}
+.drunk-segments { display: flex; gap: 2px; margin-top: 2px; }
+.drunk-segments i {
+  width: 6px;
+  height: 7px;
+  background: #514a3c;
+  border-top: 1px solid rgb(255 243 203 / 26%);
+}
+.drunk-segments .filled { background-color: #e9b452; }
+.drunk-segments .filled:nth-child(n+5) { background-color: #dd883b; }
+.drunk-segments .filled:nth-child(n+8) { background-color: #dd563b; }
+@media (prefers-reduced-motion: no-preference) {
+  .drunk-meter.unsteady { animation: meter-shake 0.38s steps(1) infinite; }
+  @keyframes meter-shake {
+    30% { transform: translateX(1px); }
+    65% { transform: translateY(1px); }
+  }
+}
+@media (pointer: coarse) {
+  .view-hint button { min-width: 38px; min-height: 32px; }
+  .beer-prompt { min-height: 40px; }
+}
+@media (max-width: 420px) {
+  .view-hint { bottom: 24px; }
 }
 .debug-cam .view-hint { display: none; }
 
@@ -83,8 +123,9 @@ canvas:focus-visible { outline: 1px solid #f4ebd9; outline-offset: -2px; }
 .blackout-card span { font-size: 13px; color: #d8c7a8; }
 .beer-prompt {
   position: absolute;
-  top: 0;
-  left: 0;
+  bottom: max(54px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 2;
   display: flex;
   flex-direction: column;

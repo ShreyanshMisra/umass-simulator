@@ -1,3 +1,4 @@
+import { bakeDiscovery } from './discovery-zones';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import osmtogeojson from 'osmtogeojson';
@@ -20,6 +21,7 @@ const zones: ZoneDef[] = [];
 const mappedTrees: Point[] = [], treeClearings: Polygon[] = [];
 const residential = new Set(['Southwest Residential Area', 'Central Residential Area', 'Orchard Hill Residential Area',
   'Northeast Residential Area', 'Sylvan', 'Commonwealth Honors College', 'North Apartments']);
+let haigisMall: Polygon | undefined;
 let libraryTower: Footprint | undefined;
 for (const feature of features) {
   const tags: Tags = feature.properties?.tags ?? {};
@@ -51,11 +53,13 @@ for (const feature of features) {
   // This separate OSM building:part is the library's tall, above-ground tower.
   const tower = id === 'way/40694454' && tags['building:part'];
   const clearing = tags.amenity === 'parking' || tags.leisure === 'pitch' || tags.leisure === 'track';
-  if (!(clearing || building || woodland || pond || district || tower)) continue;
+  const mall = tags.leisure === 'park' && tags.name === 'Haigis Mall';
+  if (!(mall || clearing || building || woodland || pond || district || tower)) continue;
   if (feature.properties?.tainted) throw new Error(`Incomplete OSM polygon ${id}; refresh the source.`);
   const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
   polygons.flatMap(clipPolygon).forEach((polygon, i) => {
     const partId = i ? id + '#' + i : id;
+    if (mall) haigisMall = polygon;
     if (building) footprints.push({ id: partId, tags, polygon });
     if (tower) libraryTower = { id: partId, tags, polygon };
     if (clearing) treeClearings.push(polygon);
@@ -75,10 +79,13 @@ const buildings: BuildingFootprint[] = footprints.filter(b => !reserved.has(b.id
   ...(b.tags["building:material"] && { material: b.tags["building:material"] }),
   polygon: b.polygon, ...classify(b, zones),
 }));
-const zoneData: ZonesData = { zones, landmarks, treeClearings, mappedTrees,
+const discoveryZones = bakeDiscovery(zones, landmarks, footprints, roadsPaths, haigisMall);
+const zoneData: ZonesData = { discoveryZones, zones, landmarks, treeClearings, mappedTrees,
   landmarkFootprints: landmarkFootprints(footprints, reserved, zones, libraryTower) };
 const outputs = [
   ['buildings.json', buildings], ['roads-paths.json', roadsPaths], ['zones.json', zoneData],
 ] as const;
-for (const [file, data] of outputs) await writeAtomic(join(world, file), JSON.stringify(data));
+for (const [file, data] of outputs) {
+  if (!process.argv.includes('--zones-only') || file === 'zones.json') await writeAtomic(join(world, file), JSON.stringify(data));
+}
 console.log(`Baked ${buildings.length} buildings, ${roadsPaths.roads.length} roads/paths, ${landmarks.length} landmark anchors and ${zones.length} zones.`);

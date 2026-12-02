@@ -1,5 +1,5 @@
 /**
- * Screen layers for the beer and drunk loop: the floating `[E] Drink Beer`
+ * Screen layers for the beer and drunk loop: the contextual `[E] Drink Beer`
  * prompt, the warm drunk vignette and the blackout card.
  */
 export function mountDrunkOverlay(container: HTMLElement, onDrink: () => void) {
@@ -15,7 +15,7 @@ export function mountDrunkOverlay(container: HTMLElement, onDrink: () => void) {
   prompt.hidden = true;
   const action = document.createElement('span');
   action.className = 'beer-prompt-action';
-  action.textContent = touch ? 'Tap: Drink Beer' : '[E] Drink Beer';
+  action.textContent = touch ? 'Drink Beer' : '[E] Drink Beer';
   const place = document.createElement('span');
   place.className = 'beer-prompt-place';
   prompt.append(action, place);
@@ -37,10 +37,8 @@ export function mountDrunkOverlay(container: HTMLElement, onDrink: () => void) {
   let vignetteOpacity = '0';
 
   return {
-    /** Place the prompt over a screen point (CSS pixels), or hide it. */
-    showPrompt(x: number, y: number, label: string) {
-      prompt.hidden = false;
-      prompt.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    showPrompt(label: string) {
+      if (prompt.hidden) prompt.hidden = false;
       if (place.textContent !== label) place.textContent = label;
     },
     hidePrompt() {

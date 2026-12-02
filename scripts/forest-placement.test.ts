@@ -51,6 +51,7 @@ test('landmarks, buildings, roads, water, open fields and fire rings override ma
     canopyTrees: [[12, 12, 20], [262, 12, 18.5], [296, 31, 10]],
     buildings: [{ id: 'hall', archetype: 'generic_campus', height: 12, polygon: box(0) }],
     zones: {
+      discoveryZones: [],
       zones: [],
       landmarks: [],
       landmarkFootprints: [{ id: 'hero', height: 30, polygon: box(40) }],

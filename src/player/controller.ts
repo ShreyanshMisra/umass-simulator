@@ -13,6 +13,7 @@ export function createController(
   data: TerrainData,
   ground: (x: number, z: number) => number,
   audio: AudioSystem,
+  inputPaused = () => false,
 ) {
   const {
     buildings,
@@ -87,7 +88,7 @@ export function createController(
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
+      if (inputPaused() || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
       if (
         ![
           'KeyW',
@@ -120,7 +121,7 @@ export function createController(
   canvas.addEventListener(
     'pointerdown',
     (e) => {
-      if (e.button !== 0) return;
+      if (inputPaused() || e.button !== 0) return;
       canvas.focus();
       canvas.setPointerCapture(e.pointerId);
       if (e.pointerType === 'touch' && e.offsetX < canvas.clientWidth / 2) {
@@ -286,6 +287,7 @@ export function createController(
     model: avatar.model,
     update,
     clearSpot,
+    resetInput: reset,
     teleport,
     /** Ignore movement input (a bike brakes to a stop), e.g. during a blackout. */
     setFrozen(value: boolean) {

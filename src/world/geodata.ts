@@ -54,6 +54,13 @@ export interface ZoneDef {
   polygon: Polygon;
 }
 
+export interface DiscoveryZone {
+  id: string;
+  name: string;
+  kind: 'residential' | 'landmark' | 'dining' | 'downtown' | 'venue';
+  polygon: Polygon;
+}
+
 export interface LandmarkAnchor {
   id: string;
   name: string;
@@ -72,6 +79,7 @@ export interface LandmarkFootprint {
 }
 
 export interface ZonesData {
+  discoveryZones: DiscoveryZone[];
   mappedTrees?: Point[];
   treeClearings?: Polygon[];
   zones: ZoneDef[];

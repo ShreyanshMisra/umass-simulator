@@ -1,5 +1,7 @@
 import { PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { createDrunkPass } from './drunk-pass';
+import { createCampusMap } from '../ui/campus-map';
+import { createDiscovery } from '../world/discovery';
 import { createController } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
 import { mountDrunkOverlay } from '../ui/drunk-overlay';
@@ -14,8 +16,10 @@ import type { TerrainData } from '../world/load-terrain';
 import type { HeightmapMetadata, Point } from '../world/geodata';
 import { createAutumnLighting } from './lighting';
 import { readDebugView } from './debug-views';
+import { createIntro, type CameraPose } from './intro';
+import { mountTitle } from '../ui/title';
 
-export function createEngine(container: HTMLElement) {
+export function createEngine(container: HTMLElement, updateHud?: (level: number, beers: number) => void) {
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   const canvas = renderer.domElement;
@@ -34,6 +38,27 @@ export function createEngine(container: HTMLElement) {
   let player: ReturnType<typeof createController> | undefined;
   let bar: ReturnType<typeof createBarInteractions> | undefined;
   let drunkOverlay: ReturnType<typeof mountDrunkOverlay> | undefined;
+  let discovery: ReturnType<typeof createDiscovery> | undefined;
+  let map: ReturnType<typeof createCampusMap> | undefined;
+  const mapOpen = () => map?.open === true;
+  let intro: ReturnType<typeof createIntro> | undefined;
+  let title: ReturnType<typeof mountTitle> | undefined;
+  const introActive = () => intro !== undefined && intro.phase !== 'done';
+  const introFocus = new Vector3();
+  function toggleMap() {
+    if (!map || !player || introActive() || bar?.blackoutActive) return;
+    player.resetInput();
+    map.update(player.pos.x, player.pos.z, player.state.heading);
+    map.toggle();
+  }
+  function mapKey(event: KeyboardEvent) {
+    if (!map || event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.code === 'KeyM' || (event.key === 'Escape' && map.open)) {
+      event.preventDefault();
+      toggleMap();
+    }
+  }
+  window.addEventListener('keydown', mapKey);
   let lastTime = 0;
 
   let world: ReturnType<typeof createTerrainSystem> | undefined;
@@ -84,11 +109,46 @@ export function createEngine(container: HTMLElement) {
     if (!player) return;
     const now = performance.now();
     const dt = lastTime ? Math.min(.05, (now-lastTime)/1000) : 0;
+    lastTime = now;
+    if (intro && introActive()) {
+      intro.update(dt);
+      lighting.update(intro.focus(introFocus));
+      draw(introFocus);
+      intro.afterRender();
+      return;
+    }
+    if (mapOpen()) {
+      requestRender();
+      return;
+    }
     player.update(dt);
     bar?.update(dt);
-    lastTime = now;
+    if (!bar?.blackoutActive) discovery?.update(player.pos.x, player.pos.z);
+    updateHud?.(player.state.drunkLevel, player.state.beers);
     lighting.update(player.pos);
     draw(player.pos);
+  }
+
+  /** The camera pose gameplay would show this frame, without moving the camera. */
+  function gameplayPose(active: NonNullable<typeof player>): CameraPose {
+    const position = camera.position.clone(), quaternion = camera.quaternion.clone(), fov = camera.fov;
+    camera.fov = 58; // The controller eases toward its walking FOV; a zero-length step keeps this value.
+    active.update(0);
+    const pose = { position: camera.position.clone(), quaternion: camera.quaternion.clone(), fov: camera.fov };
+    camera.position.copy(position);
+    camera.quaternion.copy(quaternion);
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    return pose;
+  }
+
+  function startPlay() {
+    if (!intro || !player || intro.phase !== 'attract') return;
+    const active = player;
+    active.model.visible = true;
+    active.resetInput();
+    intro.play(gameplayPose(active), () => active.resetInput());
+    requestRender();
   }
 
   // Coalesce animation, input, landmark loads and resize into one frame.
@@ -110,8 +170,9 @@ export function createEngine(container: HTMLElement) {
   return {
     renderer, scene, camera, soundscape,
     debugView,
-    toggleBike: () => player?.toggleBike(),
-    toggleView: () => player?.toggleView(),
+    toggleMap,
+    toggleBike: () => { if (!mapOpen() && !introActive()) player?.toggleBike(); },
+    toggleView: () => { if (!mapOpen() && !introActive()) player?.toggleView(); },
     /** Resolves after every hero landmark has been built or kept its stand-in. */
     whenLandmarksReady: () => landmarks?.ready ?? Promise.resolve(),
     /** Sidewalk beer spots and other points the hero builders recorded (world space). */
@@ -143,11 +204,18 @@ export function createEngine(container: HTMLElement) {
       scene.add(pond.group, foliage.group);
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
-        player = createController(canvas,camera,data,world.sampler.getTerrainHeight,soundscape);
+        player = createController(canvas,camera,data,world.sampler.getTerrainHeight,soundscape,
+          () => mapOpen() || introActive());
         scene.add(player.model);
+        // Attract loop first; the avatar appears when the entry move starts.
+        player.model.visible = false;
+        intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
+        title = mountTitle(container, startPlay);
         drunkOverlay = mountDrunkOverlay(container, () => bar?.drink());
-        bar = createBarInteractions(player, landmarks.markers, world.sampler.getTerrainHeight, camera, canvas, soundscape, drunkOverlay);
+        bar = createBarInteractions(player, landmarks.markers, world.sampler.getTerrainHeight, soundscape, drunkOverlay, mapOpen);
         scene.add(bar.object);
+        discovery = createDiscovery(container, zones.discoveryZones ?? []);
+        map = createCampusMap(container, data, discovery.discovered);
       }
       lighting.invalidateShadows();
       requestRender();
@@ -155,6 +223,11 @@ export function createEngine(container: HTMLElement) {
     dispose() {
       container.removeEventListener('click', unlockAudio);
       soundscape.dispose();
+      window.removeEventListener('keydown', mapKey);
+      title?.dispose();
+      intro?.dispose();
+      map?.dispose();
+      discovery?.dispose();
       observer.disconnect();
       bar?.dispose();
       drunkOverlay?.dispose();

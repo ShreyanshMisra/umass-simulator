@@ -6,7 +6,7 @@ import {
   OctahedronGeometry,
   Vector3,
 } from 'three';
-import { BARK_HEX, type Species } from './palette';
+import { BARK_HEX, CHERRY_BARK_HEX, type Species } from './palette';
 
 /**
  * Four stylised low-poly New England tree silhouettes, each one merged,
@@ -241,6 +241,25 @@ function pine() {
 }
 
 const BUILDERS: Record<Species, () => BufferGeometry> = { sugarMaple, redOak, goldenBirch, pine };
+
+/** Ornamental cherry blossom tree: forked mahogany trunk with wide pink blossom clouds. */
+export function createCherryBlossomGeometry(): BufferGeometry {
+  const t = new TreeBuilder({ center: [0, 5.4, 0], radii: [4.2, 2.7, 4.2] }, 79);
+  const dark = bark(CHERRY_BARK_HEX, 0.72), wood = bark(CHERRY_BARK_HEX);
+  t.limb([0, -0.45, 0], [0.05, 1.8, 0.02], 0.34, 0.24, 5, dark, wood);
+  t.limb([0.05, 1.8, 0.02], [-1.7, 4.3, 0.8], 0.16, 0.08, 4, wood);
+  t.limb([0.05, 1.9, 0.02], [1.8, 4.4, -0.7], 0.16, 0.08, 4, wood);
+  t.limb([0.05, 2.1, 0.02], [0.2, 4.7, 1.7], 0.14, 0.07, 4, wood);
+  t.limb([0.05, 2.1, 0.02], [-0.4, 4.6, -1.7], 0.14, 0.07, 4, wood);
+  t.blob([0, 5.5, 0], [2.8, 1.7, 2.8], 0.18, 0.96);
+  t.tuft([-2.4, 4.9, 1.1], [2.1, 1.45, 2.0], 0.22, 1.02);
+  t.tuft([2.4, 5.0, -0.9], [2.1, 1.45, 2.0], 0.22, 1.01);
+  t.tuft([0.4, 5.1, 2.3], [2.0, 1.35, 1.9], 0.22, 1.0);
+  t.tuft([-0.6, 5.0, -2.3], [2.0, 1.35, 1.9], 0.22, 0.99);
+  t.tuft([1.2, 6.4, 0.7], [1.7, 1.25, 1.7], 0.20, 1.06);
+  t.tuft([-1.3, 6.3, -0.8], [1.7, 1.25, 1.7], 0.20, 1.05);
+  return t.geometry();
+}
 
 /** Build one species' merged silhouette. Callers own (and dispose) the geometry. */
 export function createTreeGeometry(species: Species): BufferGeometry {

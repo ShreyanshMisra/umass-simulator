@@ -13,9 +13,17 @@ import { patchHorizonFog } from '../../engine/horizon-fog';
 import type { Point } from '../geodata';
 import type { TerrainData } from '../load-terrain';
 import { autumnRandom, forestSites } from './placement';
-import { SPECIES, canopyColor } from './palette';
-import { createTreeGeometry } from './species';
+import { CHERRY_BLOSSOM_HEX, SPECIES, canopyColor } from './palette';
+import { createCherryBlossomGeometry, createTreeGeometry } from './species';
 import { createGrassTufts } from './tufts';
+
+/** Southwest square between Hampshire Dining Commons, Prince, Coolidge, and Kennedy. */
+export const SOUTHWEST_CHERRY_BLOSSOMS: readonly Point[] = [
+  [-276, 529],
+  [-262, 531],
+  [-246, 529],
+  [-234, 517],
+];
 
 export function createFoliage(
   data: TerrainData,
@@ -47,7 +55,8 @@ export function createFoliage(
         );
   };
   patchHorizonFog(material);
-  const trees = forestSites(data, clearings).map((site) => {
+  const allClearings = [...clearings, ...SOUTHWEST_CHERRY_BLOSSOMS];
+  const trees = forestSites(data, allClearings).map((site) => {
     const pick = random();
     if (pick < 0.42) return { ...site, species: 'sugarMaple' };
     if (pick < 0.71) return { ...site, species: 'redOak' };
@@ -103,6 +112,32 @@ export function createFoliage(
         maxDistSq: (1850 + sphere.radius) ** 2,
       });
     }
+  });
+
+  const cherryGeometry = createCherryBlossomGeometry();
+  const cherryMesh = new InstancedMesh(cherryGeometry, material, SOUTHWEST_CHERRY_BLOSSOMS.length);
+  cherryMesh.name = 'Southwest cherry blossoms';
+  SOUTHWEST_CHERRY_BLOSSOMS.forEach(([x, z], i) => {
+    pose.position.set(x, ground(x, z) - 0.15, z);
+    pose.rotation.y = (i * 1.65) + 0.4;
+    const scale = 0.88 + (i % 2) * 0.14;
+    pose.scale.set(scale, scale, scale);
+    pose.updateMatrix();
+    cherryMesh.setMatrixAt(i, pose.matrix);
+    cherryMesh.setColorAt(i, new Color(CHERRY_BLOSSOM_HEX[i % CHERRY_BLOSSOM_HEX.length]!));
+  });
+  cherryMesh.computeBoundingSphere();
+  const cherrySphere = cherryMesh.boundingSphere!;
+  cherryMesh.castShadow = cherryMesh.receiveShadow = true;
+  group.add(cherryMesh);
+  meshes.push(cherryMesh);
+  geometries.push(cherryGeometry);
+  treeCells.push({
+    mesh: cherryMesh,
+    cx: cherrySphere.center.x,
+    cz: cherrySphere.center.z,
+    radius: cherrySphere.radius,
+    maxDistSq: (1850 + cherrySphere.radius) ** 2,
   });
 
   const leafMaterial = new MeshLambertMaterial({ side: DoubleSide });

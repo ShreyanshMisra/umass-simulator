@@ -1,11 +1,27 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import type { AudioSystem } from '../audio';
+import type { Point } from '../world/geodata';
 import type { TerrainData } from '../world/load-terrain';
 import { createAvatar } from './avatar';
 import { SpatialHash } from './collision';
 import { drunkEffects } from './drunk';
+import { createPlayerTrail } from './effects-trail';
 import { bikeAcceleration } from './bike-physics';
-import { createPlayerState } from './index';
+import { createPlayerState, type CharacterId, type SelectableCharacterId } from './index';
+
+function pointInRing(x: number, z: number, ring: readonly Point[] | undefined) {
+  if (!ring?.length) return false;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[i]!;
+    const [bx, bz] = ring[j]!;
+    if ((az > z) !== (bz > z) && x < ax + ((bx - ax) * (z - az)) / (bz - az)) inside = !inside;
+  }
+  return inside;
+}
+
+export const UPWARD_SPAWN_PITCH = -0.22;
+export const DEFAULT_PITCH = 0.20;
 
 export function createController(
   canvas: HTMLCanvasElement,
@@ -34,6 +50,8 @@ export function createController(
   );
   const state = createPlayerState(),
     avatar = createAvatar(),
+    trail = createPlayerTrail(),
+    mcguirkRing = zones.athleticFields?.mcguirk?.[0],
     pos = new Vector3();
   // Spawn on clear ground south of the pond, facing Old Chapel.
   let placed = false;
@@ -50,7 +68,7 @@ export function createController(
     events = new AbortController(),
     options = { signal: events.signal };
   let yaw = -1.18,
-    pitch = 0.20,
+    pitch = UPWARD_SPAWN_PITCH,
     first = false,
     portrait = false,
     speed = 0,
@@ -62,11 +80,15 @@ export function createController(
     clock = 0,
     hopY = 0,
     hopVy = 0,
+    airJumps = 0,
     landDip = 0,
     airPitch = 0,
+    transformClock = 0,
+    pulsePhase = 0,
     tapSprint = false,
     lastForwardTap = -1,
     lastOrbitAt = -10,
+    reverseHold = 0,
     slopForward = 0,
     slopSide = 0,
     frozen = false,
@@ -104,9 +126,26 @@ export function createController(
   }
 
   function hop() {
-    if (!frozen && hopY <= 0.02 && hopVy <= 0) {
+    if (frozen) return;
+    if (hopY <= 0.02 && hopVy <= 0) {
       hopVy = state.mode === 'bike' ? 4.1 : 4.6;
+      airJumps = 1;
+    } else if (state.mode === 'walk' && state.character === 'cady' && airJumps === 1) {
+      // Cady Coleman EVA thruster double-jump while airborne.
+      hopVy = 4.9;
+      airJumps = 2;
+      trail.emitSuitBurst(pos.x, pos.y - 0.55, pos.z);
     }
+  }
+  function triggerTransform(nextChar: CharacterId) {
+    if (state.character === nextChar) return;
+    state.character = nextChar;
+    transformClock = 0.55;
+    trail.emitSuitBurst(pos.x, pos.y, pos.z);
+  }
+  function setCharacter(id: SelectableCharacterId) {
+    state.selectedCharacter = id;
+    if (!state.onFootballField) triggerTransform(id);
   }
   function toggleBike() {
     if (state.mode === 'walk') {
@@ -114,10 +153,11 @@ export function createController(
       speed = Math.hypot(state.velocity.x, state.velocity.z);
     } else {
       state.mode = 'walk';
-      const carry = Math.min(speed, 8.2);
+      const carry = MathUtils.clamp(speed, -1.6, 8.2);
       state.velocity.x = Math.sin(state.heading) * carry;
       state.velocity.z = -Math.cos(state.heading) * carry;
       speed = 0;
+      reverseHold = 0;
     }
   }
   function toggleView() {
@@ -211,7 +251,7 @@ export function createController(
       }
       if (e.pointerId === orbit) {
         yaw += (e.clientX - lastX) * 0.005;
-        pitch = MathUtils.clamp(pitch + (e.clientY - lastY) * 0.004, -0.18, 1);
+        pitch = MathUtils.clamp(pitch + (e.clientY - lastY) * 0.004, -0.28, 1);
         lastX = e.clientX;
         lastY = e.clientY;
         lastOrbitAt = clock;
@@ -248,20 +288,35 @@ export function createController(
     return undefined;
   }
   /** Drop the player on foot at (x, z), facing `heading`, with the camera snapped behind. */
-  function teleport(x: number, z: number, heading: number) {
+  function teleport(x: number, z: number, heading: number, initialPitch = DEFAULT_PITCH) {
     state.mode = 'walk';
     Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
-    speed = steer = lean = slopForward = slopSide = hopY = hopVy = landDip = airPitch = 0;
+    speed = steer = lean = slopForward = slopSide = hopY = hopVy = airJumps = landDip = airPitch = reverseHold = 0;
     tapSprint = false;
     beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
     state.heading = yaw = heading;
-    pitch = 0.20;
+    pitch = MathUtils.clamp(initialPitch, -0.28, 1);
     pos.set(x, ground(x, z), z);
     Object.assign(state.position, { x, y: pos.y, z });
+    const onField = pointInRing(x, z, mcguirkRing);
+    if (onField !== state.onFootballField) {
+      state.onFootballField = onField;
+      triggerTransform(onField ? 'football' : state.selectedCharacter);
+    }
     initialized = false;
   }
   function update(dt: number) {
     clock += dt;
+    const onField = pointInRing(pos.x, pos.z, mcguirkRing);
+    if (onField !== state.onFootballField) {
+      state.onFootballField = onField;
+      if (onField && state.mode === 'bike') toggleBike();
+      triggerTransform(onField ? 'football' : state.selectedCharacter);
+    }
+    if (transformClock > 0) transformClock = Math.max(0, transformClock - dt);
+    const transformNorm = transformClock / 0.55;
+    const transformSpin = transformClock > 0 ? (1 - transformNorm) * Math.PI * 2 : 0;
+    const transformPop = transformClock > 0 ? Math.sin(Math.PI * transformNorm) : 0;
     const fx = drunkEffects(state.drunkLevel);
     const rawForward = frozen ? 0 : MathUtils.clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + touchY, -1, 1);
     const rawSide = frozen ? 0 : MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + touchX, -1, 1);
@@ -280,18 +335,41 @@ export function createController(
     let grade = 0;
     if (bike) {
       steer = MathUtils.damp(steer, side * 0.5 + fx.drift * wander, 9, dt);
-      // Do not spin in place at zero rolling speed.
-      const turnRate = Math.min(1, speed / 1.1) * MathUtils.clamp(speed, 0.9, 3.8);
-      const deltaHeading = steer * turnRate * dt;
+      // Do not spin in place at zero rolling speed; reverse steering pivots cleanly when backing out.
+      const absSpeed = Math.abs(speed);
+      const turnDir = speed < -0.05 ? -1 : 1;
+      const turnRate = Math.min(1, absSpeed / 0.9) * MathUtils.clamp(absSpeed, 0.9, 3.8);
+      const deltaHeading = steer * turnRate * turnDir * dt;
       state.heading += deltaHeading;
       yaw += deltaHeading;
       const sx = Math.sin(state.heading),
         sz = -Math.cos(state.heading);
       grade = (ground(pos.x + sx, pos.z + sz) - ground(pos.x - sx, pos.z - sz)) / 2;
-      const brake = frozen || forward < -0.1 ? 1 : 0;
-      const drive = forward > 0 ? forward * (sprinting ? 1.48 : 0.68) : 0;
-      const acceleration = bikeAcceleration(speed, grade, drive, brake);
-      speed = MathUtils.clamp(speed + acceleration * dt, 0, 22);
+      const reversingInput = !frozen && forward < -0.1;
+      if (speed > 0.05) {
+        reverseHold = 0;
+        const brake = frozen || reversingInput ? 1 : 0;
+        const drive = forward > 0 ? forward * (sprinting ? 1.48 : 0.68) : 0;
+        const acceleration = bikeAcceleration(speed, grade, drive, brake);
+        speed = MathUtils.clamp(speed + acceleration * dt, 0, 22);
+      } else if (reversingInput) {
+        // Pause briefly at zero after braking so stopping never snaps straight into reverse.
+        reverseHold += dt;
+        if (reverseHold >= 0.22) {
+          speed = MathUtils.clamp(speed + forward * 3.2 * dt, -1.6, 0);
+        } else {
+          speed = 0;
+        }
+      } else {
+        reverseHold = 0;
+        if (speed < 0) {
+          speed = Math.min(0, speed + 5.5 * dt);
+        } else {
+          const drive = !frozen && forward > 0 ? forward * (sprinting ? 1.48 : 0.68) : 0;
+          const acceleration = bikeAcceleration(speed, grade, drive, frozen ? 1 : 0);
+          speed = MathUtils.clamp(speed + acceleration * dt, 0, 22);
+        }
+      }
       v.x = sx * speed;
       v.z = sz * speed;
     } else {
@@ -303,7 +381,8 @@ export function createController(
         grade = (ground(pos.x + ux, pos.z + uz) - ground(pos.x - ux, pos.z - uz)) / 2;
       }
       const slopeDrag = MathUtils.clamp(1 - Math.max(0, grade) * 0.65, 0.78, 1);
-      const pace = (sprinting ? 8.2 : 3.8) * slopeDrag;
+      const fieldBoost = state.character === 'football' ? 1.5 : 1;
+      const pace = (sprinting ? 8.2 : 3.8) * slopeDrag * fieldBoost;
       const scale = pace / Math.max(1, Math.hypot(forward, side));
       // Drunk stride: a sideways lurch each step plus a slow drift, only while moving.
       const moving = Math.min(1, Math.hypot(forward, side));
@@ -322,7 +401,7 @@ export function createController(
     const dz = MathUtils.clamp(pos.z + v.z * dt, m.zMin + radius, maxZ - radius) - pos.z;
     const [x, z] = obstacles.move(pos.x, pos.z, dx, dz, radius);
     const distance = Math.hypot(x - pos.x, z - pos.z);
-    if (dt > 0 && bike && distance < speed * dt * 0.98) speed = distance / dt;
+    if (dt > 0 && bike && distance < Math.abs(speed) * dt * 0.98) speed = Math.sign(speed) * (distance / dt);
 
     if (hopY > 0 || hopVy > 0) {
       hopVy -= 16 * dt;
@@ -331,6 +410,7 @@ export function createController(
       if (hopY <= 0) {
         hopY = 0;
         hopVy = 0;
+        airJumps = 0;
         landDip = bike ? 0.14 : 0.18;
         audio.playFootstep();
       }
@@ -346,18 +426,31 @@ export function createController(
     Object.assign(state.position, { x, y, z });
     const horizSpeed = dt > 0 ? distance / dt : Math.hypot(v.x, v.z);
     strideAmp = MathUtils.damp(strideAmp, bike ? 1 : Math.min(1.15, horizSpeed / 3.4), 10, dt);
-    phase += distance * (bike ? 1 / 0.35 : 2.35);
+    phase += distance * (bike ? Math.sign(speed || 1) / 0.35 : 2.35);
     cadence += distance;
     if (hopY <= 0.02 && cadence > (bike ? 2.5 : 1.15)) {
       if (!bike) audio.playFootstep();
       else if (forward <= 0) audio.playFreewheel();
       cadence = 0;
     }
-    lean = MathUtils.damp(lean, bike ? steer * Math.min(speed / 10, 1) * 0.55 : 0, 7, dt);
+    lean = MathUtils.damp(lean, bike ? steer * Math.min(Math.abs(speed) / 10, 1) * 0.55 * (speed < 0 ? -1 : 1) : 0, 7, dt);
+    if (state.character === 'makar' && !bike && hopY < 0.18) {
+      trail.emitIceStep(dt, pos.x, groundY, pos.z, state.heading, horizSpeed);
+    }
+    trail.update(dt);
+    if (state.onFootballField) {
+      const ratio = Math.min(1, horizSpeed / 12.3);
+      pulsePhase += dt * (4 + 8 * ratio);
+      const targetPulse = Math.min(100, 34 + 52 * ratio + 14 * (0.5 + 0.5 * Math.sin(pulsePhase)));
+      state.stadiumPulse = MathUtils.damp(state.stadiumPulse, targetPulse, 8, dt);
+    } else {
+      state.stadiumPulse = MathUtils.damp(state.stadiumPulse, 0, 10, dt);
+    }
     avatar.model.position.copy(pos);
     const sway = (Math.sin(clock * 0.8) + 0.4 * Math.sin(clock * 1.9 + 0.7)) / 1.4;
     avatar.model.rotation.set(Math.atan(grade) + stagger * 0.25, -state.heading, fx.roll * 2.5 * sway + stagger * 0.35, 'YXZ');
     avatar.animate({
+      character: state.character,
       riding: bike,
       phase,
       steer,
@@ -367,6 +460,8 @@ export function createController(
       airHeight: hopY,
       airPitch,
       landDip,
+      transformSpin,
+      transformPop,
       ...beerPose,
     });
 
@@ -382,7 +477,8 @@ export function createController(
     if (!initialized) follow.set(pos.x, groundY + hopY * 0.45, pos.z);
 
     const wide = portrait || camera.aspect < 0.85;
-    const fov = (wide ? 74 : 58) + (bike ? speed * 0.65 : sprinting ? 4 : 0);
+    const speedFov = state.character === 'football' ? Math.min(9, horizSpeed * 0.72) : sprinting ? 4 : 0;
+    const fov = (wide ? 74 : 58) + (bike ? Math.max(0, speed) * 0.65 : speedFov);
     camera.fov = MathUtils.damp(camera.fov, fov, 5, dt);
     camera.updateProjectionMatrix();
     if (first) {
@@ -411,10 +507,12 @@ export function createController(
     state,
     pos,
     model: avatar.model,
+    trailMesh: trail.mesh,
     update,
     clearSpot,
     resetInput: reset,
     teleport,
+    setCharacter,
     /** Ignore movement input (a bike brakes to a stop), e.g. during a blackout. */
     setFrozen(value: boolean) {
       frozen = value;
@@ -438,6 +536,7 @@ export function createController(
       events.abort();
       stickEl?.remove();
       avatar.dispose();
+      trail.dispose();
     },
   };
 }

@@ -32,6 +32,10 @@ export const BARK_HEX = {
 export type Species = 'sugarMaple' | 'redOak' | 'goldenBirch' | 'pine';
 export const SPECIES: readonly Species[] = ['sugarMaple', 'redOak', 'goldenBirch', 'pine'];
 
+/** Southwest quadrangle cherry blossom palette (blooming pink cultivars). */
+export const CHERRY_BLOSSOM_HEX = ['#f7b2ca', '#f295b6', '#fad0df', '#ee82a9'] as const;
+export const CHERRY_BARK_HEX = '#3d2824';
+
 const RAMP = [FOLIAGE_HEX.crimson, FOLIAGE_HEX.vermilion, FOLIAGE_HEX.amber, FOLIAGE_HEX.gold].map(h => new Color(h));
 const SPRUCE = new Color(FOLIAGE_HEX.spruce);
 const RUSSET = new Color(OAK_RUSSET_HEX);

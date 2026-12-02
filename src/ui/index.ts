@@ -5,10 +5,21 @@ export interface TerrainUIActions {
   toggleBike: () => void;
   toggleView: () => void;
   toggleMap: () => void;
+  toggleMenu: () => void;
   toggleRecord: () => void;
   cycleTime: () => string | undefined;
   cycleQuality: () => string | undefined;
   hop: () => void;
+}
+
+export interface HudStateInput {
+  drunkLevel: number;
+  beers: number;
+  carriedBeers?: number;
+  onFootballField?: boolean;
+  stadiumPulse?: number;
+  motionIntensity?: number;
+  timeSec?: number;
 }
 
 export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions) {
@@ -38,7 +49,15 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   const segments = Array.from({ length: 10 }, () => document.createElement('i'));
   bar.append(...segments);
   meter.append(count, handCount, bar);
-  let previousLevel = 0, previousBeers = -1, previousCarried = -1, previousSegments = 0;
+  let previousLevel = 0,
+    previousBeers = -1,
+    previousCarried = -1,
+    previousSegments = 0,
+    previousField = false;
+
+  const motionFx = document.createElement('div');
+  motionFx.className = 'motion-fx';
+  motionFx.setAttribute('aria-hidden', 'true');
 
   const hint = document.createElement('div');
   hint.className = 'view-hint';
@@ -71,11 +90,13 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   const audio = control('N', 'Audio', 'Mute sound', toggleMute);
   audio.setAttribute('aria-label', 'Game audio');
   audio.setAttribute('aria-pressed', 'true');
+  control('ESC', 'Menu', 'Open menu, controls & character select', actions.toggleMenu);
   function toggleMute() {
     muted = !muted;
     actions.setMuted(muted);
     audio.setAttribute('aria-pressed', String(!muted));
     audio.title = muted ? 'Unmute sound' : 'Mute sound';
+    return muted;
   }
   window.addEventListener('keydown', event => {
     if (hint.hidden || event.defaultPrevented || event.repeat || event.altKey || event.metaKey ||
@@ -129,7 +150,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   lostCard.append(lostMsg, lostNote, reloadBtn);
 
   hint.hidden = credit.hidden = true;
-  container.append(meter, hint, touchHop, credit, recHint, lostCard);
+  container.append(motionFx, meter, hint, touchHop, credit, recHint, lostCard);
   return {
     setProgress(fraction: number, label?: string) {
       const pct = Math.max(4, Math.min(100, Math.round(fraction * 100)));
@@ -142,6 +163,16 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
     setTimeLabel(label: string) {
       timeBtn.textContent = touch ? label : `[T] ${label}`;
     },
+    getTimeLabel() {
+      return (timeBtn.textContent ?? 'Golden').replace(/^\[T\]\s*/, '');
+    },
+    getQualityLabel() {
+      return (qualityBtn.textContent ?? 'Auto').replace(/^\[Q\]\s*/, '');
+    },
+    isMuted() {
+      return muted;
+    },
+    toggleMute,
     ready() {
       clearTimeout(slowTimer);
       if (bootFill) bootFill.style.width = '100%';
@@ -164,9 +195,49 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         recHint.hidden = true;
       }
     },
-    update(level: number, beers: number, carriedBeers = 0) {
-      const percent = Math.ceil(Math.max(0, Math.min(100, level)));
-      if (percent === previousLevel && beers === previousBeers && carriedBeers === previousCarried) return;
+    update(hud: HudStateInput) {
+      const onField = Boolean(hud.onFootballField);
+      if (onField) {
+        const motion = Math.max(0, Math.min(1, hud.motionIntensity ?? 0));
+        motionFx.style.opacity = (0.14 + 0.76 * motion).toFixed(2);
+        const angle = ((hud.timeSec ?? 0) * (18 + 90 * motion)) % 360;
+        motionFx.style.setProperty('--motion-angle', `${angle.toFixed(1)}deg`);
+        const scale = 1 + 0.03 * motion * Math.sin((hud.timeSec ?? 0) * 18);
+        motionFx.style.transform = `scale(${scale.toFixed(3)})`;
+      } else if (motionFx.style.opacity !== '0') {
+        motionFx.style.opacity = '0';
+      }
+
+      if (onField) {
+        const pulse = Math.round(Math.max(0, Math.min(100, hud.stadiumPulse ?? 0)));
+        const filled = Math.ceil(pulse / 10);
+        if (previousField && pulse === previousLevel && filled === previousSegments) return;
+        previousField = true;
+        previousLevel = pulse;
+        meter.hidden = false;
+        meter.classList.add('stadium-pulse');
+        meter.classList.toggle('unsteady', pulse > 85);
+        bar.hidden = false;
+        bar.setAttribute('aria-label', 'Stadium pulse');
+        bar.setAttribute('aria-valuenow', String(pulse));
+        if (filled !== previousSegments) {
+          segments.forEach((segment, index) => segment.classList.toggle('filled', index < filled));
+          previousSegments = filled;
+        }
+        if (count.textContent !== 'STADIUM PULSE') count.textContent = 'STADIUM PULSE';
+        if (handCount.textContent !== 'MCGUIRK · 1.5× SPEED') handCount.textContent = 'MCGUIRK · 1.5× SPEED';
+        handCount.hidden = false;
+        return;
+      }
+
+      const carriedBeers = hud.carriedBeers ?? 0;
+      const percent = Math.ceil(Math.max(0, Math.min(100, hud.drunkLevel)));
+      if (!previousField && percent === previousLevel && hud.beers === previousBeers && carriedBeers === previousCarried) return;
+      if (previousField) {
+        previousField = false;
+        meter.classList.remove('stadium-pulse');
+        bar.setAttribute('aria-label', 'Drunkenness');
+      }
       previousLevel = percent;
       meter.hidden = percent === 0 && carriedBeers === 0;
       meter.classList.toggle('unsteady', percent > 80);
@@ -177,7 +248,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         segments.forEach((segment, index) => segment.classList.toggle('filled', index < filled));
         previousSegments = filled;
       }
-      const label = percent > 0 ? `BEERS: ${beers}` : `IN HAND: ${carriedBeers}`;
+      const label = percent > 0 ? `BEERS: ${hud.beers}` : `IN HAND: ${carriedBeers}`;
       if (count.textContent !== label) count.textContent = label;
       if (percent > 0 && carriedBeers > 0) {
         handCount.hidden = false;
@@ -185,7 +256,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       } else {
         handCount.hidden = true;
       }
-      previousBeers = beers;
+      previousBeers = hud.beers;
       previousCarried = carriedBeers;
     },
     error(text: string) {
@@ -206,6 +277,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       clearTimeout(recTimer);
       document.body.classList.remove('recording');
       listeners.abort();
+      motionFx.remove();
       meter.remove();
       hint.remove();
       touchHop.remove();

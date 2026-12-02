@@ -11,6 +11,7 @@ const ui = mountTerrainUI(container, {
   toggleBike: () => engine?.toggleBike(),
   toggleView: () => engine?.toggleView(),
   toggleMap: () => engine?.toggleMap(),
+  toggleMenu: () => engine?.toggleMenu(),
   toggleRecord: () => engine?.toggleRecord(),
   cycleTime: () => engine?.cycleTimeOfDay(),
   cycleQuality: () => engine?.cycleQuality(),
@@ -33,7 +34,22 @@ async function start(mount: HTMLElement) {
     return;
   }
   try {
-    engine = createEngine(mount, ui.update, ui.setRecording, ui.setContextLost);
+    engine = createEngine(mount, ui.update, ui.setRecording, ui.setContextLost, {
+      cycleTime: () => {
+        const label = engine?.cycleTimeOfDay();
+        if (label) ui.setTimeLabel(label);
+        return label;
+      },
+      cycleQuality: () => {
+        const label = engine?.cycleQuality();
+        if (label) ui.setQualityLabel(label);
+        return label;
+      },
+      toggleMute: ui.toggleMute,
+      getTimeLabel: ui.getTimeLabel,
+      getQualityLabel: ui.getQualityLabel,
+      isMuted: ui.isMuted,
+    });
     ui.setQualityLabel(engine.qualityLabel());
     ui.setProgress(0.06, 'Downloading UMass terrain...');
     const data = await loadTerrainData(controller.signal, (frac, label) => {

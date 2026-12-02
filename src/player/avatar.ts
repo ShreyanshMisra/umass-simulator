@@ -11,6 +11,8 @@ import {
   Vector3,
 } from 'three';
 import { patchHorizonFog } from '../engine/horizon-fog';
+import { createCharacterBadges } from './character-badges';
+import type { CharacterId } from './index';
 
 /** Curated New England fall enamel finishes for the campus bicycle. */
 export const FALL_BIKE_COLORS = [
@@ -23,6 +25,7 @@ export const FALL_BIKE_COLORS = [
 ] as const;
 
 export interface AvatarPoseInput {
+  character: CharacterId;
   riding: boolean;
   phase: number;
   steer: number;
@@ -32,15 +35,20 @@ export interface AvatarPoseInput {
   airHeight: number;
   airPitch: number;
   landDip: number;
+  transformSpin?: number;
+  transformPop?: number;
   hasBeer?: boolean;
   grabAnim?: number;
   drinkAnim?: number;
   drinkFinish?: number;
 }
 
+type PartBucket = CharacterId | 'bike' | 'beer' | 'stick';
+
 /**
- * UMass Amherst student + detailed commuter bike in 4 InstancedMesh batches
- * (spheres, cylinders, tires, boxes) so shadow & scene draw calls stay tiny.
+ * Playable UMass characters (Sam the Minuteman, Cale Makar #16, Cady Coleman EMU,
+ * and automatic McGuirk Stadium Football Player #13) + commuter bicycle rendered in
+ * 4 batched InstancedMeshes (`children[0..3]`) plus shared crisp jersey/suit badges.
  */
 export function createAvatar() {
   const root = new Group();
@@ -57,12 +65,13 @@ export function createAvatar() {
   const arms = [new Group(), new Group()];
   const forearms = [new Group(), new Group()];
   const beerPivot = new Group();
+  const stickPivot = new Group();
 
   root.add(body, bike);
   body.add(torso, ...legs);
   torso.add(headGroup, ...arms);
   arms.forEach((a, i) => a.add(forearms[i]!));
-  forearms[1]!.add(beerPivot);
+  forearms[1]!.add(beerPivot, stickPivot);
   legs.forEach((l, i) => l.add(shins[i]!));
 
   bike.add(bars, wheels[0]!);
@@ -82,219 +91,426 @@ export function createAvatar() {
   interface Part {
     pose: Object3D;
     color: Color;
-    bikePart: boolean;
-    beerPart: boolean;
+    bucket: PartBucket;
     paintable: boolean;
   }
   const parts: Part[][] = [[], [], [], []];
 
-  function piece(
-    parent: Group,
-    kind: number,
-    color: string,
-    x: number,
-    y: number,
-    z: number,
-    sx: number,
-    sy: number,
-    sz: number,
-    paintable = false,
-  ) {
-    const pose = new Object3D();
-    pose.position.set(x, y, z);
-    pose.scale.set(sx, sy, sz);
-    parent.add(pose);
-    let cur: Object3D | null = parent;
-    let bikePart = false;
-    let beerPart = false;
-    while (cur) {
-      if (cur === bike) { bikePart = true; break; }
-      if (cur === beerPivot) { beerPart = true; break; }
-      cur = cur.parent;
+  function addBuilder(bucket: PartBucket) {
+    function piece(
+      parent: Group,
+      kind: number,
+      color: string,
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sy: number,
+      sz: number,
+      paintable = false,
+    ) {
+      const pose = new Object3D();
+      pose.position.set(x, y, z);
+      pose.scale.set(sx, sy, sz);
+      parent.add(pose);
+      parts[kind]!.push({ pose, color: new Color(color), bucket, paintable });
+      return pose;
     }
-    parts[kind]!.push({ pose, color: new Color(color), bikePart, beerPart, paintable });
-    return pose;
+
+    function rod(parent: Group, a: number[], b: number[], r: number, color: string, paintable = false) {
+      const start = new Vector3(...a),
+        end = new Vector3(...b),
+        mid = start.clone().lerp(end, 0.5);
+      const p = piece(parent, 1, color, mid.x, mid.y, mid.z, r, start.distanceTo(end), r, paintable);
+      p.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), end.sub(start).normalize());
+      return p;
+    }
+
+    return { piece, rod };
   }
 
-  function rod(parent: Group, a: number[], b: number[], r: number, color: string, paintable = false) {
-    const start = new Vector3(...a),
-      end = new Vector3(...b),
-      mid = start.clone().lerp(end, 0.5);
-    const p = piece(parent, 1, color, mid.x, mid.y, mid.z, r, start.distanceTo(end), r, paintable);
-    p.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), end.sub(start).normalize());
-  }
-
-  // --- Student torso, UMass maroon hoodie, backpack & face ---
-  const MAROON = '#881c1c';
+  const MAROON = '#7d161a';
+  const DARK_MAROON = '#5a0f12';
   const CREAM = '#f4ebd9';
-  const SKIN = '#c88e66';
-  const JEANS = '#2c3d55';
-  const HAIR = '#2f241d';
+  const WHITE = '#f3f2ee';
+  const SILVER_GREY = '#9a9ca2';
+  const BLACK = '#1d1e20';
 
-  torso.position.set(0, 0.96, 0);
-  // Hoodie chest, belly & waist band
-  piece(torso, 0, MAROON, 0, 0.25, 0, 0.21, 0.29, 0.145);
-  piece(torso, 3, MAROON, 0, 0.04, 0, 0.34, 0.08, 0.22);
-  // Hoodie front pocket & cream drawstrings + collar
-  piece(torso, 3, '#6e1414', 0, 0.14, -0.132, 0.20, 0.12, 0.03);
-  piece(torso, 0, '#721616', 0, 0.45, 0.06, 0.15, 0.08, 0.13);
-  piece(torso, 1, CREAM, -0.045, 0.36, -0.135, 0.009, 0.14, 0.009);
-  piece(torso, 1, CREAM, 0.045, 0.36, -0.135, 0.009, 0.14, 0.009);
-  // Subtle cream collegiate stripe across chest
-  piece(torso, 3, CREAM, 0, 0.30, -0.141, 0.21, 0.04, 0.015);
-
-  // Student backpack + straps
-  piece(torso, 3, '#3c4839', 0, 0.24, 0.17, 0.28, 0.34, 0.13);
-  piece(torso, 3, '#52604c', 0, 0.17, 0.24, 0.22, 0.16, 0.04);
-  piece(torso, 3, '#c89e64', 0, 0.34, 0.23, 0.10, 0.03, 0.03); // leather patch
-  for (const s of [-1, 1]) {
-    piece(torso, 3, '#2d342b', s * 0.12, 0.26, -0.01, 0.045, 0.34, 0.25);
-  }
-
-  // Head, face (eyes, nose, smile, ears), hair & UMass baseball cap
-  headGroup.position.set(0, 0.56, -0.01);
-  piece(headGroup, 1, SKIN, 0, -0.05, 0, 0.062, 0.11, 0.062); // neck
-  piece(headGroup, 0, SKIN, 0, 0.10, 0, 0.135, 0.155, 0.14); // cranium
-  piece(headGroup, 0, SKIN, -0.132, 0.09, 0.01, 0.025, 0.038, 0.028); // left ear
-  piece(headGroup, 0, SKIN, 0.132, 0.09, 0.01, 0.025, 0.038, 0.028); // right ear
-  piece(headGroup, 0, HAIR, 0, 0.13, 0.04, 0.138, 0.115, 0.118); // hair back/sides
-  // Eyes, brows, nose & mouth
-  for (const s of [-1, 1]) {
-    piece(headGroup, 0, '#1e1b18', s * 0.046, 0.11, -0.132, 0.016, 0.019, 0.012);
-    piece(headGroup, 3, HAIR, s * 0.046, 0.138, -0.131, 0.036, 0.010, 0.012);
-  }
-  piece(headGroup, 0, '#b57852', 0, 0.085, -0.145, 0.018, 0.022, 0.020);
-  piece(headGroup, 3, '#8b4d3e', 0, 0.038, -0.132, 0.048, 0.012, 0.012);
-  // UMass maroon baseball cap + cream brim accent
-  piece(headGroup, 0, MAROON, 0, 0.18, 0.005, 0.142, 0.088, 0.145);
-  piece(headGroup, 0, CREAM, 0, 0.258, 0.005, 0.018, 0.012, 0.018); // top button
-  piece(headGroup, 3, MAROON, 0, 0.158, -0.145, 0.18, 0.018, 0.14).rotation.x = 0.12;
-  piece(headGroup, 3, CREAM, 0, 0.185, -0.132, 0.055, 0.035, 0.012); // cap emblem
-
-  // --- Articulated legs (thigh, knee, shin, sneakers) & arms (upper, forearm, hands) ---
   const thighLen = 0.40;
   const shinLen = 0.38;
   const upperArmLen = 0.28;
   const forearmLen = 0.26;
 
+  torso.position.set(0, 0.96, 0);
+  headGroup.position.set(0, 0.56, -0.01);
   for (const [i, leg] of legs.entries()) {
     const side = i === 0 ? -1 : 1;
-    const x = side * 0.105;
-    leg.position.set(x, 0.92, 0);
-    const shin = shins[i]!;
-    shin.position.y = -thighLen;
-
-    rod(leg, [0, 0, 0], [0, -thighLen, 0], 0.078, JEANS);
-    piece(leg, 0, JEANS, 0, -thighLen, 0, 0.072, 0.072, 0.072); // knee joint
-    rod(shin, [0, 0, 0], [0, -shinLen, 0], 0.064, JEANS);
-    // Sneakers: maroon canvas upper + cream rubber sole + toe cap
-    piece(shin, 3, MAROON, 0, -shinLen - 0.04, -0.04, 0.11, 0.075, 0.22);
-    piece(shin, 3, CREAM, 0, -shinLen - 0.085, -0.04, 0.116, 0.025, 0.23);
-    piece(shin, 3, CREAM, 0, -shinLen - 0.05, -0.145, 0.106, 0.045, 0.045);
-
-    const arm = arms[i]!;
-    const forearm = forearms[i]!;
-    arm.position.set(side * 0.235, 0.38, 0);
-    forearm.position.y = -upperArmLen;
-    piece(arm, 0, MAROON, 0, 0, 0, 0.07, 0.07, 0.07); // shoulder
-    rod(arm, [0, 0, 0], [0, -upperArmLen, 0], 0.058, MAROON);
-    piece(arm, 0, MAROON, 0, -upperArmLen, 0, 0.054, 0.054, 0.054); // elbow
-    rod(forearm, [0, 0, 0], [0, -forearmLen, 0], 0.048, MAROON);
-    piece(forearm, 3, CREAM, 0, -forearmLen + 0.015, 0, 0.088, 0.026, 0.088); // cuff
-    piece(forearm, 0, SKIN, 0, -forearmLen - 0.04, -0.01, 0.045, 0.058, 0.038); // hand
+    leg.position.set(side * 0.105, 0.92, 0);
+    shins[i]!.position.y = -thighLen;
+    arms[i]!.position.set(side * 0.235, 0.38, 0);
+    forearms[i]!.position.y = -upperArmLen;
   }
 
-  // Cold longneck beer bottle cradled in right hand (rendered only when carrying/drinking).
-  beerPivot.position.set(0, -forearmLen - 0.045, -0.025);
-  piece(beerPivot, 1, '#8c4814', 0, 0.010, 0, 0.032, 0.105, 0.032); // amber bottle body
-  piece(beerPivot, 1, CREAM, 0, 0.012, 0, 0.0335, 0.046, 0.0335); // cream label
-  piece(beerPivot, 1, MAROON, 0, 0.012, 0, 0.0342, 0.016, 0.0342); // maroon band
-  piece(beerPivot, 0, '#8c4814', 0, 0.062, 0, 0.032, 0.038, 0.032); // shoulder taper
-  piece(beerPivot, 1, '#9e541a', 0, 0.102, 0, 0.013, 0.072, 0.013); // bottleneck
-  piece(beerPivot, 1, '#d4a240', 0, 0.141, 0, 0.0155, 0.012, 0.0155); // foil lip
+  // =========================================================================
+  // 1) SAM THE MINUTEMAN (Default campus mascot — sculpted jaw, tricorn hat, colonial vest)
+  // =========================================================================
+  {
+    const { piece, rod } = addBuilder('sam');
+    const PALE_MASK = '#ebe6dc';
+    const BREECHES = '#e5dcc5';
+    const BRASS = '#d9ac46';
 
-  // --- Detailed Campus Bicycle + Front Basket ---
-  const crank = new Group();
-  crank.position.set(0, 0.32, 0);
-  bike.add(crank);
-  // Chainring + crank arms + pedals
-  piece(crank, 1, '#b8b4aa', 0.045, 0, 0, 0.095, 0.016, 0.095).rotation.z = Math.PI / 2;
-  rod(crank, [-0.14, -0.14, 0], [-0.14, 0, 0], 0.018, '#a4a098');
-  rod(crank, [0.14, 0, 0], [0.14, 0.14, 0], 0.018, '#a4a098');
-  piece(crank, 3, '#33302b', -0.19, -0.14, 0, 0.095, 0.026, 0.07);
-  piece(crank, 3, '#33302b', 0.19, 0.14, 0, 0.095, 0.026, 0.07);
+    // White colonial shirt core + maroon waistcoat + ruffled collar & cravat
+    piece(torso, 0, WHITE, 0, 0.25, -0.015, 0.19, 0.285, 0.12);
+    piece(torso, 3, MAROON, -0.095, 0.24, -0.01, 0.15, 0.36, 0.27); // left vest panel
+    piece(torso, 3, MAROON, 0.095, 0.24, -0.01, 0.15, 0.36, 0.27); // right vest panel
+    piece(torso, 3, MAROON, 0, 0.24, 0.08, 0.34, 0.38, 0.14); // vest back
+    piece(torso, 3, MAROON, 0, 0.02, 0.04, 0.36, 0.12, 0.24); // waistcoat tails
+    // Ruffled colonial jabot + maroon neck kerchief + brass buttons
+    piece(torso, 3, WHITE, 0, 0.34, -0.145, 0.10, 0.16, 0.024);
+    piece(torso, 0, MAROON, 0, 0.44, -0.11, 0.09, 0.05, 0.055);
+    for (const y of [0.14, 0.22, 0.30]) piece(torso, 0, BRASS, -0.045, y, -0.146, 0.012, 0.012, 0.012);
 
-  let bikeHex: string = FALL_BIKE_COLORS[Math.floor(Math.random() * FALL_BIKE_COLORS.length)]!;
-  // Diamond frame tubes + chainstays/seatstays + seatpost + fenders
-  const frameTubes: [number[], number[], number][] = [
-    [[0, 0.35, 0.56], [0, 0.32, 0], 0.022], // chainstay
-    [[0, 0.35, 0.56], [0, 0.78, 0.17], 0.020], // seatstay
-    [[0, 0.78, 0.17], [0, 0.32, 0], 0.027], // seat tube
-    [[0, 0.32, 0], [0, 0.76, -0.46], 0.029], // down tube
-    [[0, 0.78, 0.17], [0, 0.83, -0.45], 0.026], // top tube
-    [[0, 0.85, -0.45], [0, 0.72, -0.47], 0.031], // head tube
-  ];
-  for (const [a, b, r] of frameTubes) rod(bike, a, b, r, bikeHex, true);
-  // Chrome seatpost + brown leather commuter saddle + saddle rails
-  rod(bike, [0, 0.78, 0.17], [0, 0.88, 0.19], 0.017, '#c2beb2');
-  piece(bike, 0, '#6a402c', 0, 0.90, 0.18, 0.105, 0.048, 0.165);
-  // Rear luggage rack + mudguard fender
-  piece(bike, 3, '#2d2d2b', 0, 0.74, 0.56, 0.14, 0.022, 0.36);
-  rod(bike, [0.06, 0.36, 0.56], [0.06, 0.74, 0.66], 0.009, '#44423f');
-  rod(bike, [-0.06, 0.36, 0.56], [-0.06, 0.74, 0.66], 0.009, '#44423f');
-  piece(bike, 3, bikeHex, 0, 0.69, 0.45, 0.075, 0.022, 0.28, true).rotation.x = -0.35;
+    // Sculpted pale mascot head + strong square jaw & dimpled cleft chin
+    piece(headGroup, 1, PALE_MASK, 0, -0.05, 0, 0.068, 0.11, 0.068);
+    piece(headGroup, 0, PALE_MASK, 0, 0.125, 0, 0.155, 0.155, 0.145);
+    piece(headGroup, 3, PALE_MASK, 0, 0.035, -0.028, 0.225, 0.145, 0.215); // heroic square jaw
+    piece(headGroup, 0, PALE_MASK, -0.032, -0.02, -0.115, 0.052, 0.042, 0.048); // left chin lobe
+    piece(headGroup, 0, PALE_MASK, 0.032, -0.02, -0.115, 0.052, 0.042, 0.048); // right chin lobe (cleft!)
+    piece(headGroup, 0, '#1e1b18', 0, 0.13, 0.055, 0.156, 0.125, 0.122); // dark sideburns/back hair
+    for (const s of [-1, 1]) {
+      piece(headGroup, 3, '#1e1b18', s * 0.135, 0.09, 0.02, 0.035, 0.11, 0.09); // crisp sideburns
+      piece(headGroup, 0, '#ffffff', s * 0.052, 0.125, -0.138, 0.028, 0.026, 0.015); // eye sclera
+      piece(headGroup, 0, '#1d6fd6', s * 0.052, 0.125, -0.147, 0.018, 0.018, 0.012); // blue iris
+      piece(headGroup, 0, BLACK, s * 0.052, 0.125, -0.153, 0.010, 0.011, 0.008); // pupil
+      piece(headGroup, 3, BLACK, s * 0.052, 0.162, -0.141, 0.052, 0.016, 0.016).rotation.z = -s * 0.22; // stern brows
+    }
+    piece(headGroup, 0, PALE_MASK, 0, 0.095, -0.155, 0.025, 0.032, 0.034); // sculpted nose
+    // Iconic big toothy mascot grin + tooth grid divider lines
+    piece(headGroup, 3, '#2b1b18', 0, 0.032, -0.138, 0.128, 0.052, 0.014);
+    piece(headGroup, 3, '#f7f7f2', 0, 0.032, -0.143, 0.114, 0.040, 0.012);
+    for (const tx of [-0.036, -0.012, 0.012, 0.036]) {
+      piece(headGroup, 3, '#55524d', tx, 0.032, -0.149, 0.004, 0.040, 0.006);
+    }
 
-  // Steering assembly: front fork blades, stem, swept handlebars, grips, bell, headlight & woven basket
-  rod(bars, [0, 0.35, 0], [0, 0.72, 0.09], 0.024, bikeHex, true);
-  rod(bars, [-0.04, 0.35, 0], [-0.015, 0.71, 0.09], 0.017, bikeHex, true);
-  rod(bars, [0.04, 0.35, 0], [0.015, 0.71, 0.09], 0.017, bikeHex, true);
-  piece(bars, 3, bikeHex, 0, 0.70, 0.05, 0.075, 0.022, 0.24, true).rotation.x = 0.32; // front fender
-  rod(bars, [0, 0.72, 0.09], [0, 0.98, 0.12], 0.019, '#c6c2b6'); // stem
-  rod(bars, [-0.26, 0.97, 0.13], [0.26, 0.97, 0.13], 0.021, '#c6c2b6'); // bar
-  // Brown leather handlebar grips + chrome bell + warm headlight
-  rod(bars, [-0.28, 0.97, 0.15], [-0.18, 0.97, 0.13], 0.027, '#5c3826');
-  rod(bars, [0.28, 0.97, 0.15], [0.18, 0.97, 0.13], 0.027, '#5c3826');
-  piece(bars, 0, '#d8d4c6', -0.14, 1.00, 0.12, 0.024, 0.022, 0.024); // bell
-  piece(bars, 1, '#26282b', 0, 0.79, -0.05, 0.028, 0.06, 0.028).rotation.x = Math.PI / 2;
-  piece(bars, 0, '#ffe8aa', 0, 0.79, -0.08, 0.026, 0.026, 0.015); // headlamp lens
+    // Oversized Maroon & White Tricorn Hat (3 upturned brim wings + crisp white ribbon piping)
+    piece(headGroup, 0, MAROON, 0, 0.215, 0.01, 0.175, 0.09, 0.175); // domed crown
+    const hatAngles: [number, number, number, number, number][] = [
+      // [x, z, rotY, rotX, width]
+      [-0.125, -0.06, 0.92, -0.22, 0.34],
+      [0.125, -0.06, -0.92, -0.22, 0.34],
+      [0, 0.155, Math.PI, -0.26, 0.38],
+    ];
+    for (const [bx, bz, ry, rx, w] of hatAngles) {
+      const brim = piece(headGroup, 3, MAROON, bx, 0.255, bz, w, 0.125, 0.028);
+      brim.rotation.set(rx, ry, 0);
+      const trim = piece(headGroup, 3, WHITE, bx, 0.312, bz, w * 1.01, 0.024, 0.034);
+      trim.rotation.set(rx, ry, 0);
+    }
+    // Front tricorn point peak + white ribbon cockade accent
+    piece(headGroup, 3, WHITE, 0, 0.235, -0.195, 0.055, 0.045, 0.035);
 
-  // Small front wicker basket + straps + notebook & autumn apple inside
-  const basket = new Group();
-  basket.position.set(0, 0.85, -0.10);
-  bars.add(basket);
-  piece(basket, 3, '#a47949', 0, -0.09, 0, 0.27, 0.024, 0.20); // basket floor
-  piece(basket, 3, '#b58752', 0, 0, -0.095, 0.28, 0.17, 0.022); // front wall
-  piece(basket, 3, '#b58752', 0, 0, 0.095, 0.28, 0.17, 0.022); // back wall
-  piece(basket, 3, '#9a6e41', -0.135, 0, 0, 0.022, 0.17, 0.20); // left wall
-  piece(basket, 3, '#9a6e41', 0.135, 0, 0, 0.022, 0.17, 0.20); // right wall
-  piece(basket, 3, '#7b5530', 0, 0.09, 0, 0.30, 0.022, 0.22); // rim lip (open middle via inset props)
-  // Basket contents: maroon UMass notebook & autumn apple
-  piece(basket, 3, MAROON, -0.04, 0.04, 0.01, 0.14, 0.13, 0.04).rotation.z = 0.18;
-  piece(basket, 0, '#c83424', 0.07, 0.09, -0.02, 0.042, 0.042, 0.042);
-
-  // Wheels: dark rubber tire, metallic rim, hub & 8 spokes each
-  for (const wheel of wheels) {
-    piece(wheel, 2, '#242522', 0, 0, 0, 1, 1, 1).rotation.y = Math.PI / 2;
-    piece(wheel, 2, '#b9b6ac', 0, 0, 0, 0.87, 0.87, 0.55).rotation.y = Math.PI / 2;
-    piece(wheel, 1, '#9e9b91', 0, 0, 0, 0.032, 0.09, 0.032).rotation.z = Math.PI / 2;
-    for (let i = 0; i < 8; i++) {
-      const y = 0.28 * Math.cos((i * Math.PI) / 8),
-        z = 0.28 * Math.sin((i * Math.PI) / 8);
-      rod(wheel, [0, -y, -z], [0, y, z], 0.0055, '#c6c3b6');
+    // Legs (colonial cream breeches, white stockings, black buckle shoes) & white gloved hands
+    for (const [i, leg] of legs.entries()) {
+      const shin = shins[i]!;
+      rod(leg, [0, 0, 0], [0, -thighLen, 0], 0.084, BREECHES);
+      piece(leg, 0, BREECHES, 0, -thighLen, 0, 0.075, 0.075, 0.075);
+      rod(shin, [0, 0, 0], [0, -shinLen, 0], 0.062, WHITE);
+      piece(shin, 3, BLACK, 0, -shinLen - 0.045, -0.04, 0.115, 0.075, 0.23);
+      piece(shin, 3, BRASS, 0, -shinLen - 0.025, -0.09, 0.055, 0.032, 0.015); // shoe buckle
+      const arm = arms[i]!;
+      const forearm = forearms[i]!;
+      piece(arm, 0, WHITE, 0, 0, 0, 0.072, 0.072, 0.072);
+      rod(arm, [0, 0, 0], [0, -upperArmLen, 0], 0.060, WHITE);
+      piece(arm, 0, WHITE, 0, -upperArmLen, 0, 0.056, 0.056, 0.056);
+      rod(forearm, [0, 0, 0], [0, -forearmLen, 0], 0.052, WHITE);
+      piece(forearm, 3, WHITE, 0, -forearmLen + 0.018, 0, 0.095, 0.03, 0.095); // flared colonial cuff
+      piece(forearm, 0, WHITE, 0, -forearmLen - 0.042, -0.01, 0.052, 0.064, 0.046); // mascot glove
     }
   }
 
+  // =========================================================================
+  // 2) CALE MAKAR #16 (UMass Hockey gear, maroon Bauer helmet, stick & ice skates)
+  // =========================================================================
+  {
+    const { piece, rod } = addBuilder('makar');
+    const SKIN = '#dca582';
+    const HAIR = '#593e25';
+
+    // White UMass Hockey Jersey with flat front/back chest panel (sits flush under MAKAR 16 badge)
+    piece(torso, 3, WHITE, 0, 0.26, 0, 0.36, 0.38, 0.292);
+    piece(torso, 3, MAROON, 0, 0.425, 0, 0.38, 0.09, 0.296); // maroon shoulder yoke
+    piece(torso, 3, MAROON, 0, 0.46, -0.145, 0.14, 0.035, 0.02); // V-neck collar
+    // Iconic horizontal maroon-grey-maroon hem bands around lower jersey
+    piece(torso, 3, MAROON, 0, 0.115, 0, 0.368, 0.036, 0.298);
+    piece(torso, 3, SILVER_GREY, 0, 0.078, 0, 0.368, 0.038, 0.298);
+    piece(torso, 3, MAROON, 0, 0.041, 0, 0.368, 0.036, 0.298);
+
+    // Head, sandy hair & Matte Maroon Bauer Hockey Helmet + clear visor + rear "16"
+    piece(headGroup, 1, SKIN, 0, -0.05, 0, 0.064, 0.11, 0.064);
+    piece(headGroup, 0, SKIN, 0, 0.098, 0, 0.132, 0.15, 0.136);
+    piece(headGroup, 0, HAIR, 0, 0.13, 0.035, 0.135, 0.105, 0.115);
+    for (const s of [-1, 1]) {
+      piece(headGroup, 0, '#1e1b18', s * 0.044, 0.108, -0.129, 0.015, 0.017, 0.012);
+      piece(headGroup, 3, HAIR, s * 0.044, 0.134, -0.128, 0.035, 0.009, 0.012);
+      piece(headGroup, 3, MAROON, s * 0.125, 0.125, 0.015, 0.035, 0.11, 0.11); // helmet ear guards
+    }
+    piece(headGroup, 0, '#b57852', 0, 0.082, -0.141, 0.017, 0.021, 0.018);
+    piece(headGroup, 3, '#9c6252', 0, 0.038, -0.128, 0.044, 0.011, 0.010);
+    // Matte maroon hockey helmet dome + vent ridge + crisp clear visor bar + white back "16" stripes
+    piece(headGroup, 0, MAROON, 0, 0.158, 0.008, 0.155, 0.118, 0.158);
+    piece(headGroup, 3, DARK_MAROON, 0, 0.242, 0.01, 0.065, 0.035, 0.20);
+    piece(headGroup, 3, '#cde8fa', 0, 0.124, -0.155, 0.195, 0.048, 0.025); // curved hockey visor
+    piece(headGroup, 3, WHITE, 0, 0.088, 0.162, 0.055, 0.026, 0.012); // rear helmet #16 accent
+
+    // Maroon hockey shorts, white hockey socks, hockey boots & steel ice skate blades + CCM gloves
+    for (const [i, leg] of legs.entries()) {
+      const shin = shins[i]!;
+      rod(leg, [0, 0, 0], [0, -thighLen * 0.85, 0], 0.102, MAROON); // hockey pants
+      piece(leg, 3, WHITE, (i === 0 ? -1 : 1) * 0.095, -0.18, -0.05, 0.022, 0.065, 0.065); // pants UMass stripe
+      piece(leg, 0, WHITE, 0, -thighLen, 0, 0.072, 0.072, 0.072);
+      rod(shin, [0, 0, 0], [0, -shinLen, 0], 0.066, WHITE); // white hockey socks
+      piece(shin, 3, MAROON, 0, -0.14, 0, 0.142, 0.042, 0.142); // sock stripe
+      // Hockey skate boot + white runner holder + gleaming steel blade
+      piece(shin, 3, BLACK, 0, -shinLen - 0.032, -0.035, 0.108, 0.078, 0.22);
+      piece(shin, 3, WHITE, 0, -shinLen - 0.082, -0.038, 0.055, 0.028, 0.22);
+      piece(shin, 3, '#dce6ef', 0, -shinLen - 0.104, -0.042, 0.012, 0.022, 0.26); // steel ice blade!
+
+      const arm = arms[i]!;
+      const forearm = forearms[i]!;
+      piece(arm, 0, MAROON, 0, 0, 0, 0.078, 0.078, 0.078); // shoulder pad cap
+      rod(arm, [0, 0, 0], [0, -upperArmLen, 0], 0.064, WHITE);
+      piece(arm, 0, WHITE, 0, -upperArmLen, 0, 0.060, 0.060, 0.060);
+      rod(forearm, [0, 0, 0], [0, -forearmLen * 0.72, 0], 0.058, WHITE);
+      // Forearm sleeve stripes + thick maroon/white CCM hockey glove
+      piece(forearm, 3, MAROON, 0, -0.11, 0, 0.125, 0.028, 0.125);
+      piece(forearm, 3, SILVER_GREY, 0, -0.14, 0, 0.125, 0.024, 0.125);
+      piece(forearm, 3, WHITE, 0, -forearmLen + 0.04, 0, 0.112, 0.06, 0.112); // CCM cuff
+      piece(forearm, 3, MAROON, 0, -forearmLen - 0.035, -0.015, 0.095, 0.105, 0.11); // padded hockey glove
+    }
+
+    // Composite Hockey Stick held in right hand (rendered only when Makar is skating/walking)
+    const { piece: sPiece, rod: sRod } = addBuilder('stick');
+    stickPivot.position.set(0, -forearmLen - 0.03, -0.02);
+    // Angled cleanly down & across front-left ice
+    sRod(stickPivot, [0.06, 0.42, -0.02], [-0.46, -0.92, -0.34], 0.015, '#23262c');
+    sPiece(stickPivot, 3, WHITE, 0.04, 0.37, -0.02, 0.036, 0.11, 0.036); // white handle tape
+    sPiece(stickPivot, 3, '#f2eee4', -0.58, -0.95, -0.36, 0.27, 0.065, 0.024).rotation.y = 0.22; // taped curved blade
+  }
+
+  // =========================================================================
+  // 3) CADY COLEMAN (NASA White EMU Spacesuit, PLSS Backpack, Gold-trimmed EVA Helmet)
+  // =========================================================================
+  {
+    const { piece, rod } = addBuilder('cady');
+    const SUIT = '#f1f3f6';
+    const SUIT_RING = '#c6cdd6';
+    const GOLD_VISOR = '#d49a22';
+    const SKIN = '#d8a280';
+    const HAIR = '#4a3121';
+    const NASA_RED = '#cc2a28';
+    const NASA_BLUE = '#1d448f';
+
+    // Puffy EMU torso + silver neck disconnect ring + chest Display & Control Module (DCM)
+    piece(torso, 0, SUIT, 0, 0.25, 0, 0.225, 0.295, 0.165);
+    piece(torso, 3, SUIT_RING, 0, 0.05, 0, 0.38, 0.075, 0.26); // waist bearing ring
+    piece(torso, 1, '#a9b3be', 0, 0.47, -0.01, 0.135, 0.042, 0.135); // silver neck ring
+    piece(torso, 3, '#e1e5eb', 0, 0.26, -0.155, 0.235, 0.165, 0.065); // DCM chest pack
+    piece(torso, 3, NASA_RED, -0.07, 0.32, -0.188, 0.04, 0.022, 0.012);
+    piece(torso, 3, NASA_BLUE, 0.06, 0.195, -0.188, 0.06, 0.022, 0.012);
+    // Large chunky PLSS Life-Support Backpack + red stripe + top comms antenna
+    piece(torso, 3, '#eceff3', 0, 0.29, 0.205, 0.34, 0.45, 0.175);
+    piece(torso, 3, NASA_RED, -0.125, 0.47, 0.215, 0.07, 0.05, 0.18); // iconic red PLSS stripe (02-eva-spacesuit.jpg!)
+    piece(torso, 1, '#9aa3ad', 0.13, 0.57, 0.23, 0.012, 0.16, 0.012); // comms antenna
+    piece(torso, 3, '#c8cfd7', -0.08, 0.07, 0.24, 0.075, 0.06, 0.06); // left EVA thruster nozzle
+    piece(torso, 3, '#c8cfd7', 0.08, 0.07, 0.24, 0.075, 0.06, 0.06); // right EVA thruster nozzle
+
+    // Cady's face + short chestnut hair inside wide NASA white EVA helmet + metallic gold visor arc
+    piece(headGroup, 1, SKIN, 0, -0.05, 0, 0.062, 0.10, 0.062);
+    piece(headGroup, 0, SKIN, 0, 0.10, -0.01, 0.124, 0.14, 0.128);
+    piece(headGroup, 0, HAIR, 0, 0.145, -0.005, 0.132, 0.095, 0.124); // short layered brown hair
+    for (const s of [-1, 1]) {
+      piece(headGroup, 0, '#2a221b', s * 0.042, 0.112, -0.122, 0.015, 0.017, 0.012);
+      piece(headGroup, 3, HAIR, s * 0.042, 0.136, -0.121, 0.032, 0.008, 0.010);
+    }
+    piece(headGroup, 0, '#c08260', 0, 0.086, -0.133, 0.016, 0.018, 0.016);
+    piece(headGroup, 3, '#a85950', 0, 0.042, -0.123, 0.042, 0.012, 0.010);
+    // White outer EVA pressure helmet shell + gold sun-shield brow visor + dark side camera/lights
+    piece(headGroup, 0, '#f4f5f8', 0, 0.135, 0.025, 0.195, 0.195, 0.185);
+    piece(headGroup, 0, GOLD_VISOR, 0, 0.185, -0.045, 0.175, 0.105, 0.145); // lifted gold EVA sun visor
+    for (const s of [-1, 1]) piece(headGroup, 3, '#7b828c', s * 0.195, 0.13, -0.02, 0.025, 0.06, 0.07);
+
+    // Segmented pressurized arms/legs, US flag shoulder patch, EMU gloves & heavy lunar boots
+    for (const [i, leg] of legs.entries()) {
+      const side = i === 0 ? -1 : 1;
+      const shin = shins[i]!;
+      rod(leg, [0, 0, 0], [0, -thighLen, 0], 0.096, SUIT);
+      piece(leg, 3, NASA_RED, side * 0.096, -0.18, 0, 0.025, 0.11, 0.06); // commander red stripe
+      piece(leg, 0, SUIT_RING, 0, -thighLen, 0, 0.088, 0.075, 0.088); // knee bellow ring
+      rod(shin, [0, 0, 0], [0, -shinLen, 0], 0.085, SUIT);
+      piece(shin, 3, '#dce1e8', 0, -shinLen - 0.035, -0.04, 0.132, 0.085, 0.245); // EMU boot
+      piece(shin, 3, '#848c96', 0, -shinLen - 0.086, -0.04, 0.136, 0.028, 0.252); // heavy tread sole
+
+      const arm = arms[i]!;
+      const forearm = forearms[i]!;
+      piece(arm, 0, SUIT, 0, 0, 0, 0.088, 0.088, 0.088);
+      if (side === -1) piece(arm, 3, NASA_BLUE, -0.086, -0.08, 0, 0.015, 0.055, 0.085); // US flag shoulder patch
+      rod(arm, [0, 0, 0], [0, -upperArmLen, 0], 0.076, SUIT);
+      piece(arm, 0, SUIT_RING, 0, -upperArmLen, 0, 0.072, 0.068, 0.072);
+      rod(forearm, [0, 0, 0], [0, -forearmLen, 0], 0.068, SUIT);
+      piece(forearm, 1, SUIT_RING, 0, -forearmLen + 0.015, 0, 0.066, 0.032, 0.066); // wrist disconnect ring
+      piece(forearm, 0, '#e5e9ef', 0, -forearmLen - 0.042, -0.01, 0.056, 0.068, 0.048); // bulky EMU glove
+    }
+  }
+
+  // =========================================================================
+  // 4) UMASS FOOTBALL PLAYER #13 (Auto-equipped on McGuirk Field: helmet, pads, jersey)
+  // =========================================================================
+  {
+    const { piece, rod } = addBuilder('football');
+    const SKIN = '#c88c65';
+
+    // Broad sculpted shoulder pads under maroon jersey + crisp white collar
+    piece(torso, 3, MAROON, 0, 0.26, 0, 0.36, 0.38, 0.296); // jersey body (badges sit flush at +-0.156)
+    piece(torso, 3, MAROON, 0, 0.42, 0, 0.56, 0.135, 0.315); // wide athletic shoulder pads!
+    piece(torso, 3, WHITE, 0, 0.47, -0.145, 0.15, 0.038, 0.025); // crisp white collar
+
+    // UMass Maroon Football Helmet with double white center stripes & maroon wire facemask
+    piece(headGroup, 1, SKIN, 0, -0.05, 0, 0.068, 0.11, 0.068);
+    piece(headGroup, 0, SKIN, 0, 0.095, 0, 0.135, 0.145, 0.135);
+    piece(headGroup, 0, MAROON, 0, 0.142, 0.008, 0.172, 0.168, 0.174); // hard football helmet shell
+    // Double white helmet racing stripes over crown -> back
+    piece(headGroup, 3, WHITE, -0.024, 0.165, 0.01, 0.020, 0.30, 0.33);
+    piece(headGroup, 3, WHITE, 0.024, 0.165, 0.01, 0.020, 0.30, 0.33);
+    // White UMass side decal bars & maroon wire facemask cage + chinstrap
+    for (const s of [-1, 1]) {
+      piece(headGroup, 3, WHITE, s * 0.166, 0.15, 0.01, 0.016, 0.055, 0.11); // helmet UMass side script emblem
+    }
+    piece(headGroup, 3, DARK_MAROON, 0, 0.078, -0.172, 0.175, 0.016, 0.022); // top cage bar
+    piece(headGroup, 3, DARK_MAROON, 0, 0.036, -0.174, 0.165, 0.016, 0.022); // bottom cage bar
+    for (const x of [-0.078, -0.028, 0.028, 0.078]) {
+      piece(headGroup, 3, DARK_MAROON, x, 0.056, -0.174, 0.014, 0.068, 0.016); // vertical cage bars
+    }
+    piece(headGroup, 3, WHITE, 0, 0.002, -0.145, 0.095, 0.035, 0.045); // chinstrap cup
+
+    // White football pants w/ double maroon stripes, padded shoulders, white gloves & black cleats
+    for (const [i, leg] of legs.entries()) {
+      const side = i === 0 ? -1 : 1;
+      const shin = shins[i]!;
+      rod(leg, [0, 0, 0], [0, -thighLen, 0], 0.092, WHITE);
+      piece(leg, 3, MAROON, side * 0.088, -0.19, 0, 0.018, 0.36, 0.036); // double pant stripes
+      piece(leg, 0, WHITE, 0, -thighLen, 0, 0.082, 0.082, 0.082); // knee pad
+      rod(shin, [0, 0, 0], [0, -shinLen, 0], 0.066, WHITE);
+      piece(shin, 3, BLACK, 0, -shinLen - 0.04, -0.04, 0.115, 0.082, 0.235); // cleats
+      piece(shin, 3, WHITE, side * 0.056, -shinLen - 0.04, -0.03, 0.012, 0.025, 0.10); // cleat stripe
+
+      const arm = arms[i]!;
+      const forearm = forearms[i]!;
+      piece(arm, 0, MAROON, 0, 0, 0, 0.092, 0.086, 0.088); // broad shoulder sleeve
+      piece(arm, 3, WHITE, 0, -0.08, 0, 0.145, 0.018, 0.145); // jersey double sleeve stripe 1
+      piece(arm, 3, WHITE, 0, -0.115, 0, 0.145, 0.018, 0.145); // jersey double sleeve stripe 2
+      rod(arm, [0, 0, 0], [0, -upperArmLen, 0], 0.062, SKIN);
+      piece(arm, 0, SKIN, 0, -upperArmLen, 0, 0.054, 0.054, 0.054);
+      rod(forearm, [0, 0, 0], [0, -forearmLen, 0], 0.050, SKIN);
+      piece(forearm, 3, WHITE, 0, -forearmLen + 0.025, 0, 0.095, 0.035, 0.095); // wrist tape
+      piece(forearm, 0, WHITE, 0, -forearmLen - 0.04, -0.01, 0.048, 0.060, 0.042); // receiver gloves
+    }
+  }
+
+  // =========================================================================
+  // 5) SHARED BEER BOTTLE & COMMUTER BICYCLE
+  // =========================================================================
+  {
+    const { piece } = addBuilder('beer');
+    beerPivot.position.set(0, -forearmLen - 0.045, -0.025);
+    piece(beerPivot, 1, '#8c4814', 0, 0.010, 0, 0.032, 0.105, 0.032);
+    piece(beerPivot, 1, CREAM, 0, 0.012, 0, 0.0335, 0.046, 0.0335);
+    piece(beerPivot, 1, MAROON, 0, 0.012, 0, 0.0342, 0.016, 0.0342);
+    piece(beerPivot, 0, '#8c4814', 0, 0.062, 0, 0.032, 0.038, 0.032);
+    piece(beerPivot, 1, '#9e541a', 0, 0.102, 0, 0.013, 0.072, 0.013);
+    piece(beerPivot, 1, '#d4a240', 0, 0.141, 0, 0.0155, 0.012, 0.0155);
+  }
+
+  const crank = new Group();
+  crank.position.set(0, 0.32, 0);
+  bike.add(crank);
+  let bikeHex: string = FALL_BIKE_COLORS[Math.floor(Math.random() * FALL_BIKE_COLORS.length)]!;
+  {
+    const { piece, rod } = addBuilder('bike');
+    piece(crank, 1, '#b8b4aa', 0.045, 0, 0, 0.095, 0.016, 0.095).rotation.z = Math.PI / 2;
+    rod(crank, [-0.14, -0.14, 0], [-0.14, 0, 0], 0.018, '#a4a098');
+    rod(crank, [0.14, 0, 0], [0.14, 0.14, 0], 0.018, '#a4a098');
+    piece(crank, 3, '#33302b', -0.19, -0.14, 0, 0.095, 0.026, 0.07);
+    piece(crank, 3, '#33302b', 0.19, 0.14, 0, 0.095, 0.026, 0.07);
+
+    const frameTubes: [number[], number[], number][] = [
+      [[0, 0.35, 0.56], [0, 0.32, 0], 0.022],
+      [[0, 0.35, 0.56], [0, 0.78, 0.17], 0.020],
+      [[0, 0.78, 0.17], [0, 0.32, 0], 0.027],
+      [[0, 0.32, 0], [0, 0.76, -0.46], 0.029],
+      [[0, 0.78, 0.17], [0, 0.83, -0.45], 0.026],
+      [[0, 0.85, -0.45], [0, 0.72, -0.47], 0.031],
+    ];
+    for (const [a, b, r] of frameTubes) rod(bike, a, b, r, bikeHex, true);
+    rod(bike, [0, 0.78, 0.17], [0, 0.88, 0.19], 0.017, '#c2beb2');
+    piece(bike, 0, '#6a402c', 0, 0.90, 0.18, 0.105, 0.048, 0.165);
+    piece(bike, 3, '#2d2d2b', 0, 0.74, 0.56, 0.14, 0.022, 0.36);
+    rod(bike, [0.06, 0.36, 0.56], [0.06, 0.74, 0.66], 0.009, '#44423f');
+    rod(bike, [-0.06, 0.36, 0.56], [-0.06, 0.74, 0.66], 0.009, '#44423f');
+    piece(bike, 3, bikeHex, 0, 0.69, 0.45, 0.075, 0.022, 0.28, true).rotation.x = -0.35;
+
+    rod(bars, [0, 0.35, 0], [0, 0.72, 0.09], 0.024, bikeHex, true);
+    rod(bars, [-0.04, 0.35, 0], [-0.015, 0.71, 0.09], 0.017, bikeHex, true);
+    rod(bars, [0.04, 0.35, 0], [0.015, 0.71, 0.09], 0.017, bikeHex, true);
+    piece(bars, 3, bikeHex, 0, 0.70, 0.05, 0.075, 0.022, 0.24, true).rotation.x = 0.32;
+    rod(bars, [0, 0.72, 0.09], [0, 0.98, 0.12], 0.019, '#c6c2b6');
+    rod(bars, [-0.26, 0.97, 0.13], [0.26, 0.97, 0.13], 0.021, '#c6c2b6');
+    rod(bars, [-0.28, 0.97, 0.15], [-0.18, 0.97, 0.13], 0.027, '#5c3826');
+    rod(bars, [0.28, 0.97, 0.15], [0.18, 0.97, 0.13], 0.027, '#5c3826');
+    piece(bars, 0, '#d8d4c6', -0.14, 1.00, 0.12, 0.024, 0.022, 0.024);
+    piece(bars, 1, '#26282b', 0, 0.79, -0.05, 0.028, 0.06, 0.028).rotation.x = Math.PI / 2;
+    piece(bars, 0, '#ffe8aa', 0, 0.79, -0.08, 0.026, 0.026, 0.015);
+
+    const basket = new Group();
+    basket.position.set(0, 0.85, -0.10);
+    bars.add(basket);
+    piece(basket, 3, '#a47949', 0, -0.09, 0, 0.27, 0.024, 0.20);
+    piece(basket, 3, '#b58752', 0, 0, -0.095, 0.28, 0.17, 0.022);
+    piece(basket, 3, '#b58752', 0, 0, 0.095, 0.28, 0.17, 0.022);
+    piece(basket, 3, '#9a6e41', -0.135, 0, 0, 0.022, 0.17, 0.20);
+    piece(basket, 3, '#9a6e41', 0.135, 0, 0, 0.022, 0.17, 0.20);
+    piece(basket, 3, '#7b5530', 0, 0.09, 0, 0.30, 0.022, 0.22);
+    piece(basket, 3, MAROON, -0.04, 0.04, 0.01, 0.14, 0.13, 0.04).rotation.z = 0.18;
+    piece(basket, 0, '#c83424', 0.07, 0.09, -0.02, 0.042, 0.042, 0.042);
+
+    for (const wheel of wheels) {
+      piece(wheel, 2, '#242522', 0, 0, 0, 1, 1, 1).rotation.y = Math.PI / 2;
+      piece(wheel, 2, '#b9b6ac', 0, 0, 0, 0.87, 0.87, 0.55).rotation.y = Math.PI / 2;
+      piece(wheel, 1, '#9e9b91', 0, 0, 0, 0.032, 0.09, 0.032).rotation.z = Math.PI / 2;
+      for (let i = 0; i < 8; i++) {
+        const y = 0.28 * Math.cos((i * Math.PI) / 8),
+          z = 0.28 * Math.sin((i * Math.PI) / 8);
+        rod(wheel, [0, -y, -z], [0, y, z], 0.0055, '#c6c3b6');
+      }
+    }
+  }
+
+  // Keep the 4 InstancedMesh batches at indices 0..3 for shadow/test invariance.
   const meshes = parts.map((items, i) => {
     const mesh = new InstancedMesh(geometries[i]!, material, items.length);
-    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
     mesh.frustumCulled = false;
     return mesh;
   });
+  const badges = createCharacterBadges();
   const model = new Group();
   model.add(...meshes);
+  if (badges) model.add(...badges.meshes);
 
   let previousMode: boolean | undefined;
   let previousBeer: boolean | undefined;
+  let previousChar: CharacterId | undefined;
   let colorDirty = true;
 
   function randomizeBikeColor() {
@@ -309,12 +525,10 @@ export function createAvatar() {
     colorDirty = true;
   }
 
-  // Reusable math vectors for 2-bone leg IK and handlebar arm aim on the bike.
   const hipWorld = new Vector3();
   const gripTarget = new Vector3();
   const shoulderWorld = new Vector3();
   const armDelta = new Vector3();
-  const downAxis = new Vector3(0, -1, 0);
 
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
   const smoothstep = (t: number) => {
@@ -323,14 +537,29 @@ export function createAvatar() {
   };
 
   function animate(input: AvatarPoseInput) {
-    const { riding, phase, steer, lean, strideAmp, sprinting, airHeight, airPitch, landDip } = input;
+    const {
+      character,
+      riding,
+      phase,
+      steer,
+      lean,
+      strideAmp,
+      sprinting,
+      airHeight,
+      airPitch,
+      landDip,
+      transformSpin = 0,
+      transformPop = 0,
+    } = input;
     const hasBeer = Boolean(input.hasBeer);
     const grab = Math.max(0, Math.min(1, input.grabAnim ?? 0));
     const drink = Math.max(0, Math.min(1, input.drinkAnim ?? 0));
     const finish = Math.max(0, Math.min(1, input.drinkFinish ?? 0));
     const showBeer = hasBeer || (grab > 0.22 && grab < 1) || drink > 0;
+    const showStick = character === 'makar' && !riding && !showBeer;
     const airborne = airHeight > 0.02;
 
+    root.scale.setScalar(0.91 * (1 + 0.16 * transformPop));
     const grabBell = grab > 0 ? Math.sin(Math.PI * smoothstep(grab)) : 0;
     const drinkBlend = drink > 0 ? smoothstep(drink / 0.34) : finish > 0 ? 1 - smoothstep(finish) : 0;
     const pourBlend = drink > 0 ? smoothstep((drink - 0.24) / 0.32) : finish > 0 ? Math.max(0, 1 - finish * 2.2) : 0;
@@ -340,7 +569,7 @@ export function createAvatar() {
       const crouch = sprinting ? -0.34 : -0.18;
       const standBoost = (sprinting ? 0.045 : 0) + (airborne ? 0.06 : 0) - landDip * 0.45;
       body.position.set(0, standBoost + Math.sin(phase * 0.9) * (sprinting ? 0.022 : 0.010), 0.19);
-      body.rotation.set(0, 0, 0);
+      body.rotation.set(0, transformSpin, 0);
       torso.rotation.set(crouch + airPitch * 0.3 + 0.08 * pourBlend - 0.12 * grabBell, 0.14 * grabBell, 0);
       headGroup.rotation.set(-crouch * 0.65 + 0.40 * pourBlend - 0.12 * grabBell + gulpBob, -0.08 * grabBell, 0);
 
@@ -351,7 +580,6 @@ export function createAvatar() {
       const crankAngle = -phase * 0.45;
       crank.rotation.x = crankAngle;
 
-      // 2-bone leg IK onto the actual spinning pedals.
       root.updateMatrixWorld(true);
       for (const [i, leg] of legs.entries()) {
         const side = i === 0 ? -1 : 1;
@@ -365,19 +593,16 @@ export function createAvatar() {
         const kneeInterior = Math.acos(Math.max(-1, Math.min(1, cosKnee)));
         const cosHipOffset = (thighLen * thighLen + dist * dist - shinLen * shinLen) / (2 * thighLen * dist);
         const hipOffset = Math.acos(Math.max(-1, Math.min(1, cosHipOffset)));
-        // Target angle measured forward (-Z) from straight down (-Y).
         const toPedal = Math.atan2(-dz, -dy);
         leg.rotation.set(toPedal + hipOffset, 0, 0);
         shins[i]!.rotation.set(-(Math.PI - kneeInterior), 0, 0);
       }
 
-      // Aim arms onto the turning handlebar grips (left hand stays on bars during one-handed drink/carry).
       torso.updateMatrixWorld(true);
       bars.updateMatrixWorld(true);
       for (const [i, arm] of arms.entries()) {
         const side = i === 0 ? -1 : 1;
         gripTarget.set(side * 0.23, 0.97, 0.13).applyMatrix4(bars.matrix);
-        // Convert grip target into torso space to find pitch/yaw from shoulder.
         shoulderWorld.copy(arm.position).applyMatrix4(torso.matrix).add(body.position);
         armDelta.subVectors(gripTarget, shoulderWorld);
         const reach = armDelta.length();
@@ -386,13 +611,45 @@ export function createAvatar() {
         const yawOut = Math.atan2(armDelta.x, Math.hypot(armDelta.y, armDelta.z));
         arm.rotation.set(pitchForward - bend * 0.48, 0, yawOut);
         forearms[i]!.rotation.set(bend, 0, 0);
-        void downAxis;
+      }
+    } else if (character === 'makar' && !airborne) {
+      // Cale Makar skating glide: lower crouch, rhythmic lateral skate push-offs & stick sweep.
+      const skateFreq = phase * 0.58;
+      const glideSide = Math.sin(skateFreq) * strideAmp;
+      const crouch = -(sprinting ? 0.28 : 0.14) * Math.max(0.35, strideAmp);
+      const bob = Math.abs(Math.sin(skateFreq)) * 0.025 * strideAmp;
+      body.position.set(0, bob - landDip * 0.5 + transformPop * 0.22, 0);
+      body.rotation.set(0, transformSpin, -glideSide * 0.12);
+      torso.rotation.set(
+        crouch + 0.10 * pourBlend - 0.14 * grabBell,
+        glideSide * (sprinting ? 0.18 : 0.11) + 0.16 * grabBell,
+        0,
+      );
+      headGroup.rotation.set(-crouch * 0.75 + 0.42 * pourBlend - 0.14 * grabBell + gulpBob, -torso.rotation.y * 0.55, -body.rotation.z * 0.6);
+      root.rotation.set(0, 0, 0);
+
+      for (const [i, leg] of legs.entries()) {
+        const opp = i === 0 ? 0 : Math.PI;
+        const side = i === 0 ? -1 : 1;
+        const stroke = Math.sin(skateFreq + opp);
+        const pushOut = Math.max(0, stroke) * strideAmp;
+        const reachFwd = Math.max(0, -stroke) * strideAmp;
+        leg.rotation.set(reachFwd * 0.52 - pushOut * 0.45 + landDip * 0.4, side * 0.18 * strideAmp, side * pushOut * 0.46);
+        shins[i]!.rotation.set(-(0.18 * strideAmp + reachFwd * 0.42 + landDip * 0.8), 0, 0);
+        if (i === 1) {
+          // Right arm cradles hockey stick low across body during glide.
+          arms[i]!.rotation.set(0.34 - glideSide * 0.18, 0.18, 0.12);
+          forearms[i]!.rotation.set(0.62, 0, 0);
+        } else {
+          arms[i]!.rotation.set(-strideAmp * 0.55 * stroke, 0, side * (0.10 + 0.16 * pushOut));
+          forearms[i]!.rotation.set(0.28 + strideAmp * 0.42, 0, 0);
+        }
       }
     } else {
       const bob = airborne ? 0 : Math.abs(Math.sin(phase)) * (sprinting ? 0.042 : 0.022) * strideAmp;
       const forwardLean = airborne ? -0.14 : -(sprinting ? 0.22 : 0.07) * strideAmp;
-      body.position.set(0, bob - landDip * 0.55, 0);
-      body.rotation.set(0, 0, 0);
+      body.position.set(0, bob - landDip * 0.55 + transformPop * 0.22, 0);
+      body.rotation.set(0, transformSpin, 0);
       torso.rotation.set(
         forwardLean + 0.10 * pourBlend - 0.14 * grabBell,
         Math.sin(phase) * (sprinting ? 0.14 : 0.07) * strideAmp + 0.16 * grabBell,
@@ -421,7 +678,6 @@ export function createAvatar() {
       }
     }
 
-    // Override right arm when grabbing, carrying, or chugging a beer (blends smoothly from idle/bike IK).
     if (showBeer || drinkBlend > 0 || grabBell > 0) {
       const baseRx = arms[1]!.rotation.x;
       const baseRy = arms[1]!.rotation.y;
@@ -472,18 +728,26 @@ export function createAvatar() {
       arms[1]!.rotation.set(armRx, armRy, armRz);
       forearms[1]!.rotation.set(foreRx, 0, 0);
 
-      // Keep the bottle upright during carry/run/bike, then tip smoothly to lips while chugging.
       const totalPitch = torso.rotation.x + armRx + foreRx;
       beerPivot.rotation.set(-totalPitch - 0.10 + 1.25 * pourBlend + gulpBob * 2.2, 0, 0);
     }
 
     root.updateMatrixWorld(true);
-    const updateColors = colorDirty || riding !== previousMode || showBeer !== previousBeer;
+    const updateColors =
+      colorDirty ||
+      riding !== previousMode ||
+      showBeer !== previousBeer ||
+      character !== previousChar;
     parts.forEach((items, i) => {
       const mesh = meshes[i]!;
       let n = 0;
       for (const part of items) {
-        if ((riding || !part.bikePart) && (showBeer || !part.beerPart)) {
+        const visible =
+          part.bucket === character ||
+          (part.bucket === 'bike' && riding) ||
+          (part.bucket === 'beer' && showBeer) ||
+          (part.bucket === 'stick' && showStick);
+        if (visible) {
           mesh.setMatrixAt(n, part.pose.matrixWorld);
           if (updateColors) mesh.setColorAt(n, part.color);
           n++;
@@ -493,9 +757,13 @@ export function createAvatar() {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor && updateColors) mesh.instanceColor.needsUpdate = true;
     });
+
+    badges?.update(character, torso.matrixWorld, headGroup.matrixWorld);
+
     colorDirty = false;
     previousMode = riding;
     previousBeer = showBeer;
+    previousChar = character;
   }
 
   return {
@@ -506,6 +774,7 @@ export function createAvatar() {
       meshes.forEach(m => m.dispose());
       geometries.forEach(g => g.dispose());
       material.dispose();
+      badges?.dispose();
     },
   };
 }

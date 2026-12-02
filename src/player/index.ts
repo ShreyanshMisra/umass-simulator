@@ -1,9 +1,19 @@
+/** Playable characters selectable in the ESC menu. */
+export type SelectableCharacterId = 'sam' | 'makar' | 'cady';
+
+/** All rendered character forms, including automatic McGuirk Stadium football gear. */
+export type CharacterId = SelectableCharacterId | 'football';
+
 /** Local meter coordinates: +x east, +z south, +y up. */
 export interface PlayerState {
   position: { x: number; y: number; z: number };
   velocity: { x: number; y: number; z: number };
   heading: number;
   mode: 'walk' | 'bike';
+  selectedCharacter: SelectableCharacterId;
+  character: CharacterId;
+  onFootballField: boolean;
+  stadiumPulse: number;
   drunkLevel: number;
   beers: number;
   carriedBeers: number;
@@ -15,6 +25,10 @@ export function createPlayerState(): PlayerState {
     velocity: { x: 0, y: 0, z: 0 },
     heading: 0,
     mode: 'walk',
+    selectedCharacter: 'sam',
+    character: 'sam',
+    onFootballField: false,
+    stadiumPulse: 0,
     drunkLevel: 0,
     beers: 0,
     carriedBeers: 0,

@@ -1,8 +1,10 @@
 import { Mesh, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { createDrunkPass } from './drunk-pass';
 import { createCampusMap, type MapTravelTarget } from '../ui/campus-map';
+import { createPauseMenu } from '../ui/pause-menu';
+import type { HudStateInput } from '../ui';
 import { createDiscovery } from '../world/discovery';
-import { createController } from '../player/controller';
+import { createController, DEFAULT_PITCH, UPWARD_SPAWN_PITCH } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
 import { mountDrunkOverlay } from '../ui/drunk-overlay';
 import { createSoundscape } from '../audio';
@@ -25,11 +27,21 @@ import { createPerfMonitor } from './perf';
 import { computeEffectiveDpr, createQualityScaler, QUALITY_LABELS } from './quality';
 import { mountTitle } from '../ui/title';
 
+export interface EngineMenuSync {
+  cycleTime: () => string | undefined;
+  cycleQuality: () => string | undefined;
+  toggleMute: () => boolean;
+  getTimeLabel: () => string;
+  getQualityLabel: () => string;
+  isMuted: () => boolean;
+}
+
 export function createEngine(
   container: HTMLElement,
-  updateHud?: (level: number, beers: number, carriedBeers?: number) => void,
+  updateHud?: (hud: HudStateInput) => void,
   onRecordChange?: (recording: boolean) => void,
   onContextLost?: (lost: boolean) => void,
+  menuSync?: EngineMenuSync,
 ) {
   const renderer = new WebGLRenderer({ antialias: true });
   const canvas = renderer.domElement;
@@ -93,6 +105,8 @@ export function createEngine(
   let discovery: ReturnType<typeof createDiscovery> | undefined;
   let map: ReturnType<typeof createCampusMap> | undefined;
   const mapOpen = () => map?.open === true;
+  let pauseMenu: ReturnType<typeof createPauseMenu> | undefined;
+  const menuOpen = () => pauseMenu?.open === true;
   let intro: ReturnType<typeof createIntro> | undefined;
   let title: ReturnType<typeof mountTitle> | undefined;
   const introActive = () => intro !== undefined && intro.phase !== 'done';
@@ -112,10 +126,16 @@ export function createEngine(
     setRecording(!recording);
   }
   function toggleMap() {
-    if (!map || !player || introActive() || bar?.blackoutActive || recording) return;
+    if (!map || !player || introActive() || bar?.blackoutActive || recording || menuOpen()) return;
     player.resetInput();
     map.update(player.pos.x, player.pos.z, player.state.heading);
     map.toggle();
+  }
+  function toggleMenu() {
+    if (!pauseMenu || !player || introActive() || bar?.blackoutActive || recording || mapOpen()) return;
+    player.resetInput();
+    pauseMenu.toggle();
+    requestRender();
   }
   function fastTravel(target: MapTravelTarget) {
     if (!player || introActive() || bar?.blackoutActive) return;
@@ -125,7 +145,8 @@ export function createEngine(
     // Look toward the chosen landmark/bar if offset outside it, else toward Campus Pond.
     const lookTarget: Point = Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45];
     const heading = Math.atan2(lookTarget[0] - tx, tz - lookTarget[1]);
-    player.teleport(tx, tz, heading);
+    const initialPitch = /(du-bois|old-chapel|campus-pond)/i.test(target.id) ? UPWARD_SPAWN_PITCH : DEFAULT_PITCH;
+    player.teleport(tx, tz, heading, initialPitch);
     if (map?.open) map.toggle();
     discovery?.update(tx, tz);
     bar?.update(0);
@@ -135,10 +156,10 @@ export function createEngine(
   function mapKey(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
         event.target instanceof HTMLInputElement) return;
-    if (map && event.code === 'KeyM' && !recording) {
+    if (map && event.code === 'KeyM' && !recording && !menuOpen()) {
       event.preventDefault();
       toggleMap();
-    } else if (event.code === 'KeyR' && !introActive() && !mapOpen()) {
+    } else if (event.code === 'KeyR' && !introActive() && !mapOpen() && !menuOpen()) {
       event.preventDefault();
       toggleRecord();
     } else if (event.key === 'Escape') {
@@ -148,6 +169,9 @@ export function createEngine(
       } else if (recording) {
         event.preventDefault();
         setRecording(false);
+      } else if (pauseMenu && !introActive() && !bar?.blackoutActive) {
+        event.preventDefault();
+        toggleMenu();
       }
     }
   }
@@ -214,7 +238,7 @@ export function createEngine(
       intro.afterRender();
       return;
     }
-    if (mapOpen()) {
+    if (mapOpen() || menuOpen()) {
       requestRender();
       return;
     }
@@ -222,7 +246,9 @@ export function createEngine(
     player.update(dt);
     geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
     if (!bar?.blackoutActive) discovery?.update(player.pos.x, player.pos.z);
-    updateHud?.(player.state.drunkLevel, player.state.beers, player.state.carriedBeers);
+    const { drunkLevel, beers, carriedBeers, onFootballField, stadiumPulse, velocity } = player.state;
+    const motionIntensity = onFootballField ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0) : 0;
+    updateHud?.({ drunkLevel, beers, carriedBeers, onFootballField, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
     draw(player.pos);
   }
@@ -269,10 +295,11 @@ export function createEngine(
     renderer, scene, camera, soundscape,
     debugView,
     toggleMap,
+    toggleMenu,
     toggleRecord,
-    toggleBike: () => { if (!mapOpen() && !introActive()) player?.toggleBike(); },
-    toggleView: () => { if (!mapOpen() && !introActive()) player?.toggleView(); },
-    hop: () => { if (!mapOpen() && !introActive()) player?.hop(); },
+    toggleBike: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
+    toggleView: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleView(); },
+    hop: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.hop(); },
     cycleTimeOfDay: () => {
       const tod = lighting.cycleTimeOfDay();
       requestRender();
@@ -325,8 +352,8 @@ export function createEngine(
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
         player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
-          () => mapOpen() || introActive());
-        scene.add(player.model);
+          () => mapOpen() || menuOpen() || introActive());
+        scene.add(player.model, player.trailMesh);
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
         title = mountTitle(container, startPlay);
@@ -337,12 +364,36 @@ export function createEngine(
           world.sampler.getTerrainHeight,
           soundscape,
           drunkOverlay,
-          mapOpen,
+          () => mapOpen() || menuOpen(),
           zones.landmarks,
         );
         scene.add(bar.object);
         discovery = createDiscovery(container, zones.discoveryZones ?? []);
         map = createCampusMap(container, data, discovery.discovered, fastTravel);
+        pauseMenu = createPauseMenu(container, {
+          getSelectedCharacter: () => player?.state.selectedCharacter ?? 'sam',
+          isOnFootballField: () => player?.state.onFootballField ?? false,
+          onSelectCharacter: (id) => {
+            player?.setCharacter(id);
+            player?.update(0);
+            requestRender();
+          },
+          onOpenMap: () => toggleMap(),
+          onRespawnPond: () => {
+            if (!player) return;
+            const spot = player.clearSpot(-20, -14, 40) ?? [-20, -14];
+            player.teleport(spot[0], spot[1], -1.18, UPWARD_SPAWN_PITCH);
+            player.update(0);
+            requestRender();
+          },
+          onCycleTime: () => menuSync?.cycleTime(),
+          onCycleQuality: () => menuSync?.cycleQuality(),
+          onToggleMute: () => menuSync?.toggleMute() ?? false,
+          getTimeLabel: () => menuSync?.getTimeLabel() ?? 'Golden',
+          getQualityLabel: () => menuSync?.getQualityLabel() ?? quality.label,
+          isMuted: () => menuSync?.isMuted() ?? false,
+          onClose: () => requestRender(),
+        });
       }
       lighting.invalidateShadows();
       perf.markTerrainReady();
@@ -360,6 +411,7 @@ export function createEngine(
       title?.dispose();
       intro?.dispose();
       map?.dispose();
+      pauseMenu?.dispose();
       discovery?.dispose();
       observer.disconnect();
       bar?.dispose();

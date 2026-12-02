@@ -18,7 +18,7 @@ import type { AudioSystem } from '../audio';
 import type { DrunkOverlay } from '../ui/drunk-overlay';
 import type { LandmarkAnchor } from '../world/geodata';
 import type { V3 } from '../world/landmarks/kit';
-import type { createController } from './controller';
+import { DEFAULT_PITCH, UPWARD_SPAWN_PITCH, type createController } from './controller';
 import { BLACKOUT_LEVEL, drinkBeer, drunkEffects, soberUp } from './drunk';
 
 type Controller = ReturnType<typeof createController>;
@@ -228,7 +228,8 @@ export function createBarInteractions(
       at = player.clearSpot(...choice.at) ?? [state.position.x, state.position.z];
     }
     const [x, z] = at;
-    player.teleport(x, z, Math.atan2(choice.look[0] - x, z - choice.look[1]));
+    const pitch = pick === 1 || pick === 2 ? UPWARD_SPAWN_PITCH : DEFAULT_PITCH;
+    player.teleport(x, z, Math.atan2(choice.look[0] - x, z - choice.look[1]), pitch);
     player.randomizeBikeColor();
     state.drunkLevel = 0;
     state.beers = 0;

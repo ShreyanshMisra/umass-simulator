@@ -57,8 +57,21 @@ test('walking, jogging, double-tap sprinting, cycling cruise/sprint, hops, braki
         assert.ok(Math.abs(player.pos.y - grade * player.pos.x) < 1e-6);
         key('keyup', 'KeyW');
         key('keydown', 'KeyS');
-        for (let i = 0; i < 180; i++) player.update(1 / 60);
-        assert.ok(Math.hypot(player.state.velocity.x, player.state.velocity.z) < 0.01);
+        let stopped = false;
+        for (let i = 0; i < 120; i++) {
+          player.update(1 / 60);
+          if (Math.hypot(player.state.velocity.x, player.state.velocity.z) < 0.01) { stopped = true; break; }
+        }
+        assert.ok(stopped, 'braking stops forward motion');
+        // Holding S after stopping backs the bike up very slowly to unstick.
+        for (let i = 0; i < 60; i++) player.update(1 / 60);
+        const revSpeed = Math.hypot(player.state.velocity.x, player.state.velocity.z);
+        assert.ok(revSpeed > 0.5 && revSpeed <= 1.65, `expected slow reverse speed, got ${revSpeed}`);
+        const fwdDot = player.state.velocity.x * Math.sin(player.state.heading)
+          - player.state.velocity.z * Math.cos(player.state.heading);
+        assert.ok(fwdDot < -0.5, 'reverse velocity points backward');
+        for (const child of player.model.children) assert.equal(child.receiveShadow, false);
+        key('keyup', 'KeyS');
         key('keydown', 'KeyV');
         player.update(1 / 60);
         assert.equal(player.model.visible, false);

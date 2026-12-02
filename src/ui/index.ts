@@ -6,6 +6,7 @@ export function mountTerrainUI(
   toggleMap: () => void,
   toggleRecord: () => void,
 ) {
+  container.querySelector('#boot-status')?.remove();
   const status = document.createElement('div');
   status.className = 'view-status';
   status.setAttribute('role', 'status');
@@ -74,12 +75,27 @@ export function mountTerrainUI(
   recHint.hidden = true;
   let recTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const lostCard = document.createElement('div');
+  lostCard.className = 'context-lost';
+  lostCard.setAttribute('role', 'alert');
+  lostCard.hidden = true;
+  const lostMsg = document.createElement('strong');
+  lostMsg.textContent = 'Graphics context lost';
+  const reloadBtn = document.createElement('button');
+  reloadBtn.type = 'button';
+  reloadBtn.textContent = '[ Reload ]';
+  reloadBtn.addEventListener('click', () => location.reload(), options);
+  lostCard.append(lostMsg, reloadBtn);
+
   hint.hidden = credit.hidden = true;
-  container.append(status, meter, hint, credit, recHint);
+  container.append(status, meter, hint, credit, recHint, lostCard);
   return {
     ready() {
       status.hidden = true;
       hint.hidden = credit.hidden = false;
+    },
+    setContextLost(lost: boolean) {
+      lostCard.hidden = !lost;
     },
     setRecording(active: boolean) {
       document.body.classList.toggle('recording', active);
@@ -121,6 +137,7 @@ export function mountTerrainUI(
       hint.remove();
       credit.remove();
       recHint.remove();
+      lostCard.remove();
     },
   };
 }

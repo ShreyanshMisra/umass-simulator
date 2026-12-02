@@ -1,0 +1,84 @@
+/**
+ * Headless pre-deploy boot check (inspired by docs/campus-simulator/references/checklist.md).
+ * Serves the built `dist/` bundle via Vite preview, verifies debug views and live play
+ * (biking + 9:16 recording mode + GPU-synced bench), and fails on any console/page/WebGL error.
+ *
+ *   npm run build && npm run check:boot
+ */
+import { fileURLToPath } from 'node:url';
+import { preview } from 'vite';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+
+async function chromium() {
+  try {
+    return (await import('playwright-core')).chromium;
+  } catch {
+    console.error('check-boot needs playwright-core');
+    process.exit(1);
+  }
+}
+
+const launcher = await chromium();
+const server = await preview({ root, preview: { port: 0, strictPort: false } });
+const address = server.httpServer.address();
+const port = typeof address === 'object' && address ? address.port : 4173;
+const browser = await launcher.launch({
+  ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+  args: ['--use-angle=metal', '--enable-unsafe-swiftshader'],
+});
+
+const errors: string[] = [];
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  page.on('pageerror', err => errors.push(`pageerror: ${err}`));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`); });
+
+  // 1. Check grading views stay under the <100 draw-call budget with all heroes loaded.
+  for (const view of ['pond_chapel', 'dubois', 'downtown_strip', 'aerial']) {
+    await page.goto(`http://localhost:${port}/?debugCam=1&view=${view}`);
+    await page.waitForFunction('window.__umass', undefined, { timeout: 60000 });
+    const stats = await page.evaluate(() => (window as unknown as {
+      __umass: { ready: Promise<void>; stats: () => { calls: number; triangles: number } };
+    }).__umass.ready.then(() => (window as unknown as {
+      __umass: { stats: () => { calls: number; triangles: number } };
+    }).__umass.stats()));
+    if (stats.calls >= 100) throw new Error(`${view}: ${stats.calls} draw calls exceeds 100 budget`);
+    console.log(`[boot] ${view}: calls=${stats.calls}, tris=${stats.triangles}`);
+  }
+
+  // 2. Boot normal play with ?perf=1, enter play, bike, run GPU bench, and toggle 9:16 mode.
+  await page.goto(`http://localhost:${port}/?perf=1`);
+  await page.waitForSelector('.title-play', { timeout: 60000 });
+  await page.click('.title-play');
+  await page.waitForTimeout(80);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(100);
+  await page.keyboard.press('KeyB');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(1000);
+  await page.keyboard.up('KeyW');
+
+  const bench = await page.evaluate(() => (window as unknown as {
+    __umassBench?: (n?: number) => { gpuMs: number; calls: number; triangles: number; glError: number };
+  }).__umassBench?.(30));
+  if (!bench) throw new Error('Missing __umassBench');
+  if (bench.glError !== 0) throw new Error(`WebGL error code: ${bench.glError}`);
+  if (bench.calls >= 100) throw new Error(`Play view ${bench.calls} draw calls exceeds 100 budget`);
+  console.log('[boot] bench(30):', bench);
+
+  await page.keyboard.press('KeyR');
+  await page.waitForTimeout(100);
+  const rec = await page.evaluate(() => {
+    const r = document.querySelector('#app')!.getBoundingClientRect();
+    return { active: document.body.classList.contains('recording'), ratio: Math.round((r.width / r.height) * 100) / 100 };
+  });
+  if (!rec.active || Math.abs(rec.ratio - 0.56) > 0.02) throw new Error(`Invalid 9:16 state: ${JSON.stringify(rec)}`);
+  await page.keyboard.press('Escape');
+
+  if (errors.length) throw new Error(`Runtime errors detected:\n${errors.join('\n')}`);
+  console.log('[boot] OK — 0 errors, GL clean, all budgets passed.');
+} finally {
+  await browser.close();
+  server.httpServer.close();
+}

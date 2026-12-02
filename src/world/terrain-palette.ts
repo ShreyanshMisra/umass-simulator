@@ -1,9 +1,32 @@
-import { Color, MeshLambertMaterial, Vector2, type Texture } from 'three';
+import { Color, DataTexture, LinearFilter, MeshLambertMaterial, RepeatWrapping, RGBAFormat, Vector2, type Texture } from 'three';
+import { patchHorizonFog } from '../engine/horizon-fog';
 
 function lattice(x: number, z: number): number {
   let seed = Math.imul(x, 374761393) + Math.imul(z, 668265263);
   seed = Math.imul(seed ^ (seed >>> 13), 1274126177);
   return ((seed ^ (seed >>> 16)) >>> 0) / 4294967295;
+}
+
+let sharedNoiseTexture: DataTexture | undefined;
+/** Tileable 256x256 value-noise texture replacing per-pixel procedural hashes in the ground fragment shader. */
+function getGrassNoiseTexture(): DataTexture {
+  if (sharedNoiseTexture) return sharedNoiseTexture;
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const value = Math.round(lattice(x, y) * 255);
+      const i = (y * size + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = value;
+      data[i + 3] = 255;
+    }
+  }
+  const texture = new DataTexture(data, size, size, RGBAFormat);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.minFilter = texture.magFilter = LinearFilter;
+  texture.needsUpdate = true;
+  sharedNoiseTexture = texture;
+  return texture;
 }
 
 /** Smooth, deterministic patches of hay, olive grass and autumn leaf litter. */
@@ -63,6 +86,7 @@ const vec3 = (hex: string) => {
 export function createGroundMaterial(ortho?: GroundOrthoRegion) {
   const material = new MeshLambertMaterial({ vertexColors: true });
   const uniforms = {
+    uGrassNoise: { value: getGrassNoiseTexture() },
     uOrtho: { value: null as Texture | null },
     uOrthoWeight: { value: 0 },
     uOrthoOrigin: { value: new Vector2(ortho?.xMin ?? 0, ortho?.zMin ?? 0) },
@@ -74,16 +98,9 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
       '#include <begin_vertex>', '#include <begin_vertex>\n vGroundXZ = position.xz;');
     shader.fragmentShader = `
       varying vec2 vGroundXZ;
-      float grassHash(vec2 p) {
-        vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
-        q += dot(q, q.yzx + 33.33);
-        return fract((q.x + q.y) * q.z);
-      }
+      uniform sampler2D uGrassNoise;
       float grassNoise(vec2 p) {
-        vec2 cell = floor(p), f = fract(p);
-        f = f*f*(3.0 - 2.0*f);
-        float n = mix(mix(grassHash(cell), grassHash(cell + vec2(1,0)), f.x),
-                      mix(grassHash(cell + vec2(0,1)), grassHash(cell + vec2(1,1)), f.x), f.y);
+        float n = texture2D(uGrassNoise, p / 256.0).r;
         vec2 width = fwidth(p);
         return (n - 0.5) * (1.0 - smoothstep(0.35, 1.4, max(width.x, width.y)));
       }
@@ -124,6 +141,7 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
   };
   // Core and far-ring materials share onBeforeCompile source but differ in shader.
   material.customProgramCacheKey = () => ortho ? 'ground-ortho' : 'ground';
+  patchHorizonFog(material);
   return Object.assign(material, {
     /** Supply the decoded aerial texture (north row first, no Y flip). */
     setOrtho(texture: Texture) {

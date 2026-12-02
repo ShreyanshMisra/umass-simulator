@@ -1,5 +1,6 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshLambertMaterial, ShapeUtils, Vector2, type Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { patchHorizonFog } from '../engine/horizon-fog';
 import { buildingAtlas } from './building-atlas';
 import type { BuildingFootprint, Point } from './geodata';
 
@@ -112,6 +113,7 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground){
     shader.fragmentShader='varying float vAtlasRow;\n'+shader.fragmentShader.replace('#include <map_fragment>',
       'vec2 tileUV=vec2(vMapUv.x,(7.0-vAtlasRow+mix(0.015625,0.984375,fract(vMapUv.y)))/8.0); diffuseColor*=textureGrad(map,tileUV,dFdx(vMapUv)*vec2(1.,0.125),dFdy(vMapUv)*vec2(1.,0.125));');
   };
+  patchHorizonFog(material);
   const chunks=new Map<string,BufferGeometry[]>();
   const originX=Math.min(...buildings.map(b=>b.polygon[0]![0]![0]));
   const originZ=Math.min(...buildings.map(b=>b.polygon[0]![0]![1]));

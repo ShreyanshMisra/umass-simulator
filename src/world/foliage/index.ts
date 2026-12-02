@@ -9,11 +9,13 @@ import {
   ShaderChunk,
   Vector3,
 } from 'three';
+import { patchHorizonFog } from '../../engine/horizon-fog';
 import type { Point } from '../geodata';
 import type { TerrainData } from '../load-terrain';
 import { autumnRandom, forestSites } from './placement';
 import { SPECIES, canopyColor } from './palette';
 import { createTreeGeometry } from './species';
+import { createGrassTufts } from './tufts';
 
 export function createFoliage(
   data: TerrainData,
@@ -44,6 +46,7 @@ export function createFoliage(
       `,
         );
   };
+  patchHorizonFog(material);
   const trees = forestSites(data, clearings).map((site) => {
     const pick = random();
     if (pick < 0.42) return { ...site, species: 'sugarMaple' };
@@ -117,6 +120,7 @@ export function createFoliage(
     `,
       );
   };
+  patchHorizonFog(leafMaterial);
   const leaves = new InstancedMesh(new PlaneGeometry(0.16, 0.09), leafMaterial, 640);
   leaves.name = 'Falling leaves';
   leaves.frustumCulled = false;
@@ -129,11 +133,14 @@ export function createFoliage(
     leaves.setColorAt(i, new Color().setHSL(0.015 + random() * 0.095, 0.84, 0.43));
   }
   group.add(leaves);
+  const tufts = createGrassTufts(data, ground, clearings, time);
+  group.add(tufts.mesh);
   return {
     group,
     update(seconds: number, target: Vector3, cameraPosition?: Vector3) {
       time.value = seconds;
       focus.value.copy(target);
+      tufts.update(target, cameraPosition);
       if (cameraPosition) {
         const overview = cameraPosition.y > 140;
         for (const cell of treeCells) {
@@ -146,6 +153,7 @@ export function createFoliage(
     dispose() {
       for (const geometry of geometries) geometry.dispose();
       for (const mesh of meshes) mesh.dispose();
+      tufts.dispose();
       leaves.geometry.dispose();
       leaves.dispose();
       material.dispose();

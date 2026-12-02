@@ -12,6 +12,7 @@
     "fetch:osm": "tsx scripts/fetch-osm.ts",
     "bake:world": "tsx scripts/bake-world.ts",
     "test": "tsx --test scripts/*.test.ts",
+    "check:boot": "tsx scripts/check-boot.ts",
     "snap:views": "tsx scripts/snap-views.ts",
     "upgrade:dem": "tsx scripts/upgrade-lidar-dem.ts",
     "enrich:lidar": "tsx scripts/enrich-lidar-heights.ts",

@@ -14,7 +14,7 @@ let engine: ReturnType<typeof createEngine> | undefined;
 
 async function start(mount: HTMLElement) {
   try {
-    engine = createEngine(mount, ui.update, ui.setRecording);
+    engine = createEngine(mount, ui.update, ui.setRecording, ui.setContextLost);
     const data = await loadTerrainData(controller.signal);
     if (controller.signal.aborted) return;
     engine.setTerrain(data);

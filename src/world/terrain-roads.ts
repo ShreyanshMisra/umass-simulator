@@ -1,4 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial } from 'three';
+import { patchHorizonFog } from '../engine/horizon-fog';
 import type { HeightmapMetadata, Point, RoadsPathsData } from './geodata';
 import type { TerrainSampler } from './terrain-sampler';
 
@@ -142,9 +143,9 @@ export function createRoadMeshes(roads: Road[], meta: HeightmapMetadata, sampler
     geometry.computeBoundingSphere();
     // Deterministic priorities keep crossings between unlike surfaces stable.
     const priority = { asphalt: 4, brick: 3, concrete: 2, dirt: 1 }[surface];
-    const material = new MeshLambertMaterial({
+    const material = patchHorizonFog(new MeshLambertMaterial({
       color: colors[surface], polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -priority,
-    });
+    }));
     const mesh = new Mesh(geometry, material);
     mesh.name = 'Paths - ' + surface;
     mesh.receiveShadow = true;

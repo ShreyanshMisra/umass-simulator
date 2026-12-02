@@ -11,13 +11,26 @@ export interface PerfSnapshot {
   textures: number;
   shadowUpdates: number;
   firstFrameMs: number | null;
+  glError: number;
+}
+
+export interface BenchResult {
+  gpuMs: number;
+  calls: number;
+  triangles: number;
+  glError: number;
 }
 
 /**
- * Lightweight `?perf=1` profiler (roadmap Task 6.2).
+ * Lightweight `?perf=1` profiler + GPU-synced `window.__umassBench(n)` (roadmap Task 6.2).
  * Inactive unless `?perf=1` is present in the URL query string.
  */
-export function createPerfMonitor(container: HTMLElement, renderer: WebGLRenderer, search = location.search) {
+export function createPerfMonitor(
+  container: HTMLElement,
+  renderer: WebGLRenderer,
+  renderOnce?: () => void,
+  search = location.search,
+) {
   const enabled = new URLSearchParams(search).get('perf') === '1';
   if (!enabled) {
     return {
@@ -46,11 +59,26 @@ export function createPerfMonitor(container: HTMLElement, renderer: WebGLRendere
   let lastLog = windowStart;
   let latest: PerfSnapshot = {
     fps: 0, frameMs: 0, calls: 0, triangles: 0, points: 0, lines: 0,
-    geometries: 0, textures: 0, shadowUpdates: 0, firstFrameMs: null,
+    geometries: 0, textures: 0, shadowUpdates: 0, firstFrameMs: null, glError: 0,
   };
+
+  function bench(count = 60): BenchResult {
+    const gl = renderer.getContext();
+    const px = new Uint8Array(4);
+    const run = renderOnce ?? (() => {});
+    run();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const t0 = performance.now();
+    for (let i = 0; i < count; i++) run();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const gpuMs = Math.round(((performance.now() - t0) / count) * 100) / 100;
+    const { calls, triangles } = renderer.info.render;
+    return { gpuMs, calls, triangles, glError: gl.getError() };
+  }
 
   Object.assign(window, {
     __umassPerf: () => latest,
+    __umassBench: bench,
   });
 
   return {
@@ -82,8 +110,10 @@ export function createPerfMonitor(container: HTMLElement, renderer: WebGLRendere
         textures: memory.textures,
         shadowUpdates,
         firstFrameMs,
+        glError: latest.glError,
       };
       if (elapsed >= 500) {
+        latest.glError = renderer.getContext().getError();
         hud.textContent =
           `FPS ${latest.fps} (${latest.frameMs.toFixed(1)} ms)\n` +
           `Calls ${latest.calls} | Tris ${(latest.triangles / 1000).toFixed(0)}k\n` +
@@ -100,7 +130,8 @@ export function createPerfMonitor(container: HTMLElement, renderer: WebGLRendere
     snapshot: () => latest,
     dispose() {
       hud.remove();
-      delete (window as { __umassPerf?: unknown }).__umassPerf;
+      delete (window as { __umassPerf?: unknown; __umassBench?: unknown }).__umassPerf;
+      delete (window as { __umassPerf?: unknown; __umassBench?: unknown }).__umassBench;
     },
   };
 }

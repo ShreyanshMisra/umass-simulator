@@ -2,6 +2,7 @@ import {
   BufferGeometry, Color, Float32BufferAttribute, FramebufferTexture, Group, LinearFilter,
   Matrix4, Mesh, ShaderMaterial, ShapeUtils, Vector2, Vector3,
 } from 'three';
+import { HORIZON_FOG_GLSL, HORIZON_FOG_UNIFORMS } from '../engine/horizon-fog';
 import { sampleHeight } from './elevation';
 import type { TerrainData } from './load-terrain';
 import { createBankFires } from './pond-fires';
@@ -31,22 +32,26 @@ function createWater(data: TerrainData) {
   const time = { value: 0 };
   const material = new ShaderMaterial({
     // Draw after opaque scenery and the sky, before transparent embers and leaves.
-    transparent: true, toneMapped: false,
+    transparent: true, toneMapped: true,
     uniforms: {
+      ...HORIZON_FOG_UNIFORMS,
       time, campus: { value: null }, captured: { value: 0 },
       viewProjection: { value: new Matrix4() },
       shoreCenter: { value: min.clone().add(max).multiplyScalar(0.5) },
       shoreRadii: { value: max.clone().sub(min).multiplyScalar(0.5).addScalar(16) },
-      skyHorizon: { value: new Color('#e7c8b6') }, skyBlue: { value: new Color('#8daacb') },
+      skyHorizon: HORIZON_FOG_UNIFORMS.uFogHorizonSun, skyBlue: { value: new Color('#8daacb') },
     },
     vertexShader: `
       varying vec3 world;
+      varying vec3 vFogWorldPos;
       void main() {
         world = (modelMatrix * vec4(position, 1.)).xyz;
+        vFogWorldPos = world;
         gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.);
       }`,
     fragmentShader: `
       #include <common>
+      ${HORIZON_FOG_GLSL}
       uniform float time, captured;
       uniform sampler2D campus;
       uniform mat4 viewProjection;
@@ -64,7 +69,7 @@ function createWater(data: TerrainData) {
                                      .011 * swell + (.023 * ripple + .01 * chop) * detail));
         vec3 eye = normalize(cameraPosition - world);
         vec3 ray = reflect(-eye, normal);
-        vec3 sky = mix(skyHorizon, skyBlue, smoothstep(.02, .55, ray.y));
+        vec3 sky = mix(horizonFogColor(ray), skyBlue, smoothstep(.02, .55, ray.y));
         // Intersect the reflected ray with an oval just behind the mapped bank.
         // Reproject that point into the opaque scene, which includes the actual chapel and trees.
         vec2 origin = (p - shoreCenter) / shoreRadii;
@@ -85,7 +90,9 @@ function createWater(data: TerrainData) {
         vec3 water = mix(vec3(.042, .102, .101), reflection * vec3(.91,.97,.99), fresnel);
         float sun = pow(max(0., dot(ray, normalize(vec3(-.812,.259,.523)))), 310.);
         water += vec3(1., .64, .27) * sun * (.32 + .2 * ripple * detail);
+        water = applyHorizonFog(water, vFogWorldPos);
         gl_FragColor = vec4(water, 1.);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });

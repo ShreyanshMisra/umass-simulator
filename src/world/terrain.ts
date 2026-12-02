@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, type Texture } from 'three';
 import type { HeightmapMetadata, Point, RoadsPathsData } from './geodata';
 import { createGroundMaterial, terrainColor } from './terrain-palette';
 import { createRoadMeshes } from './terrain-roads';
@@ -96,6 +96,53 @@ function cutGround(geometry: BufferGeometry, cutouts: Point[][]) {
   geometry.setIndex(indices);
 }
 
+/** Split a large terrain geometry into a `cols × rows` spatial grid of compact meshes sharing one material. */
+function splitTerrainChunks(geometry: BufferGeometry, meta: HeightmapMetadata, material: ReturnType<typeof createGroundMaterial>,
+  cols = 4, rows = 4): Mesh[] {
+  const pos = geometry.getAttribute('position'), norm = geometry.getAttribute('normal'), col = geometry.getAttribute('color');
+  const index = geometry.getIndex()!;
+  const spanX = Math.max(1, meta.stepX * (meta.width - 1)), spanZ = Math.max(1, meta.stepZ * (meta.height - 1));
+  const buckets = Array.from({ length: cols * rows }, () => ({
+    positions: [] as number[], normals: [] as number[], colors: [] as number[], indices: [] as number[],
+    remap: new Map<number, number>(),
+  }));
+  for (let t = 0; t < index.count; t += 3) {
+    const ids = [index.getX(t), index.getX(t + 1), index.getX(t + 2)] as const;
+    const cx = (pos.getX(ids[0]) + pos.getX(ids[1]) + pos.getX(ids[2])) / 3;
+    const cz = (pos.getZ(ids[0]) + pos.getZ(ids[1]) + pos.getZ(ids[2])) / 3;
+    const bx = Math.min(cols - 1, Math.max(0, Math.floor(((cx - meta.xMin) / spanX) * cols)));
+    const bz = Math.min(rows - 1, Math.max(0, Math.floor(((cz - meta.zMin) / spanZ) * rows)));
+    const bucket = buckets[bz * cols + bx]!;
+    for (const id of ids) {
+      let local = bucket.remap.get(id);
+      if (local === undefined) {
+        local = bucket.positions.length / 3;
+        bucket.remap.set(id, local);
+        bucket.positions.push(pos.getX(id), pos.getY(id), pos.getZ(id));
+        bucket.normals.push(norm.getX(id), norm.getY(id), norm.getZ(id));
+        bucket.colors.push(col.getX(id), col.getY(id), col.getZ(id));
+      }
+      bucket.indices.push(local);
+    }
+  }
+  geometry.dispose();
+  const meshes: Mesh[] = [];
+  for (const [i, bucket] of buckets.entries()) {
+    if (!bucket.indices.length) continue;
+    const chunk = new BufferGeometry();
+    chunk.setAttribute('position', new Float32BufferAttribute(bucket.positions, 3));
+    chunk.setAttribute('normal', new Float32BufferAttribute(bucket.normals, 3));
+    chunk.setAttribute('color', new Float32BufferAttribute(bucket.colors, 3));
+    chunk.setIndex(bucket.indices);
+    chunk.computeBoundingSphere();
+    const mesh = new Mesh(chunk, material);
+    mesh.name = `Campus terrain ${i % cols},${Math.floor(i / cols)}`;
+    mesh.receiveShadow = true;
+    meshes.push(mesh);
+  }
+  return meshes;
+}
+
 function createGround(samples: Float32Array, meta: HeightmapMetadata, sampler: TerrainSampler, cutouts: Point[][] = []) {
   const { width, height } = meta;
   const positions = new Float32Array(samples.length * 3), normals = new Float32Array(positions.length);
@@ -127,32 +174,37 @@ function createGround(samples: Float32Array, meta: HeightmapMetadata, sampler: T
   geometry.setAttribute('color', new BufferAttribute(colors, 3));
   geometry.setIndex(new BufferAttribute(indices, 1));
   if (cutouts.length) cutGround(geometry, cutouts);
-  geometry.computeBoundingSphere();
   // The baked aerial covers exactly the grid's outer sample centres, north row first.
   const material = createGroundMaterial({
     xMin: meta.xMin, zMin: meta.zMin, width: meta.stepX * (width - 1), depth: meta.stepZ * (height - 1),
   });
+  if (width > 128 || height > 128) {
+    return { meshes: splitTerrainChunks(geometry, meta, material), material };
+  }
+  geometry.computeBoundingSphere();
   const mesh = new Mesh(geometry, material);
   mesh.name = 'Campus terrain';
   mesh.receiveShadow = true;
-  return mesh;
+  return { meshes: [mesh], material };
 }
 
 export function createTerrainSystem(samples: Float32Array, meta: HeightmapMetadata, roadsPaths: RoadsPathsData,
   cutouts: Point[][] = []) {
   const sampler = createTerrainSampler(samples, meta, roadsPaths.pond);
-  const ground = createGround(samples, meta, sampler, cutouts);
+  const { meshes: groundMeshes, material: groundMaterial } = createGround(samples, meta, sampler, cutouts);
   const roads = createRoadMeshes(roadsPaths.roads, meta, sampler);
   const object = new Group();
   object.name = 'UMass terrain and paths';
-  object.add(ground, ...roads);
+  object.add(...groundMeshes, ...roads);
   return {
     object,
     sampler,
     /** Blend the graded MassGIS aerial into the campus ground (no effect on roads or water). */
-    setGroundOrtho(texture: Texture) { ground.material.setOrtho(texture); },
+    setGroundOrtho(texture: Texture) { groundMaterial.setOrtho(texture); },
     dispose() {
-      for (const mesh of [ground, ...roads]) {
+      groundMaterial.dispose();
+      for (const mesh of groundMeshes) mesh.geometry.dispose();
+      for (const mesh of roads) {
         mesh.geometry.dispose();
         mesh.material.dispose();
       }

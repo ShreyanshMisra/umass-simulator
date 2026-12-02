@@ -24,6 +24,7 @@ export function createEngine(
   container: HTMLElement,
   updateHud?: (level: number, beers: number) => void,
   onRecordChange?: (recording: boolean) => void,
+  onContextLost?: (lost: boolean) => void,
 ) {
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -31,15 +32,28 @@ export function createEngine(
   canvas.setAttribute('aria-label', 'UMass Amherst terrain. Use WASD to move and drag to look.');
   canvas.tabIndex = 0;
   container.append(canvas);
+  const handleContextLost = (event: Event) => {
+    event.preventDefault();
+    cancelAnimationFrame(frame);
+    frame = 0;
+    onContextLost?.(true);
+  };
+  const handleContextRestored = () => {
+    onContextLost?.(false);
+    lighting.invalidateShadows();
+    requestRender();
+  };
+  canvas.addEventListener('webglcontextlost', handleContextLost);
+  canvas.addEventListener('webglcontextrestored', handleContextRestored);
 
   const drunkPass = createDrunkPass(renderer);
-  const perf = createPerfMonitor(container, renderer);
   const soundscape = createSoundscape();
   const unlockAudio = () => { void soundscape.unlock(); };
   container.addEventListener('click', unlockAudio);
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(58, 1, 0.5, 10000);
+  const perf = createPerfMonitor(container, renderer, () => renderer.render(scene, camera));
   const lighting = createAutumnLighting(renderer, scene);
   let player: ReturnType<typeof createController> | undefined;
   let bar: ReturnType<typeof createBarInteractions> | undefined;
@@ -259,6 +273,8 @@ export function createEngine(
     dispose() {
       setRecording(false);
       perf.dispose();
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       container.removeEventListener('click', unlockAudio);
       soundscape.dispose();
       window.removeEventListener('keydown', mapKey);

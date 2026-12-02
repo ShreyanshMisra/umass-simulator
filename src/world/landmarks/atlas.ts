@@ -1,6 +1,7 @@
 import {
   CanvasTexture, MeshLambertMaterial, RepeatWrapping, SRGBColorSpace, type Texture,
 } from 'three';
+import { patchHorizonFog } from '../../engine/horizon-fog';
 import { DECALS, DECAL_SHEET, type Decal } from './kit';
 
 /**
@@ -441,6 +442,7 @@ function patchSurface(material: MeshLambertMaterial, tiled: boolean) {
       '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vSurface.y;');
   };
   material.customProgramCacheKey = () => tiled ? 'landmark-tiled' : 'landmark-decal';
+  patchHorizonFog(material);
 }
 
 export interface LandmarkMaterials {

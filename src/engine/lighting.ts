@@ -3,10 +3,10 @@ import {
   HemisphereLight, Mesh, PCFSoftShadowMap, ShaderMaterial, Vector3,
   type Scene, type WebGLRenderer,
 } from 'three';
+import { HORIZON_FOG_UNIFORMS, TO_SUN } from './horizon-fog';
 
 // Local axes are east (+x) and south (+z). The light and its visible disc share
 // this west-southwest bearing, about 15 degrees above the horizon.
-const TO_SUN = new Vector3(-0.812, 0.259, 0.523).normalize();
 const SHADOW_SIZE = 2048;
 const SHADOW_RADIUS = 96;
 const SHADOW_TEXEL = 2 * SHADOW_RADIUS / SHADOW_SIZE;
@@ -14,16 +14,17 @@ const SHADOW_REFRESH_DISTANCE = 5;
 const SHADOW_RIGHT = new Vector3().crossVectors(new Vector3(0, 1, 0), TO_SUN).normalize();
 const SHADOW_UP = new Vector3().crossVectors(TO_SUN, SHADOW_RIGHT);
 
-function createSky(horizon: Color) {
+function createSky() {
   const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
-    toneMapped: false,
+    toneMapped: true,
     dithering: true,
     uniforms: {
-      horizon: { value: horizon },
-      lowSky: { value: new Color('#b8cee4') },
-      zenith: { value: new Color('#6892c3') },
+      horizonCool: HORIZON_FOG_UNIFORMS.uFogHorizon,
+      horizonSun: HORIZON_FOG_UNIFORMS.uFogHorizonSun,
+      lowSky: { value: new Color('#c2d8ee') },
+      zenith: { value: new Color('#719cd0') },
       sunlight: { value: new Color('#fff1c6') },
       toSun: { value: TO_SUN },
     },
@@ -39,21 +40,24 @@ function createSky(horizon: Color) {
     fragmentShader: `
       #include <common>
       #include <dithering_pars_fragment>
-      uniform vec3 horizon, lowSky, zenith, sunlight, toSun;
+      uniform vec3 horizonCool, horizonSun, lowSky, zenith, sunlight, toSun;
       varying vec3 vRay;
       void main() {
         vec3 ray = normalize(vRay);
         float height = max(ray.y, 0.0);
+        float toward = pow(max(dot(normalize(ray.xz + vec2(1e-5)), normalize(toSun.xz)), 0.0), 4.0);
+        vec3 horizon = mix(horizonCool, horizonSun, toward);
         vec3 sky = mix(horizon, lowSky, smoothstep(0.0, 0.20, height));
         sky = mix(sky, zenith, smoothstep(0.06, 0.85, height));
 
         // The aureole dies out at the horizon, where sky and fog share a color.
         float angle = max(1.0 - dot(ray, toSun), 0.0);
-        float glow = 0.32 * exp2(-32.0 * angle) + 0.50 * exp2(-620.0 * angle);
-        sky = mix(sky, sunlight, glow * smoothstep(0.0, 0.12, height));
+        float glow = 0.34 * exp2(-32.0 * angle) + 0.55 * exp2(-620.0 * angle);
+        sky = mix(sky, sunlight * 1.15, glow * smoothstep(0.0, 0.12, height));
         float edge = max(fwidth(angle), 0.000001);
         float disc = 1.0 - smoothstep(0.000012 - edge, 0.000012 + edge, angle);
-        gl_FragColor = vec4(mix(sky, sunlight, disc), 1.0);
+        gl_FragColor = vec4(mix(sky, sunlight * 1.4, disc), 1.0);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <dithering_fragment>
       }
@@ -74,7 +78,7 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene) {
   const previousShadows = { enabled: shadowMap.enabled, type: shadowMap.type };
 
   const fog = new Fog('#e7c8b6', 320, 4600);
-  const sky = createSky(fog.color);
+  const sky = createSky();
   const fill = new HemisphereLight('#cbd5ff', '#aa8972', 1.35);
   const sun = new DirectionalLight('#ffd09a', 3.2);
   sun.name = 'Late afternoon sun';

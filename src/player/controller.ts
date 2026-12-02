@@ -258,7 +258,8 @@ export function createController(
     avatar.model.rotation.set(Math.atan(grade) + stagger * 0.25, -state.heading, fx.roll * 2.5 * sway + stagger * 0.35, 'YXZ');
     avatar.animate(bike, phase, steer, lean);
     follow.lerp(pos, initialized ? 1 - Math.exp(-14 * dt) : 1);
-    const fov = (portrait ? 70 : 58) + (bike ? speed * 0.6 : 0);
+    const wide = portrait || camera.aspect < 0.85;
+    const fov = (wide ? 70 : 58) + (bike ? speed * 0.6 : 0);
     camera.fov = MathUtils.damp(camera.fov, fov, 5, dt);
     camera.updateProjectionMatrix();
     if (first) {

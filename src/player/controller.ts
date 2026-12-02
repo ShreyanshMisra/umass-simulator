@@ -236,9 +236,9 @@ export function createController(
     look = new Vector3(),
     follow = new Vector3().copy(pos);
   let initialized = false;
-  /** Nearest clear standing spot within about 40 m, spiralling out from (x, z). */
-  function clearSpot(x: number, z: number): [number, number] | undefined {
-    for (let r = 0; r <= 40; r += 1.5)
+  /** Nearest clear standing spot within `maxRadius` m, spiralling out from (x, z). */
+  function clearSpot(x: number, z: number, maxRadius = 40): [number, number] | undefined {
+    for (let r = 0; r <= maxRadius; r += 1.5)
       for (let i = 0, n = Math.max(1, Math.round((2 * Math.PI * r) / 1.5)); i < n; i++) {
         const px = x + r * Math.cos((i / n) * 2 * Math.PI),
           pz = z + r * Math.sin((i / n) * 2 * Math.PI);

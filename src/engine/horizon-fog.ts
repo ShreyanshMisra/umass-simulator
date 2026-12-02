@@ -31,55 +31,55 @@ export interface AtmospherePreset {
 export const TIME_OF_DAY: Record<TimeOfDay, AtmospherePreset> = {
   golden: {
     sunDir: [-0.812, 0.259, 0.523],
-    sunTint: '#fff0cf',
-    sunBoost: 1.26,
-    shadeMul: '#6b83a7',
-    bounce: '#24180d',
+    sunTint: '#fff2d6',
+    sunBoost: 1.16,
+    shadeMul: '#8899b3',
+    bounce: '#2b1e12',
     skyTop: '#1d59ba',
     skyMid: '#68aee8',
     horizon: '#a4cbe9',
     horizonSun: '#fae0c2',
-    fogParams: [0.00022, 0.00010, 1 / 42, 0.85],
+    fogParams: [0.00022, 0.00010, 1 / 42, 0.84],
     fogDesat: 0.14,
     night: 0,
-    exposure: 1.04,
+    exposure: 1.02,
     waterSky: '#7fb2e0',
   },
   sunset: {
     sunDir: [-0.875, 0.105, 0.472],
-    sunTint: '#ffb673',
-    sunBoost: 1.32,
-    shadeMul: '#6d6f9e',
-    bounce: '#341c13',
+    sunTint: '#ffbe82',
+    sunBoost: 1.20,
+    shadeMul: '#7c7ba6',
+    bounce: '#341d14',
     skyTop: '#243673',
     skyMid: '#8a5d8a',
     horizon: '#8a7099',
     horizonSun: '#ff9659',
-    fogParams: [0.00028, 0.00013, 1 / 40, 0.88],
+    fogParams: [0.00027, 0.00012, 1 / 40, 0.86],
     fogDesat: 0.12,
-    night: 0.58,
-    exposure: 1.06,
+    night: 0.55,
+    exposure: 1.04,
     waterSky: '#68598a',
   },
   night: {
     sunDir: [0.54, 0.44, 0.72],
-    sunTint: '#7089bd',
-    sunBoost: 0.86,
-    shadeMul: '#263557',
-    bounce: '#0c111c',
+    sunTint: '#7a92c4',
+    sunBoost: 0.90,
+    shadeMul: '#394a73',
+    bounce: '#101624',
     skyTop: '#091026',
     skyMid: '#142347',
     horizon: '#18294f',
     horizonSun: '#263c68',
-    fogParams: [0.00032, 0.00015, 1 / 38, 0.88],
+    fogParams: [0.00031, 0.00014, 1 / 38, 0.86],
     fogDesat: 0.08,
     night: 1.0,
-    exposure: 1.12,
+    exposure: 1.10,
     waterSky: '#142347',
   },
 };
 
-/** Shared atmosphere & two-tone lighting uniforms referenced by all scene materials. */
+/** Shared atmosphere & soft two-tone lighting uniforms referenced by all scene materials. */
 export const HORIZON_FOG_UNIFORMS = {
   uSunDir: { value: TO_SUN.clone() },
   uSunTint: { value: new Color(TIME_OF_DAY.golden.sunTint).multiplyScalar(TIME_OF_DAY.golden.sunBoost) },
@@ -93,6 +93,8 @@ export const HORIZON_FOG_UNIFORMS = {
   uFogDesat: { value: TIME_OF_DAY.golden.fogDesat },
   uNight: { value: TIME_OF_DAY.golden.night },
   uWaterSky: { value: new Color(TIME_OF_DAY.golden.waterSky) },
+  uShadowCenter: { value: new Vector3() },
+  uShadowRadius: { value: 96 },
 };
 
 export function applyAtmospherePreset(tod: TimeOfDay): AtmospherePreset {
@@ -142,28 +144,29 @@ export const HORIZON_FOG_GLSL = `
 `;
 
 const TWO_TONE_GLSL = `
-  uniform vec3 uSunTint, uShadeMul, uBounce;
-  uniform float uNight;
+  uniform vec3 uSunTint, uShadeMul, uBounce, uShadowCenter;
+  uniform float uNight, uShadowRadius;
   float umassLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
   vec3 twoTone(vec3 albedo, vec3 n, float shadow) {
     float ndl = dot(n, uSunDir);
-    float lit = smoothstep(-0.05, 0.12, ndl) * shadow;
+    float lit = smoothstep(-0.16, 0.22, ndl) * shadow;
     float wall = 1.0 - abs(n.y);
     vec3 sun = albedo * uSunTint;
-    vec3 openSky = mix(uShadeMul, mix(vec3(0.80, 0.80, 0.86), uSunTint * 0.85 + vec3(0.08), uNight), 0.55);
+    vec3 openSky = mix(uShadeMul, mix(vec3(0.84, 0.85, 0.90), uSunTint * 0.90 + vec3(0.10), uNight), 0.58);
     vec3 form = albedo * openSky + albedo * uBounce * wall;
-    vec3 castCol = albedo * uShadeMul + albedo * uBounce * wall * 0.5;
-    vec3 shade = ndl < 0.0 ? form : castCol;
-    float cap = 0.62 * umassLuma(sun) / max(umassLuma(shade), 1e-4);
+    vec3 castCol = albedo * uShadeMul + albedo * uBounce * wall * 0.55;
+    vec3 shade = ndl < 0.0 ? form : mix(form, castCol, 0.78);
+    float cap = 0.76 * umassLuma(sun) / max(umassLuma(shade), 1e-4);
     shade *= min(1.0, cap);
-    sun *= mix(1.0, mix(0.82, 1.0, clamp(ndl, 0.0, 1.0)), wall);
+    sun *= mix(1.0, mix(0.88, 1.0, clamp(ndl, 0.0, 1.0)), wall);
     return mix(shade, sun, lit);
   }
 `;
 
 /**
- * Patch any MeshLambertMaterial to use Stanford-style hue-keeping two-tone lighting
- * (keeping Pond Fire point lights) + analytic height & horizon-directional fog.
+ * Patch any MeshLambertMaterial to use soft hue-keeping two-tone lighting
+ * (fading cast shadow softly before the frustum rim so distant buildings don't pop)
+ * + analytic height & horizon-directional fog.
  */
 export function patchHorizonFog<T extends Material>(material: T): T {
   const prevCompile = material.onBeforeCompile;
@@ -195,9 +198,11 @@ export function patchHorizonFog<T extends Material>(material: T): T {
           {
             float twoToneShadow = 1.0;
             #if ( NUM_DIR_LIGHTS > 0 ) && defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-              twoToneShadow = receiveShadow
+              float rawShadow = receiveShadow
                 ? getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] )
                 : 1.0;
+              float rimFade = smoothstep(uShadowRadius * 0.64, uShadowRadius * 0.90, length(vFogWorldPos.xz - uShadowCenter.xz));
+              twoToneShadow = mix(mix(rawShadow, 1.0, 0.18), 1.0, rimFade);
             #endif
             vec3 nWorld = normalize(vec3(
               dot(normal, viewMatrix[0].xyz),

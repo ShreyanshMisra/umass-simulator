@@ -120,10 +120,10 @@ export function createEngine(
   function fastTravel(target: MapTravelTarget) {
     if (!player || introActive() || bar?.blackoutActive) return;
     const [ax, az] = target.anchor;
-    const clear = player.clearSpot(ax, az) ?? [ax, az];
+    const clear = player.clearSpot(ax, az, 90) ?? [ax, az];
     const [tx, tz] = clear;
-    // Face downtown venues across N. Pleasant St, and campus stops toward target/pond center.
-    const lookTarget: Point = tz > 880 ? [558, tz] : (Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45]);
+    // Look toward the chosen landmark/bar if offset outside it, else toward Campus Pond.
+    const lookTarget: Point = Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45];
     const heading = Math.atan2(lookTarget[0] - tx, tz - lookTarget[1]);
     player.teleport(tx, tz, heading);
     if (map?.open) map.toggle();

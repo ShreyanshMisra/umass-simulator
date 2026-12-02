@@ -239,6 +239,7 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
       .copy(focus)
       .addScaledVector(shadowRight, Math.round(right / texel) * texel - right)
       .addScaledVector(shadowUp, Math.round(up / texel) * texel - up);
+    HORIZON_FOG_UNIFORMS.uShadowCenter.value.copy(sun.target.position);
     sun.position.copy(sun.target.position).addScaledVector(HORIZON_FOG_UNIFORMS.uSunDir.value, 360);
     invalidateShadows();
   }

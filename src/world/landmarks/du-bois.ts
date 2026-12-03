@@ -44,17 +44,28 @@ const build: LandmarkBuilder = (kit, site) => {
   // --- Podium: concrete retaining edge, paver deck with the courtyard opening.
   kit.prism([outer], footing, deck, CONCRETE);
   kit.prism(hole ? [outer, hole] : [outer], footing, deck, null, { top: { surface: 'pavers' } });
-  // Parapets where the plaza edge stands well above the surrounding ground.
+  // Parapets where the plaza edge stands well above surrounding ground; broad access steps elsewhere.
   const ccw = ringArea(outer) > 0 ? outer.slice().reverse() : outer;
   for (let i = 0; i < ccw.length; i++) {
     const [ax, az] = ccw[i]!, [bx, bz] = ccw[(i + 1) % ccw.length]!;
     const length = Math.hypot(bx - ax, bz - az);
-    if (length < 4 || deck - site.ground((ax + bx) / 2, (az + bz) / 2) < 0.9) continue;
+    if (length < 4) continue;
+    const midDrop = deck - site.ground((ax + bx) / 2, (az + bz) / 2);
     // Inset 0.35 m toward the deck interior (left of the outward-facing wall direction).
-    const nx = (bz - az) / length * 0.35, nz = -(bx - ax) / length * 0.35;
-    kit.wall(ax, az, bx, bz, deck, deck + 0.95, CONCRETE);
-    kit.wall(bx + nx, bz + nz, ax + nx, az + nz, deck, deck + 0.95, CONCRETE);
-    kit.poly([[ax + nx, deck + 0.95, az + nz], [bx + nx, deck + 0.95, bz + nz], [bx, deck + 0.95, bz], [ax, deck + 0.95, az]], TRIM, UP);
+    const ux = (bz - az) / length, uz = -(bx - ax) / length;
+    if (midDrop >= 0.9) {
+      const nx = ux * 0.35, nz = uz * 0.35;
+      kit.wall(ax, az, bx, bz, deck, deck + 0.95, CONCRETE);
+      kit.wall(bx + nx, bz + nz, ax + nx, az + nz, deck, deck + 0.95, CONCRETE);
+      kit.poly([[ax + nx, deck + 0.95, az + nz], [bx + nx, deck + 0.95, bz + nz], [bx, deck + 0.95, bz], [ax, deck + 0.95, az]], TRIM, UP);
+    } else if (midDrop > 0.22) {
+      // Concrete step tread halfway down from deck so players can walk smoothly up onto the podium.
+      const stepW = 0.8;
+      const wx = ux * stepW, wz = uz * stepW;
+      const treadY = deck - Math.min(0.42, midDrop * 0.5);
+      kit.wall(ax - wx, az - wz, bx - wx, bz - wz, footing, treadY, CONCRETE);
+      kit.poly([[ax, treadY, az], [bx, treadY, bz], [bx - wx, treadY, bz - wz], [ax - wx, treadY, az - wz]], { surface: 'pavers' }, UP);
+    }
   }
 
   if (hole) sunkenCourtyard(hole, deck);

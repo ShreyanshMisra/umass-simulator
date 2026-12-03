@@ -13,12 +13,6 @@ Not affiliated with or endorsed by UMass. Just a cool project.
 - Enjoy the Pond Fire event's bonfires along the Campus Pond shore
 - Grab a couple drinks at the bars in downtown. Drinking beers fills up your drunk bar, but don't drink too many or you'll black out and respawn somewhere on campus. 
 
-## Start modes
-
-Choose **[ PLAY ]** to see nearby walkers and cyclists when a presence server is available. Choose **[ EXPLORE ]** for solo play. Both start at the same campus and use the same controls.
-
-For local multiplayer or deployment, see [Running the presence server](docs/presence.md).
-
 ## Controls
 | Key | Action |
 | :--- | :--- |

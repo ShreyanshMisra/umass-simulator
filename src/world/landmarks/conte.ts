@@ -22,12 +22,14 @@ const build: LandmarkBuilder = (kit, site) => {
   // 1. North Wing Ground Level (with open road underpass at x = -33.0..-18.8!).
   // West corner pier flanking the underpass.
   kit.box([-36.6, footing, -30.6], [-33.2, passTop, -14.9], silverCladding);
+  kit.solidBox(-36.6, -30.6, -33.2, -14.9);
   // East ground base & entry wall under the curved north wing.
   const groundEast: Ring = [
     [-18.7, -30.5], [-11.7, -30.4], [-6.6, -29.8], [-1.7, -28.6],
     [3.1, -27.3], [7.6, -25.6], [3.7, -15.2], [-18.7, -15.0],
   ];
   kit.prism([groundEast], footing, passTop, silverCladding);
+  kit.solidRing(groundEast);
   kit.wall(-17.8, -30.55, -13.0, -30.55, floor + 1.2, passTop - 1.2, { ...darkGlass, fit: [2, 1] });
 
   // 2. North Wing Upper 5 Stories (bridging cleanly over the road underpass!).
@@ -68,6 +70,7 @@ const build: LandmarkBuilder = (kit, site) => {
   // 3. Curved Entry Plaza & White-Columned Pergola along the north-east front (photos 01 & 04).
   kit.box([-9.0, footing, -35.8], [13.5, floor + 0.15, -27.8], silverCladding, { top: plazaBrick });
   kit.box([-7.5, floor, -34.2], [7.5, floor + 3.4, -29.8], creamPrecast, { top: roofMat });
+  kit.solidBox(-7.5, -34.2, 7.5, -29.8);
   kit.decal('door', [-8.4, floor + 1.5, -31.8], [-1, 0, 0], 2.2, 2.9);
   // Trellis roof frame & 6 columns (skip: [] keeps soffit solid from street level).
   kit.box([-9.2, floor + 3.9, -35.6], [13.2, floor + 4.35, -29.8], pergolaWhite, { skip: [] });
@@ -78,6 +81,7 @@ const build: LandmarkBuilder = (kit, site) => {
   // 4. Rear High-Bay Lab Block (x = -22.5..35.3, z = -15.0..22.2) + Barrel-Vault Penthouse (photo 02).
   kit.box([-18.7, footing, -15.0], [3.7, rearTop, -6.9], creamPrecast, { top: roofMat });
   kit.box([-22.5, footing, -6.9], [35.3, rearTop, 22.2], creamPrecast, { top: roofMat });
+  kit.solidBox(-22.5, -15.0, 35.3, 27.6);
   // North, East, West & South rear wing gridded glass ribbons (matches aerial photo 01).
   for (let row = 0; row < 5; row++) {
     const y0 = floor + 5.6 + row * 4.3;

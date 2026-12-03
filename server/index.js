@@ -1,20 +1,124 @@
+import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
+import { createStatsStore } from './stats.js';
+
+const PORT = Number(process.env.PORT ?? 8787);
+const MAX_BODY_BYTES = 16 * 1024;
+const stats = createStatsStore();
+
+function extractCountry(headers) {
+  return (
+    headers['cf-ipcountry'] ||
+    headers['x-vercel-ip-country'] ||
+    headers['cloudfront-viewer-country'] ||
+    headers['x-country-code'] ||
+    ''
+  );
+}
+
+function setCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+}
+
+function readBody(req, limit = MAX_BODY_BYTES) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error('Body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+const httpServer = createServer(async (req, res) => {
+  setCors(res);
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (req.method === 'GET' && url.pathname === '/health') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('ok\n');
+    return;
+  }
+
+  if (req.method === 'GET' && (url.pathname === '/stats' || url.pathname === '/stats/')) {
+    const snap = stats.getSnapshot();
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(`${snap.text}\n`);
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/stats.json') {
+    const snap = stats.getSnapshot();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(snap));
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/stats') {
+    try {
+      const raw = await readBody(req);
+      const data = JSON.parse(raw);
+      const ok = stats.recordPing(data, extractCountry(req.headers));
+      res.writeHead(ok ? 204 : 400);
+      res.end();
+    } catch {
+      res.writeHead(400);
+      res.end();
+    }
+    return;
+  }
+
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('Not found\n');
+});
 
 const server = new WebSocketServer({
-  port: Number(process.env.PORT || 8787), maxPayload: POSE_BYTES, perMessageDeflate: false,
+  server: httpServer,
+  maxPayload: POSE_BYTES,
+  perMessageDeflate: false,
 });
+
 const peers = new Map();
 let nextId = 0;
-server.on('connection', socket => {
+
+server.on('connection', (socket, req) => {
   if (peers.size >= 64) return socket.close(1013);
   while (peers.has(nextId)) nextId = (nextId + 1) % 256;
   const id = nextId;
   nextId = (id + 1) % 256;
   const peer = { socket, pose: null, x: 0, z: 0, last: -Infinity, connected: performance.now(), hadPeers: false };
   peers.set(id, peer);
+
+  let visitId = '';
+  try {
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    visitId = reqUrl.searchParams.get('v') || '';
+  } catch {
+    visitId = '';
+  }
+  stats.wsConnect(`ws:${id}`, visitId);
+
   socket.on('error', () => socket.terminate());
-  socket.on('close', () => peers.delete(id));
+  socket.on('close', () => {
+    peers.delete(id);
+    stats.wsDisconnect(`ws:${id}`);
+  });
   socket.on('message', (data, binary) => {
     if (!binary || data.length !== POSE_BYTES || data[8] > 1) return socket.close(1003);
     const now = performance.now();
@@ -53,4 +157,19 @@ setInterval(() => {
     self.hadPeers = count > 0;
   }
 }, TICK_MS).unref();
-server.on('listening', () => console.log('Presence listening on port', server.address().port));
+
+setInterval(() => {
+  stats.updatePeaks();
+  stats.flushSync();
+}, 15_000).unref();
+
+function shutdown() {
+  stats.flushSync();
+  process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+httpServer.listen(PORT, () => {
+  console.log(`Presence & stats listening on port ${PORT}`);
+});

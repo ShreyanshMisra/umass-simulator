@@ -82,6 +82,7 @@ const build: LandmarkBuilder = (kit, site) => {
   const LOUVER: Paint = { surface: 'zincPanel', color: 0x565a60 };
   for (const x of [-21, 21]) {
     kit.box([x - 5, footing, zf - 6], [x + 5, floor + 21, zf + 1], BRICK, { top: { surface: 'concrete', color: 0xb0aca4 } });
+    kit.solidBox(x - 5, zf - 6, x + 5, zf + 1);
     // Upper dark mechanical louver crown around stair towers (photo 02).
     kit.box([x - 5.15, floor + 15.8, zf - 6.15], [x + 5.15, floor + 20.6, zf + 0.6], LOUVER);
     kit.wall(x - 2.2, zf - 6.2, x + 2.2, zf - 6.2, floor + 1, floor + 15.6, GLASS);

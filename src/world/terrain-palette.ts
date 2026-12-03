@@ -40,17 +40,17 @@ function meadowNoise(x: number, z: number, scale: number): number {
   return north * (1 - tz) + south * tz;
 }
 
-const olive = new Color(0x4b7830), straw = new Color(0x6c9240);
-const russet = new Color(0x7c8246), pondSilt = new Color(0x6c705c);
-const farMeadow = new Color(0x667f52);
+const olive = new Color(0x869456), straw = new Color(0xb8b274);
+const russet = new Color(0xa98b60), pondSilt = new Color(0x747360);
+const farMeadow = new Color(0x8a8f75);
 
 export function terrainColor(out: Color, x: number, z: number, nx: number, nz: number,
   pondDepth: number, distanceFromCore = 0): Color {
-  const meadow = meadowNoise(x, z, 88), litter = meadowNoise(x + 31, z, 37);
-  out.copy(olive).lerp(straw, meadow * 0.82).lerp(russet, Math.max(0, litter - 0.56) * 0.72);
-  out.multiplyScalar(1 - Math.min(0.22, Math.hypot(nx, nz) * 0.44));
+  const meadow = meadowNoise(x, z, 96), litter = meadowNoise(x + 31, z, 37);
+  out.copy(olive).lerp(straw, meadow).lerp(russet, Math.max(0, litter - 0.42) * 1.25);
+  out.multiplyScalar(1 - Math.min(0.20, Math.hypot(nx, nz) * 0.42));
   out.lerp(pondSilt, Math.min(1, pondDepth / 1.3));
-  return out.lerp(farMeadow, 0.32 * Math.min(1, distanceFromCore / 2500));
+  return out.lerp(farMeadow, 0.35 * Math.min(1, distanceFromCore / 2500));
 }
 
 /** World-space rectangle the aerial texture covers: its north-west corner and extent in metres. */
@@ -192,13 +192,15 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
             vec3 wider = texture2D(uLawnColor, otherUv).rgb;
             grass = mix(grass, wider, 0.28 + 0.34 * patchMix);
           }
-          // Natural chlorophyll turf green with warm sunlit meadow variation.
-          vec3 lushGrass = grass * mix(vec3(0.68, 0.94, 0.56), vec3(0.84, 0.99, 0.58), patchMix * 0.65 + shade * 0.35);
-          lushGrass *= mix(0.85, 1.13, microClump);
-          vec3 litter = texture2D(uLawnLitter, vGroundXZ / 2.7 + vec2(.35, .12)).rgb * vec3(0.95, 0.92, 0.72);
-          vec3 surface = mix(lushGrass, litter, litterWeight);
-          surface *= mix(0.82, 1.18, shade * 0.6 + patchMix * 0.4);
-          diffuseColor.rgb = mix(diffuseColor.rgb, surface * 1.04, lawnWeight * 0.92);
+          // Warm late-October olive and straw turf variation preserving the autumn palette.
+          float grassLuma = dot(grass, vec3(0.299, 0.587, 0.114));
+          vec3 neutralTurf = mix(vec3(grassLuma), grass, 0.35);
+          vec3 autumnGrass = neutralTurf * mix(vec3(0.90, 0.90, 0.58), vec3(1.10, 1.02, 0.62), patchMix * 0.65 + shade * 0.35);
+          autumnGrass *= mix(0.86, 1.12, microClump);
+          vec3 litter = texture2D(uLawnLitter, vGroundXZ / 2.7 + vec2(.35, .12)).rgb * vec3(1.04, 0.90, 0.68);
+          vec3 surface = mix(autumnGrass, litter, litterWeight);
+          surface *= mix(0.84, 1.16, shade * 0.6 + patchMix * 0.4);
+          diffuseColor.rgb = mix(diffuseColor.rgb, surface, lawnWeight * 0.68);
         }
       ` : ''}
     `).replace('#include <normal_fragment_maps>', `

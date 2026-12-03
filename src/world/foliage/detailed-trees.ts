@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4,
-  MeshDepthMaterial, MeshLambertMaterial, Object3D, RGBADepthPacking, ShaderChunk,
+  type Material, MeshDepthMaterial, MeshLambertMaterial, Object3D, RGBADepthPacking, ShaderChunk,
   SRGBColorSpace, TextureLoader, Vector2, type Vector3,
 } from 'three';
 import { patchHorizonFog } from '../../engine/horizon-fog';
@@ -8,6 +8,9 @@ import type models from './campus-trees.json';
 import atlasUrl from './campus-leaves.webp';
 import normalsUrl from './campus-leaf-normals.webp';
 import { SPECIES, type Species } from './palette';
+
+export type DetailedSpecies = Species | 'cherryBlossom';
+const DETAILED_SPECIES: readonly DetailedSpecies[] = [...SPECIES, 'cherryBlossom'];
 
 export interface TreeInstance {
   x: number;
@@ -22,7 +25,7 @@ const TREES_PER_SPECIES = 28;
 const LOD_STEP = 8;
 
 // The checked-in meshes and texture atlas are produced by scripts/bake-campus-trees.mjs.
-function decodeTreeGeometry(data: (typeof models.near)[Species]): BufferGeometry {
+function decodeTreeGeometry(data: (typeof models.near)[DetailedSpecies]): BufferGeometry {
   const decode = (base64: string) => Uint8Array.from(atob(base64), c => c.charCodeAt(0)).buffer;
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(Float32Array.from(new Int16Array(decode(data.positions)), n => n / 512), 3));
@@ -37,9 +40,14 @@ function decodeTreeGeometry(data: (typeof models.near)[Species]): BufferGeometry
   return geometry;
 }
 
-export function createDetailedTrees(instances: Map<Species, TreeInstance[]>, ground: (x: number, z: number) => number, time: { value: number }) {
+export function createDetailedTrees(
+  instances: Map<DetailedSpecies, TreeInstance[]>,
+  ground: (x: number, z: number) => number,
+  time: { value: number },
+) {
   const group = new Group();
   group.name = 'EZ-Tree near foliage';
+  group.visible = false;
   let disposed = false;
   const loader = new TextureLoader();
   function loadTexture(url: string) {
@@ -104,16 +112,63 @@ export function createDetailedTrees(instances: Map<Species, TreeInstance[]>, gro
   patchHorizonFog(material);
   const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map, alphaTest: material.alphaTest, side: DoubleSide });
   const geometryAssets: BufferGeometry[] = [];
-  const batches: { species: Species; mesh: InstancedMesh; active: Map<TreeInstance, Matrix4> }[] = [];
+  const batches: { species: DetailedSpecies; mesh: InstancedMesh; active: Map<TreeInstance, Matrix4> }[] = [];
+  const swaps: {
+    tree: InstancedMesh;
+    origGeometry: BufferGeometry;
+    origMaterial: Material | Material[];
+    origDepth: Material | undefined;
+    distant: BufferGeometry;
+  }[] = [];
+  let applied = false;
+  let desiredEnabled = false;
+  let previousX = NaN, previousZ = NaN, previousRange = 0;
+
+  function setApplied(next: boolean) {
+    if (applied === next) return;
+    applied = next;
+    group.visible = next;
+    if (!next) {
+      for (const { mesh, active } of batches) {
+        for (const [tree, original] of active) {
+          tree.mesh.setMatrixAt(tree.index, original);
+          tree.mesh.instanceMatrix.needsUpdate = true;
+        }
+        active.clear();
+        mesh.count = 0;
+        mesh.visible = false;
+      }
+      for (const s of swaps) {
+        s.tree.geometry = s.origGeometry;
+        s.tree.material = s.origMaterial;
+        s.tree.customDepthMaterial = s.origDepth;
+        s.tree.computeBoundingSphere();
+      }
+      previousX = NaN;
+      previousZ = NaN;
+      previousRange = 0;
+      return;
+    }
+    for (const s of swaps) {
+      s.tree.geometry = s.distant;
+      s.tree.material = material;
+      s.tree.customDepthMaterial = depth;
+      s.tree.computeBoundingSphere();
+    }
+    previousX = NaN;
+  }
+
   const ready = Promise.all([import('./campus-trees.json'), colorReady, surfaceReady]).then(([{ default: data }, loaded, surfaceLoaded]) => {
     if (disposed || !loaded) return;
     if (!surfaceLoaded) {
       material.normalMap = null;
       material.needsUpdate = true;
     }
-    for (const species of SPECIES) {
+    for (const species of DETAILED_SPECIES) {
+      const count = instances.get(species)?.length ?? 0;
+      const cap = Math.max(1, Math.min(TREES_PER_SPECIES, count));
       const geometry = decodeTreeGeometry(data.near[species]);
-      const mesh = new InstancedMesh(geometry, material, TREES_PER_SPECIES);
+      const mesh = new InstancedMesh(geometry, material, cap);
       mesh.name = `EZ-Tree ${species}`;
       mesh.count = 0;
       mesh.castShadow = mesh.receiveShadow = true;
@@ -130,23 +185,30 @@ export function createDetailedTrees(instances: Map<Species, TreeInstance[]>, gro
       distant.scale(scale, scale, scale);
       geometryAssets.push(distant);
       for (const tree of originals) {
-        tree.geometry = distant;
-        tree.material = material;
-        tree.customDepthMaterial = depth;
-        tree.computeBoundingSphere();
+        swaps.push({
+          tree,
+          origGeometry: tree.geometry,
+          origMaterial: tree.material,
+          origDepth: tree.customDepthMaterial,
+          distant,
+        });
       }
     }
+    if (desiredEnabled) setApplied(true);
   }).catch(error => console.warn('Campus tree assets could not load', error));
   const matrix = new Matrix4();
   const pose = new Object3D();
   const color = new Color();
-  let previousX = NaN, previousZ = NaN, previousRange = 0;
 
   return {
     group,
     ready,
     update(focus: Vector3, detail: number, overview: boolean) {
+      // Enable EZ-Tree detailed foliage on High (detail = 1.0) and Extreme (1.35) only.
+      desiredEnabled = detail >= 1;
       if (!batches.length) return;
+      setApplied(desiredEnabled);
+      if (!desiredEnabled) return;
       const x = Math.round(focus.x / LOD_STEP) * LOD_STEP;
       const z = Math.round(focus.z / LOD_STEP) * LOD_STEP;
       const range = overview ? 0 : Math.round(42 + 68 * detail);
@@ -159,7 +221,7 @@ export function createDetailedTrees(instances: Map<Species, TreeInstance[]>, gro
         const sites = range ? (instances.get(species) ?? [])
           .filter(tree => distanceSq(tree) < ((active.has(tree) ? range + LOD_STEP : range)) ** 2)
           .sort((a, b) => distanceSq(a) - distanceSq(b))
-          .slice(0, Math.min(TREES_PER_SPECIES, Math.max(8, Math.round(22 * detail)))) : [];
+          .slice(0, Math.min(mesh.instanceMatrix.count, Math.max(8, Math.round(22 * detail)))) : [];
         const nearby = new Set(sites);
         for (const [tree, original] of active) {
           if (nearby.has(tree)) continue;

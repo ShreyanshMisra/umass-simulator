@@ -14,6 +14,7 @@ import {
 import { patchHorizonFog } from '../../engine/horizon-fog';
 import type { Point, Polygon } from '../geodata';
 import type { TerrainData } from '../load-terrain';
+import { terrainColor } from '../terrain-palette';
 import { roadWidth } from '../terrain-roads';
 import windUrl from './fluffy-wind.webp';
 
@@ -62,9 +63,9 @@ function createTuftGeometry(): BufferGeometry {
         positions.push(centerX + cos * width * taper * side, height * level, centerZ + sin * width * taper * side);
         normals.push(nx * inv, ny * inv, nz * inv);
         colors.push(
-          (0.38 + level * 0.68) * shadeVar,
-          (0.45 + level * 0.72) * shadeVar,
-          (0.32 + level * 0.58) * shadeVar,
+          (0.56 + level * 0.52) * shadeVar,
+          (0.56 + level * 0.52) * shadeVar,
+          (0.52 + level * 0.46) * shadeVar,
         );
         bladeT.push(level);
       }
@@ -73,7 +74,7 @@ function createTuftGeometry(): BufferGeometry {
     const inv = 1 / Math.hypot(nx, ny, nz);
     positions.push(ox - sin * lean, height, oz + cos * lean);
     normals.push(nx * inv, ny * inv, nz * inv);
-    colors.push(0.96 * shadeVar, 1.04 * shadeVar, 0.80 * shadeVar);
+    colors.push(1.08 * shadeVar, 1.06 * shadeVar, 0.94 * shadeVar);
     bladeT.push(1.0);
     index.push(first, first + 1, first + 2, first + 1, first + 3, first + 2, first + 2, first + 3, first + 4);
   }
@@ -223,7 +224,7 @@ export function createGrassTufts(
             float forward = pow(max(dot(eye, -sun), 0.0), 2.4);
             float graze = pow(1.0 - max(dot(normal, eye), 0.0), 2.0);
             float litMask = clamp(umassLuma(reflectedLight.directDiffuse) / max(0.02, umassLuma(diffuseColor.rgb)), 0.14, 1.0);
-            vec3 sss = diffuseColor.rgb * vec3(1.22, 1.34, 0.62) * (0.28 * forward + 0.10 * graze) * vBladeT * litMask;
+            vec3 sss = diffuseColor.rgb * vec3(1.24, 1.16, 0.74) * (0.28 * forward + 0.10 * graze) * vBladeT * litMask;
             vec3 spec = uSunTint * pow(max(dot(normal, normalize(sun + eye)), 0.0), 18.0) * 0.065 * vBladeT * litMask;
             reflectedLight.directDiffuse += (sss + spec) * (1.0 - 0.92 * uNight);
           }`,
@@ -243,9 +244,7 @@ export function createGrassTufts(
 
   const pose = new Object3D();
   const color = new Color();
-  const green = new Color('#27501b');
-  const sunlit = new Color('#4b8228');
-  const dry = new Color('#848c3e');
+  const accent = new Color('#bfb67a');
   let lastCx = NaN, lastCz = NaN, radius = 40, density = 0.86;
 
   function populate(cx: number, cz: number) {
@@ -260,16 +259,19 @@ export function createGrassTufts(
       const x = (gx + (hashCell(gx, gz, 2) - 0.5) * 0.96) * STEP;
       const z = (gz + (hashCell(gx, gz, 3) - 0.5) * 0.96) * STEP;
       if (!isLawn(x, z)) continue;
+      const gy = ground(x, z);
+      const nx = (ground(x + 1, z) - ground(x - 1, z)) * 0.5;
+      const nz = (ground(x, z + 1) - ground(x, z - 1)) * 0.5;
       const yaw = hashCell(gx, gz, 4) * Math.PI * 2;
       const size = 0.94 + hashCell(gx, gz, 5) * 0.36;
       const height = (0.72 + hashCell(gx, gz, 7) ** 2 * 0.72) * (0.94 + patch * 0.16);
-      pose.position.set(x, ground(x, z) - 0.025, z);
+      pose.position.set(x, gy - 0.025, z);
       pose.rotation.set(0, yaw, 0);
       pose.scale.set(size, height, size);
       pose.updateMatrix();
       mesh.setMatrixAt(count, pose.matrix);
-      color.copy(green).lerp(sunlit, 0.36 + (patch * 0.5 + 0.5) * 0.48)
-        .lerp(dry, hashCell(gx, gz, 6) ** 5 * (0.18 + Math.max(0, patch) * 0.16));
+      terrainColor(color, x, z, nx, nz, 0);
+      color.lerp(accent, hashCell(gx, gz, 6) ** 2 * (0.20 + Math.max(0, patch) * 0.14));
       mesh.setColorAt(count, color);
       count++;
     }

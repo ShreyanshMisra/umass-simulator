@@ -53,6 +53,7 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.prism(center.polygon, -1.8, 7.6, panelGrey, { top: steel });
   // Taller 3-storey north headhouse block with recessed 2nd-floor ribbon window & corner upper glazing.
   kit.box([-28, fpcBase, -104], [8, 13.6, -80], panelGrey, { top: steel });
+  kit.solidBox(-28, -104, 8, -80);
   kit.wall(-22, -79.9, 3, -79.9, 5.2, 8.2, { ...glass, fit: [7, 1] });
   kit.box([-22.5, 8.2, -80.2], [3.5, 9.0, -78.6], concrete, { skip: [] });
   kit.wall(1, -104.1, 8.1, -104.1, 10.2, 12.6, { ...glass, fit: [2, 1] });

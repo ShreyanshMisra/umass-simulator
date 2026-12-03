@@ -26,9 +26,9 @@ const build: LandmarkBuilder = (kit, site) => {
   const plazaY = terrain.max + 0.55;
   const footing = terrain.min - 1.2;
 
-  // 1. Concentric circular bluestone plaza & four descending eastern stair tiers (photo 03)
+  // 1. Concentric circular bluestone plaza & five descending eastern stair tiers (photo 03)
   kit.prism([circleRing(5.4, 16)], footing, plazaY, FIELDSTONE, { top: BLUESTONE });
-  for (let s = 1; s <= 4; s++) {
+  for (let s = 1; s <= 5; s++) {
     const r = 5.4 + s * 0.52;
     const stepY = plazaY - s * 0.2;
     const arc: Ring = [];
@@ -46,8 +46,8 @@ const build: LandmarkBuilder = (kit, site) => {
   // Twin black tubular stair handrails along the east step approaches (photo 03)
   for (const sz of [-1.45, 1.45]) {
     kit.beam([4.8, plazaY, sz], [4.8, plazaY + 0.9, sz], 0.06, IRON);
-    kit.beam([7.4, plazaY - 0.8, sz], [7.4, plazaY + 0.1, sz], 0.06, IRON);
-    kit.beam([4.8, plazaY + 0.88, sz], [7.4, plazaY + 0.08, sz], 0.055, IRON);
+    kit.beam([7.9, plazaY - 0.95, sz], [7.9, plazaY - 0.05, sz], 0.06, IRON);
+    kit.beam([4.8, plazaY + 0.88, sz], [7.9, plazaY - 0.07, sz], 0.055, IRON);
   }
 
   // Low curved fieldstone garden border wall on the west half of the plaza (photos 03 & 06)
@@ -56,9 +56,9 @@ const build: LandmarkBuilder = (kit, site) => {
     const a1 = Math.PI * (0.45 + ((k + 1) / 8) * 1.1);
     const r = 5.25;
     kit.beam(
-      [Math.cos(a0) * r, plazaY + 0.25, Math.sin(a0) * r],
-      [Math.cos(a1) * r, plazaY + 0.25, Math.sin(a1) * r],
-      0.55,
+      [Math.cos(a0) * r, plazaY + 0.38, Math.sin(a0) * r],
+      [Math.cos(a1) * r, plazaY + 0.38, Math.sin(a1) * r],
+      0.72,
       FIELDSTONE,
     );
   }

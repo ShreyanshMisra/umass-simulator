@@ -17,10 +17,11 @@ delete globalThis.document;
 const require = createRequire(import.meta.url);
 const assetsDir = join(dirname(require.resolve('@dgreenheck/ez-tree')), '../src/lib/assets');
 const configs = [
-  { species: 'sugarMaple', preset: 'Ash Medium', bark: '#65574b', height: 15, width: 1.24, count: 16, size: 3.7, start1: 0.42 },
-  { species: 'redOak', preset: 'Oak Medium', bark: '#594a40', height: 16, width: 1.18, count: 18, size: 3.6, start1: 0.45 },
-  { species: 'goldenBirch', preset: 'Aspen Medium', bark: '#ded6c6', height: 13.5, width: 1.45, count: 16, size: 3.5, start1: 0.36 },
-  { species: 'pine', preset: 'Pine Medium', bark: '#5d4d3a', height: 17, width: 0.92, count: 24, size: 3.8, start1: 0.18 },
+  { species: 'sugarMaple', preset: 'Ash Medium', bark: '#65574b', height: 15, width: 1.24, count: 16, size: 3.7, start1: 0.42, atlasColumn: 0 },
+  { species: 'redOak', preset: 'Oak Medium', bark: '#594a40', height: 16, width: 1.18, count: 18, size: 3.6, start1: 0.45, atlasColumn: 1 },
+  { species: 'goldenBirch', preset: 'Aspen Medium', bark: '#ded6c6', height: 13.5, width: 1.45, count: 16, size: 3.5, start1: 0.36, atlasColumn: 2 },
+  { species: 'pine', preset: 'Pine Medium', bark: '#5d4d3a', height: 17, width: 0.92, count: 24, size: 3.8, start1: 0.18, atlasColumn: 3 },
+  { species: 'cherryBlossom', preset: 'Oak Small', bark: '#3d2824', height: 7.4, width: 1.32, count: 22, size: 3.4, start1: 0.34, atlasColumn: 2 },
 ];
 const tile = ATLAS_TILE, gutter = ATLAS_GUTTER, atlasWidth = ATLAS_WIDTH, atlasHeight = ATLAS_HEIGHT;
 const colors = new Color();
@@ -156,7 +157,8 @@ function bendCanopy(model, trunkIndexCount) {
   return pack(model);
 }
 
-for (const [column, config] of configs.entries()) {
+for (const config of configs) {
+  const column = config.atlasColumn;
   const options = structuredClone(TreePreset[config.preset]);
   options.bark.textured = false;
   const pine = config.species === 'pine';
@@ -237,11 +239,13 @@ for (const [column, config] of configs.entries()) {
 
 await writeFile(new URL('../src/world/foliage/campus-trees.json', import.meta.url),
   JSON.stringify({ near: models, distant: distantModels }) + '\n');
-const photoOption = process.argv.indexOf('--photos');
-if (photoOption !== -1) {
-  const directory = process.argv[photoOption + 1];
-  if (!directory) throw new Error('Pass the folder containing the ambientCG color, opacity, and NormalGL JPGs after --photos.');
-  await bakeFoliageAtlas(directory, assetsDir);
-} else {
-  await bakeBotanicalAtlas(assetsDir);
+if (!process.argv.includes('--geometry-only')) {
+  const photoOption = process.argv.indexOf('--photos');
+  if (photoOption !== -1) {
+    const directory = process.argv[photoOption + 1];
+    if (!directory) throw new Error('Pass the folder containing the ambientCG color, opacity, and NormalGL JPGs after --photos.');
+    await bakeFoliageAtlas(directory, assetsDir);
+  } else {
+    await bakeBotanicalAtlas(assetsDir);
+  }
 }

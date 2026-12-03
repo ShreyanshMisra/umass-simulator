@@ -1,128 +1,32 @@
 import './style.css';
-import { createEngine } from './engine';
-import { mountTerrainUI } from './ui';
-import { loadGroundOrtho, loadLawnMaps, loadTerrainData } from './world/load-terrain';
 
 const container = document.querySelector<HTMLElement>('#app');
 if (!container) throw new Error('Missing #app mount point.');
 
-const ui = mountTerrainUI(container, {
-  setMuted: muted => engine?.soundscape.setMuted(muted),
-  toggleBike: () => engine?.toggleBike(),
-  toggleView: () => engine?.toggleView(),
-  toggleMap: () => engine?.toggleMap(),
-  toggleMenu: () => engine?.toggleMenu(),
-  openGraphics: () => engine?.openGraphics(),
-  toggleRecord: () => engine?.toggleRecord(),
-  snapPostcard: () => engine?.snapPostcard(),
-  cycleTime: () => engine?.cycleTimeOfDay(),
-  cycleQuality: () => engine?.cycleQuality(),
-  hop: () => engine?.hop(),
-});
-const controller = new AbortController();
-let engine: ReturnType<typeof createEngine> | undefined;
-
-function supportsWebGL2(): boolean {
-  try {
-    return Boolean(document.createElement('canvas').getContext('webgl2'));
-  } catch {
-    return false;
-  }
+function isStatsRoute(): boolean {
+  const path = location.pathname.replace(/\/+$/, '');
+  return path.endsWith('/stats') || new URLSearchParams(location.search).has('stats');
 }
 
-async function start(mount: HTMLElement) {
-  if (!supportsWebGL2()) {
-    ui.error('WebGL 2 is required to explore UMass Simulator.');
-    return;
-  }
-  try {
-    engine = createEngine(mount, ui.update, ui.setRecording, ui.setContextLost, {
-      cycleTime: () => {
-        const label = engine?.cycleTimeOfDay();
-        if (label) ui.setTimeLabel(label);
-        return label;
-      },
-      toggleMute: ui.toggleMute,
-      syncTimeLabel: ui.setTimeLabel,
-      getTimeLabel: ui.getTimeLabel,
-      syncQualityLabel: ui.setQualityLabel,
-      isMuted: ui.isMuted,
-    });
-    ui.setQualityLabel(engine.qualityLabel());
-    ui.setProgress(0.06, 'Downloading UMass terrain...');
-    const data = await loadTerrainData(controller.signal, (frac, label) => {
-      ui.setProgress(0.06 + frac * 0.66, label);
-    });
-    if (controller.signal.aborted) return;
-    ui.setProgress(0.80, 'Building campus landmarks and foliage...');
-    engine.setTerrain(data);
-    ui.setProgress(0.95, 'Preparing golden-hour light...');
-    requestAnimationFrame(() => ui.ready());
-    const active = engine;
-    const anisotropy = active.renderer.capabilities.getMaxAnisotropy();
-    const ortho = loadGroundOrtho(controller.signal, Math.min(4, anisotropy))
-      .then(texture => {
-        if (texture && !controller.signal.aborted) active.setGroundOrtho(texture);
-        else texture?.dispose();
-      }).catch(() => undefined);
-    const lawn = loadLawnMaps(Math.min(8, anisotropy))
-      .then(maps => { if (maps) active.setLawnMaps(maps); });
-    const groundAssets = Promise.all([ortho, lawn]).then(() => undefined);
-    if (engine.debugView) exposeDebugHooks(engine, groundAssets);
-    else if (new URLSearchParams(location.search).get('launch') === '1') exposeLaunchHooks(engine, groundAssets);
-  } catch (error) {
-    if (controller.signal.aborted) return;
-    controller.abort();
-    ui.error(engine ? 'Terrain data unavailable. Check your connection.' : 'WebGL unavailable.');
-    engine?.dispose();
-    engine = undefined;
-    console.error(error);
-  }
-}
+let cleanup: (() => void) | undefined;
+let disposed = false;
 
-/** Hooks for screenshot grading & diagnostics: expose stats, markers, and time-of-day helper. */
-function exposeDebugHooks(active: NonNullable<typeof engine>, groundAssets: Promise<void>) {
-  document.body.classList.add('debug-cam');
-  const ready = Promise.all([active.whenLandmarksReady(), groundAssets]).then(() => new Promise<void>(resolve => {
-    active.requestRender();
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  }));
-  Object.assign(window, {
-    __umass: {
-      ready,
-      setTimeOfDay: active.setTimeOfDay,
-      setQuality: active.setQuality,
-      stats: () => ({ ...active.renderer.info.render, geometries: active.renderer.info.memory.geometries }),
-      markers: () => active.landmarkMarkers(),
-    },
+if (isStatsRoute()) {
+  void import('./stats/page').then(({ mountStatsPage }) => {
+    if (disposed) return;
+    const view = mountStatsPage(container);
+    cleanup = () => view.dispose();
+  });
+} else {
+  void import('./game').then(({ bootGame }) => {
+    if (disposed) return;
+    cleanup = bootGame(container);
   });
 }
 
-/** Hooks for automated Playwright launch clip capture (live UI intact). */
-function exposeLaunchHooks(active: NonNullable<typeof engine>, groundAssets: Promise<void>) {
-  const ready = Promise.all([active.whenLandmarksReady(), groundAssets]).then(() => undefined);
-  Object.assign(window, {
-    __umass: {
-      ready,
-      teleport: active.teleport,
-      teleportExact: active.teleportExact,
-      setCharacter: active.setCharacter,
-      setTimeOfDay: (tod: Parameters<typeof active.setTimeOfDay>[0]) => {
-        active.setTimeOfDay(tod);
-        ui.setTimeLabel(tod === 'golden' ? 'Golden' : tod === 'sunset' ? 'Sunset' : 'Night');
-      },
-      markers: () => active.landmarkMarkers(),
-      playerState: () => active.playerState(),
-      stats: () => ({ ...active.renderer.info.render, geometries: active.renderer.info.memory.geometries }),
-    },
-  });
-}
-
-void start(container);
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    controller.abort();
-    engine?.dispose();
-    ui.dispose();
+    disposed = true;
+    cleanup?.();
   });
 }

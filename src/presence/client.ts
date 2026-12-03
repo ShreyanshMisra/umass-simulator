@@ -21,9 +21,13 @@ function sample(track: Track, now: number) {
   return current;
 }
 
-export function connectPresence(url: string, scene: Scene) {
+export function connectPresence(url: string, scene: Scene, visitId?: string) {
   let socket: WebSocket;
-  try { socket = new WebSocket(url); } catch { return; }
+  try {
+    const target = new URL(url, location.href);
+    if (visitId) target.searchParams.set('v', visitId);
+    socket = new WebSocket(target.toString());
+  } catch { return; }
   socket.binaryType = 'arraybuffer';
   const outbound = new DataView(new ArrayBuffer(POSE_BYTES));
   const tracks = new Map<number, Track>();

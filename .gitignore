@@ -70,6 +70,9 @@ Thumbs.db
 # Local browser-automation output
 .playwright-mcp/
 
+# Persisted server runtime stats
+server/data/
+
 # Local game material maps
 !/src/world/foliage/lawn-color.webp
 !/src/world/foliage/lawn-normal.webp

@@ -1,6 +1,7 @@
 import { Group, Mesh, Vector3, type BufferGeometry, type Material, type Matrix4, type Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingGeometry } from '../buildings';
+import { LandmarkPhysics } from '../../player/landmark-physics';
 import type { LandmarkAnchor, Point, Polygon, ZonesData } from '../geodata';
 import { createLandmarkMaterials } from './atlas';
 import { LandmarkKit, type LandmarkBuilder, type LandmarkMarker, type LandmarkSite, type Ring, type V3 } from './kit';
@@ -132,6 +133,8 @@ export interface LandmarkSystem {
   group: Group;
   /** World-space gameplay points recorded by the builders, e.g. sidewalk beer spots outside each bar. */
   markers: { landmark: string; kind: LandmarkMarker['kind']; position: V3 }[];
+  /** Runtime 2.5D walkable-floor and solid-wall physics derived from loaded landmarks. */
+  physics: LandmarkPhysics;
   /** Distance-cull non-skyline landmarks beyond 1,600 m from the active camera. */
   update(cameraPos: Vector3): void;
   /** Resolves when every hero has been built or has failed and kept its stand-in. */
@@ -156,6 +159,7 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
   const group = new Group();
   group.name = 'Hero landmarks';
   const materials = createLandmarkMaterials(anisotropy);
+  const physics = new LandmarkPhysics(zones);
   let disposed = false;
   const markers: LandmarkSystem['markers'] = [];
   const built: { model: Object3D; x: number; z: number; maxDistSq: number; tall: boolean }[] = [];
@@ -207,6 +211,8 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
       const tall = TALL_SKYLINE_ANCHORS.has(anchor.id);
       built.push({ model, x: anchor.x, z: anchor.z, maxDistSq: cullDistSq, tall });
       model.updateMatrixWorld(true);
+      physics.addSolidPolygons(anchor, kit.solids);
+      physics.addLandmark(anchor.id, model.matrix, surfaces, decals);
       rawParts.push({ model, surfaces, decals, matrix: model.matrix.clone(), x: anchor.x, z: anchor.z, tall });
       for (const m of kit.markers) {
         const p = new Vector3(...m.position).applyMatrix4(model.matrixWorld);
@@ -269,6 +275,7 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
   return {
     group,
     markers,
+    physics,
     update(cameraPos: Vector3) {
       const overview = cameraPos.y > 140;
       for (const entry of built) {

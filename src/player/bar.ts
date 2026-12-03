@@ -117,6 +117,13 @@ export interface SecondaryPrompt {
   trigger: () => void;
 }
 
+export interface BarStatsHooks {
+  onGrab?: (spot: string) => void;
+  onDrink?: (spot: string) => void;
+  onBlackout?: (spot: string) => void;
+  onRespawn?: () => void;
+}
+
 export function createBarInteractions(
   player: Controller,
   markers: readonly Marker[],
@@ -126,6 +133,7 @@ export function createBarInteractions(
   inputPaused = () => false,
   anchors: readonly LandmarkAnchor[] = [],
   secondaryInteract?: () => SecondaryPrompt | undefined,
+  stats?: BarStatsHooks,
 ) {
   const state = player.state;
   const spots: Spot[] = [];
@@ -194,6 +202,7 @@ export function createBarInteractions(
     lastSpot = spot;
     grabClock = 0;
     audio.playGrabBeer();
+    stats?.onGrab?.(spot.name);
   }
 
   function startDrinkNow() {
@@ -216,11 +225,13 @@ export function createBarInteractions(
     eDrinkActive = false;
     autoDrinking = false;
     eFinishedThisHold = true;
+    stats?.onDrink?.(lastSpot.name);
     if (state.drunkLevel >= BLACKOUT_LEVEL) {
       blackoutClock = 0;
       eHeld = false;
       player.setFrozen(true);
       overlay.hidePrompt();
+      stats?.onBlackout?.(lastSpot.name);
     }
   }
 
@@ -236,6 +247,7 @@ export function createBarInteractions(
     }
     const [x, z] = at;
     const pitch = pick === 1 || pick === 2 ? UPWARD_SPAWN_PITCH : DEFAULT_PITCH;
+    stats?.onRespawn?.();
     player.teleport(x, z, Math.atan2(choice.look[0] - x, z - choice.look[1]), pitch);
     player.randomizeBikeColor();
     state.drunkLevel = 0;

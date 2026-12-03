@@ -71,10 +71,10 @@ const CONTROLS: [string, string][] = [
 const GRAPHICS_PRESETS: readonly QualityMode[] = ['auto', 'low', 'medium', 'high', 'extreme'];
 
 const FEATURES = {
-  low: ['Textured ground', 'Light canopy', 'Soft ripples and sky reflections'],
-  medium: ['Textured ground and short blades', 'Fuller canopy', 'Layered ripples'],
-  high: ['Dense grass and surface relief', 'Detailed crowns nearby', 'Wind waves and blurred reflections'],
-  extreme: ['Highest blade density and surface relief', 'Full crowns at longer range', 'Fine waves, shoreline ripples and softer reflections'],
+  low: ['Textured ground', 'Low-poly autumn canopy', 'Soft ripples and sky reflections'],
+  medium: ['Textured ground and short blades', 'Low-poly autumn canopy', 'Layered ripples'],
+  high: ['Dense grass and surface relief', 'Detailed crowns nearby (EZ-Tree)', 'Wind waves and blurred reflections'],
+  extreme: ['Highest blade density and surface relief', 'Full crowns at longer range (EZ-Tree)', 'Fine waves, shoreline ripples and softer reflections'],
 } as const;
 
 /**

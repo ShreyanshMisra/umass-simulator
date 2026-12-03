@@ -19,8 +19,7 @@ import { autumnRandom, forestSites } from './placement';
 import { CHERRY_BLOSSOM_HEX, SPECIES, canopyColor } from './palette';
 import { createCherryBlossomGeometry, createTreeGeometry } from './species';
 import { createGrassTufts } from './tufts';
-import { createDetailedTrees, type TreeInstance } from './detailed-trees';
-import type { Species } from './palette';
+import { createDetailedTrees, type DetailedSpecies, type TreeInstance } from './detailed-trees';
 import leafPhotoUrl from './falling-leaves.webp';
 
 /** Southwest square between Hampshire Dining Commons, Prince, Coolidge, and Kennedy. */
@@ -76,12 +75,11 @@ export function createFoliage(
     spanZ = Math.max(1, (height - 1) * stepZ);
   const gridCells = 2;
   const pose = new Object3D();
-  const lateGreen = new Color(0x527a38);
   const geometries = SPECIES.map((species) => createTreeGeometry(species));
   const meshes: InstancedMesh[] = [];
   const treeCells: { mesh: InstancedMesh; cx: number; cz: number; radius: number; maxDistSq: number }[] = [];
 
-  const treeInstances = new Map<Species, TreeInstance[]>();
+  const treeInstances = new Map<DetailedSpecies, TreeInstance[]>();
   SPECIES.forEach((species, speciesIndex) => {
     const instances: TreeInstance[] = [];
     treeInstances.set(species, instances);
@@ -108,10 +106,7 @@ export function createFoliage(
         pose.scale.set(crownScale, heightScale, crownScale);
         pose.updateMatrix();
         mesh.setMatrixAt(i, pose.matrix);
-        const tint = canopyColor(species, random);
-        const sheltered = Math.sin(x * 0.071 + z * 0.053) * Math.cos(z * 0.065 - x * 0.027);
-        if (species !== 'pine') tint.lerp(lateGreen, Math.max(0, sheltered - 0.53) * 1.14);
-        mesh.setColorAt(i, tint);
+        mesh.setColorAt(i, canopyColor(species, random));
         instances.push({ x, z, height: heightScale * naturalHeight, width: crownScale, mesh, index: i });
       });
       mesh.computeBoundingSphere();
@@ -131,8 +126,11 @@ export function createFoliage(
   });
 
   const cherryGeometry = createCherryBlossomGeometry();
+  const cherryHeight = cherryGeometry.boundingBox!.max.y;
   const cherryMesh = new InstancedMesh(cherryGeometry, material, SOUTHWEST_CHERRY_BLOSSOMS.length);
   cherryMesh.name = 'Southwest cherry blossoms';
+  const cherryInstances: TreeInstance[] = [];
+  treeInstances.set('cherryBlossom', cherryInstances);
   SOUTHWEST_CHERRY_BLOSSOMS.forEach(([x, z], i) => {
     pose.position.set(x, ground(x, z) - 0.15, z);
     pose.rotation.y = (i * 1.65) + 0.4;
@@ -141,6 +139,7 @@ export function createFoliage(
     pose.updateMatrix();
     cherryMesh.setMatrixAt(i, pose.matrix);
     cherryMesh.setColorAt(i, new Color(CHERRY_BLOSSOM_HEX[i % CHERRY_BLOSSOM_HEX.length]!));
+    cherryInstances.push({ x, z, height: scale * cherryHeight, width: scale, mesh: cherryMesh, index: i });
   });
   cherryMesh.computeBoundingSphere();
   const cherrySphere = cherryMesh.boundingSphere!;

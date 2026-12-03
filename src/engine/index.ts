@@ -29,6 +29,7 @@ import { createIntro, type CameraPose } from './intro';
 import { createPerfMonitor } from './perf';
 import { computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode } from './quality';
 import { mountTitle } from '../ui/title';
+import { createStatsTracker } from '../stats/tracker';
 
 export interface EngineMenuSync {
   cycleTime: () => string | undefined;
@@ -121,6 +122,7 @@ export function createEngine(
   const menuOpen = () => pauseMenu?.open === true;
   let intro: ReturnType<typeof createIntro> | undefined;
   let presence: ReturnType<typeof import('../presence/client').connectPresence>;
+  const stats = createStatsTracker();
   let disposed = false;
   let title: ReturnType<typeof mountTitle> | undefined;
   const introActive = () => intro !== undefined && intro.phase !== 'done';
@@ -163,6 +165,7 @@ export function createEngine(
   function snapPostcard() {
     if (!world) return;
     snapRequested = true;
+    stats.recordPostcard();
     requestRender();
   }
 
@@ -198,6 +201,8 @@ export function createEngine(
   }
   function fastTravel(target: MapTravelTarget, fromDeepLink = false) {
     if (!player || (!fromDeepLink && introActive()) || bar?.blackoutActive || !world) return;
+    stats.markTeleport();
+    if (!fromDeepLink) stats.recordFastTravel();
     if (target.id === 'du-bois-overlook') {
       const groundBase = world.sampler.getTerrainHeight(-126.4, -138.7);
       player.teleport(-110.5, -127.0, 2.24, UPWARD_SPAWN_PITCH * 0.35, {
@@ -336,7 +341,11 @@ export function createEngine(
     player.update(dt);
     presence?.update(now, player.state, player.animationPhase);
     geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
-    if (!bar?.blackoutActive) discovery?.update(player.pos.x, player.pos.z);
+    if (!bar?.blackoutActive) {
+      discovery?.update(player.pos.x, player.pos.z);
+      if (discovery) stats.syncDiscovered(discovery.discovered);
+    }
+    stats.tick(dt, player.pos, player.state.mode, player.state.character, player.overlook?.id);
     const { drunkLevel, beers, carriedBeers, onFootballField, stadiumPulse, velocity } = player.state;
     const motionIntensity = onFootballField ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0) : 0;
     updateHud?.({ drunkLevel, beers, carriedBeers, onFootballField, stadiumPulse, motionIntensity, timeSec: seconds });
@@ -358,10 +367,11 @@ export function createEngine(
 
   function startPlay(mode: 'play' | 'explore') {
     if (!intro || !player || intro.phase !== 'attract') return;
+    stats.start(mode, player.state.selectedCharacter, lighting.timeOfDay);
     const url = import.meta.env.VITE_MP_URL;
     if (mode === 'play' && url) {
       void import('../presence/client').then(({ connectPresence }) => {
-        if (!disposed) presence = connectPresence(url, scene);
+        if (!disposed) presence = connectPresence(url, scene, stats.visitId);
       }).catch(() => { /* Offline play continues. */ });
     }
     const active = player;
@@ -417,6 +427,7 @@ export function createEngine(
     landmarkMarkers: () => landmarks?.markers ?? [],
     teleport: (x: number, z: number, heading: number, pitch?: number) => {
       if (!player) return;
+      stats.markTeleport();
       const spot = player.clearSpot(x, z, 40) ?? [x, z];
       player.teleport(spot[0], spot[1], heading, pitch);
       discovery?.update(spot[0], spot[1]);
@@ -425,6 +436,7 @@ export function createEngine(
     },
     teleportExact: (x: number, z: number, heading: number, pitch?: number) => {
       if (!player) return;
+      stats.markTeleport();
       player.teleport(x, z, heading, pitch);
       discovery?.update(x, z);
       bar?.update(0);
@@ -487,7 +499,7 @@ export function createEngine(
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
         player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
-          () => mapOpen() || menuOpen() || introActive(), signs.obstacles);
+          () => mapOpen() || menuOpen() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles);
         scene.add(player.model, player.trailMesh);
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
@@ -527,6 +539,7 @@ export function createEngine(
                 trigger: () => {
                   soundscape.playBreakerClunk();
                   lighting.toggleStadiumLights('mcguirk');
+                  stats.recordStadiumLights();
                   requestRender();
                 },
               };
@@ -539,11 +552,18 @@ export function createEngine(
                 trigger: () => {
                   soundscape.playBreakerClunk();
                   lighting.toggleStadiumLights('garber');
+                  stats.recordStadiumLights();
                   requestRender();
                 },
               };
             }
             return undefined;
+          },
+          {
+            onGrab: spot => stats.recordBeerGrab(spot),
+            onDrink: spot => stats.recordBeerDrink(spot),
+            onBlackout: spot => stats.recordBlackout(spot),
+            onRespawn: () => stats.markTeleport(),
           },
         );
         scene.add(bar.object);
@@ -597,6 +617,7 @@ export function createEngine(
           getSelectedCharacter: () => player?.state.selectedCharacter ?? 'sam',
           isOnFootballField: () => player?.state.onFootballField ?? false,
           onSelectCharacter: (id) => {
+            if (player && player.state.selectedCharacter !== id) stats.recordCharacterSwitch(id);
             player?.setCharacter(id);
             player?.update(0);
             requestRender();
@@ -604,6 +625,7 @@ export function createEngine(
           onOpenMap: () => toggleMap(),
           onRespawnPond: () => {
             if (!player) return;
+            stats.markTeleport();
             const spot = player.clearSpot(-20, -14, 40) ?? [-20, -14];
             player.teleport(spot[0], spot[1], -1.18, UPWARD_SPAWN_PITCH);
             player.update(0);
@@ -624,6 +646,7 @@ export function createEngine(
     },
     dispose() {
       disposed = true;
+      stats.dispose();
       presence?.dispose();
       setRecording(false);
       perf.dispose();

@@ -25,9 +25,9 @@ const build: LandmarkBuilder = (kit, site) => {
     }
   }
 
-  // 1. Outfield & Foul-Line Perimeter Fence (`[14,0] -> [95.8,0] -> ... -> [1.4,-96.9] -> [0,-14]`)
+  // 1. Outfield & Foul-Line Perimeter Fence (`[19.5,0] -> [95.8,0] -> ... -> [1.4,-96.9] -> [0.5,-19.5]`)
   const fencePts: [number, number, number][] = [
-    [18, 0, 1.4],
+    [19.5, 0, 1.4],
     [95.8, 0, 2.5],
     [95.2, -57.5, 2.6],
     [93.7, -66.6, 2.6],
@@ -37,7 +37,7 @@ const build: LandmarkBuilder = (kit, site) => {
     [67.8, -93.1, 2.6],
     [60.8, -94.6, 2.6],
     [1.4, -96.9, 2.5],
-    [0.5, -18, 1.4],
+    [0.5, -19.5, 1.4],
   ];
   for (let i = 0; i < fencePts.length - 1; i++) {
     const [ax, az, ha] = fencePts[i]!;

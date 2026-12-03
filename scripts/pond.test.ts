@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { PointLight, Raycaster, Vector3 } from 'three';
+import { DataTexture, Mesh, PointLight, Raycaster, ShaderMaterial, Vector3 } from 'three';
 import type { Point } from '../src/world/geodata';
 import type { TerrainData } from '../src/world/load-terrain';
 import { createPond } from '../src/world/pond';
@@ -31,6 +31,26 @@ test('water faces upward inside the mapped shore and leaves the island dry', () 
         assert.equal(ray.intersectObject(water).length > 0, wet, `shore or island at ${x}, ${z}`);
       }
     }
+  } finally { pond.dispose(); }
+});
+
+test('pond quality controls the wave tier and its shore map includes shallow and deep bed samples', () => {
+  const pond = createPond(data, getTerrainHeight);
+  try {
+    const water = pond.group.getObjectByName('Campus Pond water');
+    assert.ok(water instanceof Mesh && water.material instanceof ShaderMaterial);
+    const uniforms = water.material.uniforms;
+    const depth = uniforms.depthMap?.value;
+    assert.ok(depth instanceof DataTexture && depth.image.data instanceof Uint8Array);
+    assert.ok(depth.image.data.some(value => value < 16));
+    assert.ok(depth.image.data.some(value => value > 150));
+    pond.setSurfaceQuality(3, true);
+    pond.update(12.5, new Vector3());
+    assert.equal(uniforms.surfaceDetail?.value, 3);
+    assert.equal(uniforms.time?.value, 12.5);
+    pond.setSurfaceQuality(0, false);
+    assert.equal(uniforms.surfaceDetail?.value, 0);
+    assert.equal(uniforms.captured?.value, 0);
   } finally { pond.dispose(); }
 });
 

@@ -16,12 +16,14 @@
     "snap:views": "tsx scripts/snap-views.ts",
     "upgrade:dem": "tsx scripts/upgrade-lidar-dem.ts",
     "enrich:lidar": "tsx scripts/enrich-lidar-heights.ts",
-    "bake:ortho": "tsx scripts/bake-ortho-ground.ts"
+    "bake:ortho": "tsx scripts/bake-ortho-ground.ts",
+    "bake:trees": "node scripts/bake-campus-trees.mjs"
   },
   "dependencies": {
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@dgreenheck/ez-tree": "1.1.0",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^22.18.6",
     "@types/osmtogeojson": "^2.2.34",

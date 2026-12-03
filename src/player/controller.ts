@@ -1,6 +1,6 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import type { AudioSystem } from '../audio';
-import type { Point } from '../world/geodata';
+import type { Point, Polygon } from '../world/geodata';
 import type { TerrainData } from '../world/load-terrain';
 import { createAvatar } from './avatar';
 import { SpatialHash } from './collision';
@@ -39,6 +39,7 @@ export function createController(
   ground: (x: number, z: number) => number,
   audio: AudioSystem,
   inputPaused = () => false,
+  extraObstacles: Polygon[] = [],
 ) {
   const {
     buildings,
@@ -49,7 +50,7 @@ export function createController(
   const maxX = m.xMin + m.stepX * (m.width - 1),
     maxZ = m.zMin + m.stepZ * (m.height - 1);
   const obstacles = new SpatialHash(
-    [...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(roadsPaths.pond),
+    [...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(roadsPaths.pond, extraObstacles),
     [
       [m.xMin, m.zMin],
       [maxX, m.zMin],

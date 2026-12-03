@@ -6,6 +6,7 @@ export interface TerrainUIActions {
   toggleView: () => void;
   toggleMap: () => void;
   toggleMenu: () => void;
+  openGraphics: () => void;
   toggleRecord: () => void;
   snapPostcard: () => void;
   cycleTime: () => string | undefined;
@@ -84,10 +85,8 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
     const label = actions.cycleTime();
     if (label) timeBtn.textContent = touch ? label : `[T] ${label}`;
   });
-  const qualityBtn = control('Q', 'Auto', 'Cycle graphics quality (Auto, High, Med, Low)', () => {
-    const label = actions.cycleQuality();
-    if (label) qualityBtn.textContent = touch ? label : `[Q] ${label}`;
-  });
+  const qualityBtn = control('Q', 'Auto', 'Open graphics settings. Press Q to cycle presets.', actions.openGraphics);
+  qualityBtn.setAttribute('aria-label', 'Graphics settings');
   let muted = false;
   const audio = control('N', 'Audio', 'Mute sound', toggleMute);
   audio.setAttribute('aria-label', 'Game audio');
@@ -167,9 +166,6 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
     },
     getTimeLabel() {
       return (timeBtn.textContent ?? 'Golden').replace(/^\[T\]\s*/, '');
-    },
-    getQualityLabel() {
-      return (qualityBtn.textContent ?? 'Auto').replace(/^\[Q\]\s*/, '');
     },
     isMuted() {
       return muted;

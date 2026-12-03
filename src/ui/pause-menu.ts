@@ -1,3 +1,4 @@
+import { QUALITY_LABELS, type QualityMode, type QualityProfile } from '../engine/quality';
 import type { SelectableCharacterId } from '../player';
 import './pause-menu.css';
 
@@ -8,10 +9,10 @@ export interface PauseMenuActions {
   onOpenMap: () => void;
   onRespawnPond: () => void;
   onCycleTime: () => string | undefined;
-  onCycleQuality: () => string | undefined;
+  onSetQuality: (mode: QualityMode) => void;
   onToggleMute: () => boolean;
   getTimeLabel: () => string;
-  getQualityLabel: () => string;
+  getGraphics: () => { mode: QualityMode; profile: QualityProfile };
   isMuted: () => boolean;
   onClose?: () => void;
 }
@@ -67,6 +68,15 @@ const CONTROLS: [string, string][] = [
   ['ESC', 'Open / Close Menu'],
 ];
 
+const GRAPHICS_PRESETS: readonly QualityMode[] = ['auto', 'low', 'medium', 'high', 'extreme'];
+
+const FEATURES = {
+  low: ['Textured ground', 'Light canopy', 'Soft ripples and sky reflections'],
+  medium: ['Textured ground and short blades', 'Fuller canopy', 'Layered ripples'],
+  high: ['Dense grass and surface relief', 'Detailed crowns nearby', 'Wind waves and blurred reflections'],
+  extreme: ['Highest blade density and surface relief', 'Full crowns at longer range', 'Fine waves, shoreline ripples and softer reflections'],
+} as const;
+
 /**
  * Classic beveled UMass Simulator ESC pause menu with Character Selection,
  * Controls Reference, and Quick Actions/Settings.
@@ -77,6 +87,20 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
   dialog.setAttribute('aria-label', 'Game menu');
   dialog.innerHTML = `<header><h2>UMass Simulator Menu</h2><button type="button" data-close aria-label="Resume game">Resume [ESC]</button></header>
     <div class="pause-body">
+      <section class="graphics-settings" aria-labelledby="graphics-heading">
+        <h3 id="graphics-heading">Graphics</h3>
+        <fieldset class="graphics-presets">
+          <legend class="graphics-sr-only">Graphics preset</legend>
+          ${GRAPHICS_PRESETS.map(mode => `<label><input type="radio" name="graphics-preset" value="${mode}"><span>${QUALITY_LABELS[mode]}</span></label>`).join('')}
+        </fieldset>
+        <p class="graphics-status" hidden></p>
+        <dl class="graphics-features">
+          <div><dt>Grass</dt><dd data-graphics-grass></dd></div>
+          <div><dt>Trees</dt><dd data-graphics-trees></dd></div>
+          <div><dt>Water</dt><dd data-graphics-water></dd></div>
+          <div><dt>Shadows</dt><dd data-graphics-shadows></dd></div>
+        </dl>
+      </section>
       <section>
         <h3>Choose Character</h3>
         <p class="pause-field-note" hidden>McGuirk Field Gameday Suit Active (1.5× Speed) — selected character resumes when leaving the turf.</p>
@@ -92,7 +116,6 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
           <button type="button" class="primary" data-resume>Resume Exploring</button>
           <button type="button" data-map>Campus Map [M]</button>
           <button type="button" data-time></button>
-          <button type="button" data-quality></button>
           <button type="button" data-audio></button>
           <button type="button" data-pond>Respawn at Pond</button>
         </div>
@@ -104,7 +127,11 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
   const charGrid = dialog.querySelector<HTMLElement>('.char-grid')!;
   const controlsGrid = dialog.querySelector<HTMLElement>('.controls-grid')!;
   const timeBtn = dialog.querySelector<HTMLButtonElement>('[data-time]')!;
-  const qualityBtn = dialog.querySelector<HTMLButtonElement>('[data-quality]')!;
+  const graphics = dialog.querySelector<HTMLElement>('.graphics-settings')!;
+  const choices = [...graphics.querySelectorAll<HTMLInputElement>('input[name="graphics-preset"]')];
+  const status = graphics.querySelector<HTMLElement>('.graphics-status')!;
+  const features = ['grass', 'trees', 'water', 'shadows'].map(name =>
+    graphics.querySelector<HTMLElement>(`[data-graphics-${name}]`)!);
   const audioBtn = dialog.querySelector<HTMLButtonElement>('[data-audio]')!;
 
   const charButtons = new Map<SelectableCharacterId, HTMLButtonElement>();
@@ -131,6 +158,19 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
     controlsGrid.append(row);
   }
 
+  function syncGraphics() {
+    const { mode, profile } = actions.getGraphics();
+    for (const input of choices) input.checked = input.value === mode;
+    status.hidden = mode !== 'auto';
+    status.textContent = `Auto is using ${QUALITY_LABELS[profile.preset]} detail.`;
+    const [grass, trees, water] = FEATURES[profile.preset];
+    const descriptions = [
+      grass, trees, profile.preset === 'medium' && profile.reflections ? 'Layered ripples and soft reflections' : water,
+      `${profile.shadowSize} px shadow map`,
+    ];
+    features.forEach((feature, i) => { feature.textContent = descriptions[i]!; });
+  }
+
   function sync() {
     const selected = actions.getSelectedCharacter();
     for (const [id, btn] of charButtons) {
@@ -138,7 +178,7 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
     }
     fieldNote.hidden = !actions.isOnFootballField();
     timeBtn.textContent = `Time: ${actions.getTimeLabel()}`;
-    qualityBtn.textContent = `Quality: ${actions.getQualityLabel()}`;
+    syncGraphics();
     audioBtn.textContent = `Audio: ${actions.isMuted() ? 'Muted' : 'On'}`;
   }
 
@@ -174,10 +214,13 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
     actions.onCycleTime();
     sync();
   };
-  qualityBtn.onclick = () => {
-    actions.onCycleQuality();
-    sync();
-  };
+  graphics.addEventListener('change', event => {
+    const choice = event.target;
+    if (!(choice instanceof HTMLInputElement) || !choice.checked) return;
+    const mode = GRAPHICS_PRESETS.find(mode => choice.value === mode);
+    if (mode) actions.onSetQuality(mode);
+    syncGraphics();
+  });
   audioBtn.onclick = () => {
     actions.onToggleMute();
     sync();
@@ -185,8 +228,14 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
 
   return {
     toggle,
+    openGraphics() {
+      if (!dialog.open) toggle();
+      choices.find(choice => choice.checked)?.focus();
+      graphics.scrollIntoView({ block: 'nearest' });
+    },
     close,
     sync,
+    syncGraphics,
     get open() {
       return dialog.open;
     },

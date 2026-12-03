@@ -1,7 +1,7 @@
 import './style.css';
 import { createEngine } from './engine';
 import { mountTerrainUI } from './ui';
-import { loadGroundOrtho, loadTerrainData } from './world/load-terrain';
+import { loadGroundOrtho, loadLawnMaps, loadTerrainData } from './world/load-terrain';
 
 const container = document.querySelector<HTMLElement>('#app');
 if (!container) throw new Error('Missing #app mount point.');
@@ -12,6 +12,7 @@ const ui = mountTerrainUI(container, {
   toggleView: () => engine?.toggleView(),
   toggleMap: () => engine?.toggleMap(),
   toggleMenu: () => engine?.toggleMenu(),
+  openGraphics: () => engine?.openGraphics(),
   toggleRecord: () => engine?.toggleRecord(),
   snapPostcard: () => engine?.snapPostcard(),
   cycleTime: () => engine?.cycleTimeOfDay(),
@@ -41,15 +42,10 @@ async function start(mount: HTMLElement) {
         if (label) ui.setTimeLabel(label);
         return label;
       },
-      cycleQuality: () => {
-        const label = engine?.cycleQuality();
-        if (label) ui.setQualityLabel(label);
-        return label;
-      },
       toggleMute: ui.toggleMute,
       syncTimeLabel: ui.setTimeLabel,
       getTimeLabel: ui.getTimeLabel,
-      getQualityLabel: ui.getQualityLabel,
+      syncQualityLabel: ui.setQualityLabel,
       isMuted: ui.isMuted,
     });
     ui.setQualityLabel(engine.qualityLabel());
@@ -63,11 +59,17 @@ async function start(mount: HTMLElement) {
     ui.setProgress(0.95, 'Preparing golden-hour light...');
     requestAnimationFrame(() => ui.ready());
     const active = engine;
-    const ortho = loadGroundOrtho(controller.signal, Math.min(4, active.renderer.capabilities.getMaxAnisotropy()))
-      .then(texture => { if (texture && !controller.signal.aborted) active.setGroundOrtho(texture); })
-      .catch(() => undefined);
-    if (engine.debugView) exposeDebugHooks(engine, ortho);
-    else if (new URLSearchParams(location.search).get('launch') === '1') exposeLaunchHooks(engine, ortho);
+    const anisotropy = active.renderer.capabilities.getMaxAnisotropy();
+    const ortho = loadGroundOrtho(controller.signal, Math.min(4, anisotropy))
+      .then(texture => {
+        if (texture && !controller.signal.aborted) active.setGroundOrtho(texture);
+        else texture?.dispose();
+      }).catch(() => undefined);
+    const lawn = loadLawnMaps(Math.min(8, anisotropy))
+      .then(maps => { if (maps) active.setLawnMaps(maps); });
+    const groundAssets = Promise.all([ortho, lawn]).then(() => undefined);
+    if (engine.debugView) exposeDebugHooks(engine, groundAssets);
+    else if (new URLSearchParams(location.search).get('launch') === '1') exposeLaunchHooks(engine, groundAssets);
   } catch (error) {
     if (controller.signal.aborted) return;
     controller.abort();
@@ -79,9 +81,9 @@ async function start(mount: HTMLElement) {
 }
 
 /** Hooks for screenshot grading & diagnostics: expose stats, markers, and time-of-day helper. */
-function exposeDebugHooks(active: NonNullable<typeof engine>, ortho: Promise<void>) {
+function exposeDebugHooks(active: NonNullable<typeof engine>, groundAssets: Promise<void>) {
   document.body.classList.add('debug-cam');
-  const ready = Promise.all([active.whenLandmarksReady(), ortho]).then(() => new Promise<void>(resolve => {
+  const ready = Promise.all([active.whenLandmarksReady(), groundAssets]).then(() => new Promise<void>(resolve => {
     active.requestRender();
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
   }));
@@ -89,6 +91,7 @@ function exposeDebugHooks(active: NonNullable<typeof engine>, ortho: Promise<voi
     __umass: {
       ready,
       setTimeOfDay: active.setTimeOfDay,
+      setQuality: active.setQuality,
       stats: () => ({ ...active.renderer.info.render, geometries: active.renderer.info.memory.geometries }),
       markers: () => active.landmarkMarkers(),
     },
@@ -96,8 +99,8 @@ function exposeDebugHooks(active: NonNullable<typeof engine>, ortho: Promise<voi
 }
 
 /** Hooks for automated Playwright launch clip capture (live UI intact). */
-function exposeLaunchHooks(active: NonNullable<typeof engine>, ortho: Promise<void>) {
-  const ready = Promise.all([active.whenLandmarksReady(), ortho]).then(() => undefined);
+function exposeLaunchHooks(active: NonNullable<typeof engine>, groundAssets: Promise<void>) {
+  const ready = Promise.all([active.whenLandmarksReady(), groundAssets]).then(() => undefined);
   Object.assign(window, {
     __umass: {
       ready,

@@ -90,6 +90,17 @@ try {
   await page.keyboard.press('KeyQ');
   await page.waitForTimeout(80);
 
+  await page.getByRole('button', { name: 'Graphics settings', exact: true }).click();
+  await page.getByRole('radio', { name: 'Extreme', exact: true }).check();
+  await page.waitForFunction('localStorage.getItem("umass_quality") === "extreme"');
+  const featureSummary = await page.locator('.graphics-features').innerText();
+  if (!featureSummary.includes('Fine waves') || !featureSummary.includes('Full crowns')) {
+    throw new Error('Extreme graphics controls did not update the feature summary');
+  }
+  await page.getByRole('radio', { name: 'High', exact: true }).check();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.pause-menu[open]', { state: 'detached' });
+
   await page.keyboard.press('KeyB');
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(1000);

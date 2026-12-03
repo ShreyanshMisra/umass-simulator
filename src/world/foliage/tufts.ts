@@ -2,17 +2,20 @@ import {
   BufferGeometry,
   Color,
   DoubleSide,
+  DynamicDrawUsage,
   Float32BufferAttribute,
   InstancedMesh,
   MeshLambertMaterial,
   Object3D,
+  RepeatWrapping,
+  TextureLoader,
   Vector3,
 } from 'three';
 import { patchHorizonFog } from '../../engine/horizon-fog';
 import type { Point, Polygon } from '../geodata';
 import type { TerrainData } from '../load-terrain';
-import { terrainColor } from '../terrain-palette';
 import { roadWidth } from '../terrain-roads';
+import windUrl from './fluffy-wind.webp';
 
 function inside(x: number, z: number, ring: Point[]): boolean {
   let hit = false;
@@ -33,36 +36,57 @@ function createTuftGeometry(): BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
-  // Neutral root (1,1,1) inherits the exact ground color from instanceColor so blades join seamlessly;
-  // sunlit tips lift gently warmer and brighter.
-  const root = new Color(1, 1, 1);
-  const tip = new Color(1.16, 1.15, 1.04);
-
-  const blades: [angle: number, ox: number, oz: number, w: number, h: number, lean: number][] = [
-    [0.2, -0.05, 0.03, 0.052, 0.24, 0.08],
-    [1.75, 0.04, 0.05, 0.046, 0.19, -0.06],
-    [2.65, -0.03, -0.04, 0.048, 0.25, 0.07],
-    [0.95, 0.05, -0.02, 0.044, 0.20, 0.05],
-  ];
-  for (const [angle, ox, oz, w, h, lean] of blades) {
-    const c = Math.cos(angle), s = Math.sin(angle);
-    const nx = -s, nz = c;
-    positions.push(
-      ox - c * w, 0, oz - s * w,
-      ox + c * w, 0, oz + s * w,
-      ox + nx * lean, h, oz + nz * lean,
-    );
-    normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
-    colors.push(root.r, root.g, root.b, root.r, root.g, root.b, tip.r, tip.g, tip.b);
+  const bladeT: number[] = [];
+  const index: number[] = [];
+  const blades = 21;
+  for (let blade = 0; blade < blades; blade++) {
+    const scatter = blade * 2.39996;
+    const angle = scatter + hashCell(blade, 13) * 2.2;
+    const reach = 0.30 * Math.sqrt((blade + 0.4) / blades);
+    const ox = Math.cos(scatter) * reach;
+    const oz = Math.sin(scatter) * reach;
+    const width = 0.013 + hashCell(blade, 3) * 0.012;
+    const height = 0.105 + hashCell(blade, 6) * 0.135;
+    const lean = 0.036 + hashCell(blade, 9) * 0.105;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const first = positions.length / 3;
+    const shadeVar = 0.90 + hashCell(blade, 17) * 0.22;
+    for (const [level, taper] of [[0, 1.0], [0.54, 0.64]] as const) {
+      const centerX = ox - sin * lean * level ** 2;
+      const centerZ = oz + cos * lean * level ** 2;
+      const nx = -sin * (0.28 + 0.40 * level);
+      const ny = 0.92;
+      const nz = cos * (0.28 + 0.40 * level);
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      for (const side of [-1, 1]) {
+        positions.push(centerX + cos * width * taper * side, height * level, centerZ + sin * width * taper * side);
+        normals.push(nx * inv, ny * inv, nz * inv);
+        colors.push(
+          (0.38 + level * 0.68) * shadeVar,
+          (0.45 + level * 0.72) * shadeVar,
+          (0.32 + level * 0.58) * shadeVar,
+        );
+        bladeT.push(level);
+      }
+    }
+    const nx = -sin * 0.65, ny = 0.76, nz = cos * 0.65;
+    const inv = 1 / Math.hypot(nx, ny, nz);
+    positions.push(ox - sin * lean, height, oz + cos * lean);
+    normals.push(nx * inv, ny * inv, nz * inv);
+    colors.push(0.96 * shadeVar, 1.04 * shadeVar, 0.80 * shadeVar);
+    bladeT.push(1.0);
+    index.push(first, first + 1, first + 2, first + 1, first + 3, first + 2, first + 2, first + 3, first + 4);
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('bladeT', new Float32BufferAttribute(bladeT, 1));
+  geometry.setIndex(index);
   return geometry;
 }
 
-function buildLawnMask(data: TerrainData, clearings: readonly Point[]) {
+function buildLawnMask(data: TerrainData, clearings: readonly Point[], hardscape: readonly Polygon[]) {
   const { xMin, zMin, width, height, stepX, stepZ } = data.campus.metadata;
   const cell = 2;
   const cols = Math.ceil(((width - 1) * stepX) / cell) + 1;
@@ -102,11 +126,13 @@ function buildLawnMask(data: TerrainData, clearings: readonly Point[]) {
 
   for (const b of [...data.buildings, ...data.zones.landmarkFootprints]) blockPolygon(b.polygon, 2.2);
   for (const c of data.zones.treeClearings ?? []) blockPolygon(c, 0);
+  for (const shape of hardscape) blockPolygon(shape, 0.55);
   for (const p of data.roadsPaths.pond) blockPolygon(p, 1.8);
+  for (const field of Object.values(data.zones.athleticFields ?? {})) blockPolygon(field, 1.1);
   const dt = data.zones.discoveryZones?.find(z => z.id === 'downtown-strip');
   if (dt) blockPolygon(dt.polygon, 8);
   for (const r of data.roadsPaths.roads) {
-    const extra = r.kind === 'pedestrian' ? 6 : 1.2;
+    const extra = r.kind === 'pedestrian' ? 4.2 : 1.0;
     const radius = roadWidth(r.kind) / 2 + extra;
     for (let i = 1; i < r.points.length; i++) blockSegment(r.points[i - 1]!, r.points[i]!, radius);
   }
@@ -120,55 +146,96 @@ function buildLawnMask(data: TerrainData, clearings: readonly Point[]) {
   };
 }
 
-const STEP = 1.5;
-const MAX_RADIUS_CELLS = 28; // ~42 m radius around player
-const MAX_TUFTS = 2600;
+const STEP = 0.46;
+const UPDATE_CELLS = 4;
+const MAX_RADIUS = 45;
+const MAX_TUFTS = 24_000;
 
-/**
- * Clumped autumn grass tufts in a 22-42 m radius around the player (1 draw call).
- * Roots inherit terrainColor(x, z) so tufts melt seamlessly into ground slopes.
- */
+function grassOffsets() {
+  const max = Math.ceil(MAX_RADIUS / STEP);
+  const offsets: { x: number; z: number; distanceSq: number }[] = [];
+  for (let z = -max; z <= max; z++) for (let x = -max; x <= max; x++) {
+    const distanceSq = (x * x + z * z) * STEP * STEP;
+    if (distanceSq <= MAX_RADIUS ** 2) offsets.push({ x, z, distanceSq });
+  }
+  return offsets.sort((a, b) => a.distanceSq - b.distanceSq);
+}
+
+/** Instanced fine blades complement the continuous grass material near the player. */
 export function createGrassTufts(
   data: TerrainData,
   ground: (x: number, z: number) => number,
   clearings: readonly Point[] = [],
   timeUniform: { value: number },
+  hardscape: readonly Polygon[],
 ) {
-  const isLawn = buildLawnMask(data, clearings);
+  const isLawn = buildLawnMask(data, clearings, hardscape);
+  const offsets = grassOffsets();
   const focus = { value: new Vector3() };
-  const fadeRange = { value: new Vector3(32, 42, 0) };
+  const wind = new TextureLoader().load(windUrl);
+  wind.wrapS = wind.wrapT = RepeatWrapping;
+  const fadeRange = { value: new Vector3(26, 40, 0) };
   const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTuftTime = timeUniform;
     shader.uniforms.uTuftFocus = focus;
+    shader.uniforms.uTuftWind = { value: wind };
     shader.uniforms.uTuftFade = fadeRange;
     shader.vertexShader =
-      'uniform float uTuftTime; uniform vec3 uTuftFocus, uTuftFade;\n' +
+      'attribute float bladeT; varying float vBladeT; uniform float uTuftTime; uniform vec3 uTuftFocus, uTuftFade; uniform sampler2D uTuftWind;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        vBladeT = bladeT;
         vec2 tuftSite = instanceMatrix[3].xz;
         float tuftDist = length(tuftSite - uTuftFocus.xz);
         float tuftFade = 1.0 - smoothstep(uTuftFade.x, uTuftFade.y, tuftDist);
-        transformed *= tuftFade;
-        float gust = sin(uTuftTime * 1.15 + dot(tuftSite, vec2(0.07, 0.05))) * 0.65
-                   + sin(uTuftTime * 2.7 + dot(tuftSite, vec2(0.51, 0.37))) * 0.35;
-        transformed.x += position.y * 0.14 * gust;
-        transformed.z += position.y * 0.08 * cos(uTuftTime * 1.3 + tuftSite.x * 0.19);
+        float outerFill = 1.0 + 0.28 * smoothstep(10.0, 32.0, tuftDist);
+        transformed.xz *= outerFill * tuftFade;
+        transformed.y *= tuftFade;
+        // FluffyGrass uses world-space noise to offset the phase of a travelling gust.
+        vec2 windDirection = normalize(vec2(1.0, 0.65));
+        vec2 windUV = (100.0 - tuftSite) / 100.0;
+        vec4 noise = texture2D(uTuftWind, windUV + vec2(uTuftTime * .0016));
+        float gust = sin(44.0 * dot(windDirection, windUV) + noise.g * 5.8 + uTuftTime * 1.45);
+        float flutter = sin(uTuftTime * 3.1 + tuftSite.x * 1.3 + tuftSite.y * 0.9) * 0.25;
+        vec2 localWind = vec2(dot(windDirection, normalize(instanceMatrix[0].xz)),
+                              dot(windDirection, normalize(instanceMatrix[2].xz)));
+        float bend = bladeT * bladeT;
+        transformed.xz += localWind * (gust * .058 + .024 + flutter * .025) * bend * tuftFade;
+        transformed.y *= mix(.72, 1.18, noise.r);
       `,
       );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      `vec3 normal = normalize(vNormal);
-       vec3 nonPerturbedNormal = normal;`,
-    );
+    shader.fragmentShader =
+      'varying float vBladeT;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <normal_fragment_begin>',
+          `vec3 normal = normalize(vNormal);
+           vec3 nonPerturbedNormal = normal;`,
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+          {
+            vec3 sun = normalize(mat3(viewMatrix) * uSunDir);
+            vec3 eye = normalize(vViewPosition);
+            float forward = pow(max(dot(eye, -sun), 0.0), 2.4);
+            float graze = pow(1.0 - max(dot(normal, eye), 0.0), 2.0);
+            float litMask = clamp(umassLuma(reflectedLight.directDiffuse) / max(0.02, umassLuma(diffuseColor.rgb)), 0.14, 1.0);
+            vec3 sss = diffuseColor.rgb * vec3(1.22, 1.34, 0.62) * (0.28 * forward + 0.10 * graze) * vBladeT * litMask;
+            vec3 spec = uSunTint * pow(max(dot(normal, normalize(sun + eye)), 0.0), 18.0) * 0.065 * vBladeT * litMask;
+            reflectedLight.directDiffuse += (sss + spec) * (1.0 - 0.92 * uNight);
+          }`,
+        );
   };
-  material.customProgramCacheKey = () => 'grass-tufts';
+  material.customProgramCacheKey = () => 'grass-tufts-v2';
   patchHorizonFog(material);
 
   const geometry = createTuftGeometry();
   const mesh = new InstancedMesh(geometry, material, MAX_TUFTS);
-  mesh.name = 'Autumn grass tufts';
+  mesh.name = 'FluffyGrass autumn blades';
+  mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   mesh.frustumCulled = false;
   mesh.castShadow = false;
   mesh.receiveShadow = true;
@@ -176,35 +243,35 @@ export function createGrassTufts(
 
   const pose = new Object3D();
   const color = new Color();
-  const accent = new Color('#bfb67a');
-  let lastCx = NaN, lastCz = NaN, radiusCells = MAX_RADIUS_CELLS, densityMul = 1;
+  const green = new Color('#27501b');
+  const sunlit = new Color('#4b8228');
+  const dry = new Color('#848c3e');
+  let lastCx = NaN, lastCz = NaN, radius = 40, density = 0.86;
 
   function populate(cx: number, cz: number) {
     let count = 0;
-    const cap = Math.floor(MAX_TUFTS * densityMul);
-    for (let dz = -radiusCells; dz <= radiusCells && count < cap; dz++) {
-      for (let dx = -radiusCells; dx <= radiusCells && count < cap; dx++) {
-        if (dx * dx + dz * dz > radiusCells * radiusCells) continue;
-        const gx = cx + dx, gz = cz + dz;
-        const clump = Math.sin(gx * 0.34 + gz * 0.19) + Math.cos(gx * 0.21 - gz * 0.31);
-        if (hashCell(gx, gz, 1) > (0.56 + clump * 0.18) * densityMul) continue;
-        const x = (gx + (hashCell(gx, gz, 2) - 0.5) * 0.78) * STEP;
-        const z = (gz + (hashCell(gx, gz, 3) - 0.5) * 0.78) * STEP;
-        if (!isLawn(x, z)) continue;
-        const gy = ground(x, z);
-        const nx = (ground(x + 1, z) - ground(x - 1, z)) * 0.5;
-        const nz = (ground(x, z + 1) - ground(x, z - 1)) * 0.5;
-        pose.position.set(x, gy - 0.03, z);
-        pose.rotation.set(0, hashCell(gx, gz, 4) * Math.PI * 2, 0);
-        const s = 0.74 + hashCell(gx, gz, 5) * 0.66;
-        pose.scale.set(s * 1.05, s, s * 1.05);
-        pose.updateMatrix();
-        mesh.setMatrixAt(count, pose.matrix);
-        terrainColor(color, x, z, nx, nz, 0);
-        color.lerp(accent, hashCell(gx, gz, 6) * 0.14);
-        mesh.setColorAt(count, color);
-        count++;
-      }
+    const radiusSq = radius * radius;
+    for (const offset of offsets) {
+      if (offset.distanceSq > radiusSq || count >= MAX_TUFTS) break;
+      const gx = cx + offset.x, gz = cz + offset.z;
+      const patch = Math.sin(gx * 0.113 + gz * 0.081) * Math.cos(gx * 0.149 - gz * 0.097);
+      const near = Math.max(0, 1 - offset.distanceSq / radiusSq);
+      if (hashCell(gx, gz, 1) > density * (0.64 + 0.50 * near + patch * 0.18)) continue;
+      const x = (gx + (hashCell(gx, gz, 2) - 0.5) * 0.96) * STEP;
+      const z = (gz + (hashCell(gx, gz, 3) - 0.5) * 0.96) * STEP;
+      if (!isLawn(x, z)) continue;
+      const yaw = hashCell(gx, gz, 4) * Math.PI * 2;
+      const size = 0.94 + hashCell(gx, gz, 5) * 0.36;
+      const height = (0.72 + hashCell(gx, gz, 7) ** 2 * 0.72) * (0.94 + patch * 0.16);
+      pose.position.set(x, ground(x, z) - 0.025, z);
+      pose.rotation.set(0, yaw, 0);
+      pose.scale.set(size, height, size);
+      pose.updateMatrix();
+      mesh.setMatrixAt(count, pose.matrix);
+      color.copy(green).lerp(sunlit, 0.36 + (patch * 0.5 + 0.5) * 0.48)
+        .lerp(dry, hashCell(gx, gz, 6) ** 5 * (0.18 + Math.max(0, patch) * 0.16));
+      mesh.setColorAt(count, color);
+      count++;
     }
     mesh.count = count;
     mesh.instanceMatrix.needsUpdate = true;
@@ -214,24 +281,19 @@ export function createGrassTufts(
   return {
     mesh,
     setDetail(scale: number) {
-      const clamped = Math.max(0.4, Math.min(1, scale));
-      const nextRadius = Math.max(15, Math.round(MAX_RADIUS_CELLS * (0.55 + 0.45 * clamped)));
-      densityMul = 0.45 + 0.55 * clamped;
-      fadeRange.value.set(nextRadius * STEP * 0.75, nextRadius * STEP, 0);
-      if (nextRadius !== radiusCells) {
-        radiusCells = nextRadius;
-        lastCx = NaN;
-      }
+      const nextRadius = scale <= .45 ? 0 : Math.min(MAX_RADIUS, Math.round(16 + 24 * scale));
+      if (nextRadius === radius) return;
+      radius = nextRadius;
+      density = Math.min(1, 0.45 + scale * 0.48);
+      fadeRange.value.set(radius * 0.66, radius - 0.85, 0);
+      lastCx = NaN;
     },
     update(target: Vector3, cameraPosition?: Vector3) {
       focus.value.copy(target);
-      if (cameraPosition && cameraPosition.y > 90) {
-        mesh.visible = false;
-        return;
-      }
-      mesh.visible = true;
-      const cx = Math.round(target.x / STEP);
-      const cz = Math.round(target.z / STEP);
+      mesh.visible = radius > 0 && (!cameraPosition || cameraPosition.y - target.y <= 45);
+      if (!mesh.visible) return;
+      const cx = Math.round(target.x / (STEP * UPDATE_CELLS)) * UPDATE_CELLS;
+      const cz = Math.round(target.z / (STEP * UPDATE_CELLS)) * UPDATE_CELLS;
       if (cx !== lastCx || cz !== lastCz) {
         lastCx = cx;
         lastCz = cz;
@@ -241,6 +303,7 @@ export function createGrassTufts(
     dispose() {
       geometry.dispose();
       material.dispose();
+      wind.dispose();
       mesh.dispose();
     },
   };

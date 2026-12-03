@@ -15,6 +15,10 @@ docs/grader-shots/**
 *.[pP][nN][gG]
 *.[wW][eE][bB][pP]
 !/public/world/ground_ortho.webp
+!/src/world/foliage/campus-leaves.webp
+!/src/world/foliage/campus-leaf-normals.webp
+!/src/world/foliage/falling-leaves.webp
+!/src/world/foliage/fluffy-wind.webp
 *.[aA][vV][iI][fF]
 *.[hH][eE][iI][cC]
 *.[hH][eE][iI][fF]
@@ -65,3 +69,8 @@ Thumbs.db
 
 # Local browser-automation output
 .playwright-mcp/
+
+# Local game material maps
+!/src/world/foliage/lawn-color.webp
+!/src/world/foliage/lawn-normal.webp
+!/src/world/foliage/leaf-litter.webp

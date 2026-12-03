@@ -1,14 +1,42 @@
 import {
-  BufferGeometry, Float32BufferAttribute, FramebufferTexture, Frustum, Group, LinearFilter,
-  Matrix4, Mesh, ShaderMaterial, ShapeUtils, Vector2, Vector3,
+  BufferGeometry, DataTexture, Float32BufferAttribute, FramebufferTexture, Frustum, Group, LinearFilter,
+  Matrix4, Mesh, RedFormat, ShaderMaterial, ShapeUtils, Vector2, Vector3,
 } from 'three';
+import type { SurfaceDetail } from '../engine/quality';
 import { HORIZON_FOG_GLSL, HORIZON_FOG_UNIFORMS } from '../engine/horizon-fog';
 import { sampleHeight } from './elevation';
 import type { TerrainData } from './load-terrain';
 import { createBankFires } from './pond-fires';
 
-function createWater(data: TerrainData) {
+const DEPTH_SPAN = 4;
+
+function createDepthMap(min: Vector2, span: Vector2, levels: { outer: Vector2[]; level: number }[],
+  ground: (x: number, z: number) => number) {
+  const width = Math.max(2, Math.min(256, Math.ceil(span.x / 0.95)));
+  const height = Math.max(2, Math.min(384, Math.ceil(span.y / 0.95)));
+  const values = new Uint8Array(width * height);
+  const point = new Vector2();
+  const pools = levels.map(({ outer, level }) => ({
+    min: outer.reduce((a, b) => a.min(b), new Vector2(Infinity, Infinity)),
+    max: outer.reduce((a, b) => a.max(b), new Vector2(-Infinity, -Infinity)),
+    level,
+  }));
+  for (let z = 0; z < height; z++) for (let x = 0; x < width; x++) {
+    point.set(min.x + (x + .5) * span.x / width, min.y + (z + .5) * span.y / height);
+    const pool = pools.find(({ min, max }) => point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y);
+    if (!pool) continue;
+    const depth = Math.min(DEPTH_SPAN, Math.max(0, pool.level - ground(point.x, point.y)));
+    values[z * width + x] = Math.round(255 * depth / DEPTH_SPAN);
+  }
+  const texture = new DataTexture(values, width, height, RedFormat);
+  texture.minFilter = texture.magFilter = LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createWater(data: TerrainData, ground: (x: number, z: number) => number) {
   const positions: number[] = [], indices: number[] = [];
+  const levels: { outer: Vector2[]; level: number }[] = [];
   const min = new Vector2(Infinity, Infinity), max = new Vector2(-Infinity, -Infinity);
   for (const [shore, ...islands] of data.roadsPaths.pond) {
     if (!shore?.length) continue;
@@ -19,6 +47,7 @@ function createWater(data: TerrainData) {
     const heights = shore.map(([x, z]) => sampleHeight(data.campus.samples, data.campus.metadata, x, z));
     heights.sort((a, b) => a - b);
     const level = heights[Math.floor(heights.length * 0.08)]!;
+    levels.push({ outer, level });
     const base = positions.length / 3;
     const faces = ShapeUtils.triangulateShape(outer, holes);
     for (const { x, y: z } of [outer, ...holes].flat()) positions.push(x, level, z);
@@ -29,6 +58,13 @@ function createWater(data: TerrainData) {
   geometry.setIndex(indices);
   geometry.computeBoundingSphere();
 
+  if (!levels.length) {
+    min.set(0, 0);
+    max.set(1, 1);
+  }
+  const depthSpan = max.clone().sub(min).addScalar(2);
+  const depthOrigin = min.clone().subScalar(1);
+  const depthMap = createDepthMap(depthOrigin, depthSpan, levels, ground);
   const time = { value: 0 };
   const material = new ShaderMaterial({
     // Draw after opaque scenery and the sky, before transparent embers and leaves.
@@ -36,6 +72,10 @@ function createWater(data: TerrainData) {
     uniforms: {
       ...HORIZON_FOG_UNIFORMS,
       time, campus: { value: null }, captured: { value: 0 },
+      depthMap: { value: depthMap },
+      depthOrigin: { value: depthOrigin }, depthSpan: { value: depthSpan },
+      surfaceDetail: { value: 2 },
+      frameTexel: { value: new Vector2(1, 1) },
       viewProjection: { value: new Matrix4() },
       shoreCenter: { value: min.clone().add(max).multiplyScalar(0.5) },
       shoreRadii: { value: max.clone().sub(min).multiplyScalar(0.5).addScalar(16) },
@@ -53,44 +93,99 @@ function createWater(data: TerrainData) {
     fragmentShader: `
       #include <common>
       ${HORIZON_FOG_GLSL}
-      uniform float time, captured, waterNight;
-      uniform sampler2D campus;
+      uniform float time, captured, waterNight, surfaceDetail;
+      uniform sampler2D campus, depthMap;
       uniform mat4 viewProjection;
-      uniform vec2 shoreCenter, shoreRadii;
+      uniform vec2 shoreCenter, shoreRadii, depthOrigin, depthSpan, frameTexel;
       uniform vec3 skyBlue;
       varying vec3 world;
+
+      vec2 waveSlope(vec2 p, vec2 direction, float frequency, float speed, float height, float warp, float pixel) {
+        float fade = 1.0 - smoothstep(0.48, 2.4, pixel * frequency);
+        float phase = dot(p, direction) * frequency - time * speed + warp;
+        return direction * (cos(phase) + .22 * cos(phase * 2.0)) * height * fade;
+      }
+
+      vec3 sceneReflection(vec2 uv, float roughness) {
+        vec2 spread = frameTexel * (7.0 + roughness * 17.0);
+        vec3 value = sRGBTransferEOTF(texture2D(campus, uv)).rgb * .35;
+        value += sRGBTransferEOTF(texture2D(campus, uv + spread * vec2(.95,.33))).rgb * .23;
+        value += sRGBTransferEOTF(texture2D(campus, uv - spread * vec2(.70,.42))).rgb * .23;
+        if (surfaceDetail > 1.5) {
+          value += sRGBTransferEOTF(texture2D(campus, uv + spread * vec2(.16,-.81))).rgb * .095;
+          value += sRGBTransferEOTF(texture2D(campus, uv + spread * vec2(-.17,.95))).rgb * .095;
+        } else {
+          value += sRGBTransferEOTF(texture2D(campus, uv)).rgb * .19;
+        }
+        return value;
+      }
+
       void main() {
         vec2 p = world.xz;
-        // Fade waves below pixel size so the far shore remains still.
-        float detail = 1. - smoothstep(.16, .95, length(fwidth(p)));
-        float swell = sin(dot(p, vec2(.65, .27)) + time * .9);
-        float ripple = sin(dot(p, vec2(.47, 2.8)) - time * 1.65 + swell * .9);
-        float chop = sin(dot(p, vec2(1.1, 4.3)) + time * 1.8);
-        vec3 normal = normalize(vec3(.016 * swell + .009 * ripple * detail, 1.,
-                                     .011 * swell + (.023 * ripple + .01 * chop) * detail));
+        vec2 bedUv = (p - depthOrigin) / depthSpan;
+        float depth = texture2D(depthMap, bedUv).r * ${DEPTH_SPAN.toFixed(1)};
+        float shallow = 1.0 - smoothstep(.12, 1.8, depth);
+        float pixel = max(length(dFdx(p)), length(dFdy(p)));
+        float crossing = .72 * sin(dot(p, vec2(.115,-.21)) + time*.52);
+        float breeze = .70 + .29 * sin(dot(p, vec2(.086,.14)) - time*.83);
+        vec2 slope = waveSlope(p, vec2(.78,.626), 1.67, 1.6, .061, crossing, pixel);
+        slope += waveSlope(p, vec2(-.27,.963), 3.7, 2.8, .054, crossing * -1.2, pixel) * breeze;
+        if (surfaceDetail > .5) {
+          slope += waveSlope(p, vec2(.41,.912), 8.0, 4.1, .049, crossing * 2.3, pixel) * breeze;
+          slope += waveSlope(p, vec2(.95,-.312), 11.1, 5.1, .031, crossing, pixel);
+        }
+        if (surfaceDetail > 1.5) {
+          slope += waveSlope(p, vec2(-.68,.733), 16.6, 6.2, .032, crossing * 2.5, pixel);
+          slope += waveSlope(p, vec2(.15,.989), 23.3, 5.5, .018, crossing, pixel) * breeze;
+        }
+        if (surfaceDetail > 2.5) {
+          slope += waveSlope(p, vec2(-.51,.86), 32.0, 7.1, .021, crossing * 2.7, pixel);
+          vec2 bedGradient = vec2(dFdx(depth), dFdy(depth));
+          vec2 shoreNormal = normalize(vec2(dot(bedGradient, vec2(dFdx(p.x), dFdy(p.x))),
+                                            dot(bedGradient, vec2(dFdx(p.y), dFdy(p.y)))) + vec2(.0001));
+          slope += shoreNormal * cos(depth * 19.5 - time * 2.25 + crossing)
+                   * (.064 * shallow) * (1.0 - smoothstep(.12, .83, pixel));
+        }
+        vec3 normal = normalize(vec3(-slope.x, 1., -slope.y));
         vec3 eye = normalize(cameraPosition - world);
         vec3 ray = reflect(-eye, normal);
-        vec3 sky = mix(horizonFogColor(ray), skyBlue, smoothstep(.02, .55, ray.y));
-        // Intersect the reflected ray with an oval just behind the mapped bank.
-        vec2 origin = (p - shoreCenter) / shoreRadii;
-        vec2 direction = ray.xz / shoreRadii;
-        float a = max(dot(direction, direction), .000001);
-        float b = dot(origin, direction);
-        float distanceToBank = (-b + sqrt(max(0., b*b + a*(1. - dot(origin,origin))))) / a;
-        vec4 clip = viewProjection * vec4(world + ray * clamp(distanceToBank, 4., 550.), 1.);
-        vec2 uv = clip.xy / max(.001, clip.w) * .5 + .5;
-        // Soften shoreline/viewport edge falloff directly to sky instead of hard edge streaking.
-        vec2 edge = min(uv, 1. - uv);
-        float onScreen = smoothstep(.005, .07, min(edge.x, edge.y)) * step(.001, clip.w) * captured;
-        vec2 sampleUV = clamp(uv, .002, .998);
-        vec3 frame = sRGBTransferEOTF(texture2D(campus, sampleUV)).rgb;
-        vec3 reflection = mix(sky, frame, onScreen);
-        float fresnel = .33 + .53 * pow(1. - max(0., dot(normal, eye)), 2.);
-        vec3 deepWater = mix(vec3(.042, .102, .101), vec3(.018, .036, .062), waterNight);
-        vec3 water = mix(deepWater, reflection * vec3(.91,.97,.99), fresnel);
-        float sun = pow(max(0., dot(ray, normalize(uSunDir))), 310.);
-        vec3 sparkleCol = mix(vec3(1., .64, .27), vec3(.75, .82, 1.), waterNight);
-        water += sparkleCol * sun * (.32 + .2 * ripple * detail) * (1. - waterNight * .45);
+        float facing = clamp(dot(normal, eye), 0.0, 1.0);
+        float fresnel = .055 + .65 * pow(1.0 - facing, 2.65);
+        vec3 sky = mix(horizonFogColor(ray), skyBlue, smoothstep(-.08, .58, ray.y));
+        sky *= vec3(.75, .88, .92);
+
+        // Ripples borrow a soft hint of the visible bank from the existing framebuffer.
+        // The sky reflection remains continuous as buildings leave the view.
+        vec3 reflection = sky;
+        if (captured > .0) {
+          vec2 origin = (p - shoreCenter) / shoreRadii;
+          vec2 direction = ray.xz / shoreRadii;
+          float a = max(dot(direction, direction), .000001);
+          float b = dot(origin, direction);
+          float shore = (-b + sqrt(max(0., b*b + a*(1. - dot(origin,origin))))) / a;
+          vec4 clip = viewProjection * vec4(world + ray * clamp(shore, 4., 420.), 1.);
+          vec2 uv = clip.xy / max(.001, clip.w) * .5 + .5;
+          vec2 edge = min(uv, 1. - uv);
+          float onScreen = smoothstep(.015, .14, min(edge.x, edge.y)) * step(.001, clip.w);
+          float bankWeight = onScreen * mix(.29, .47, smoothstep(.25, .78, 1.0 - facing));
+          if (bankWeight > .001) reflection = mix(sky, sceneReflection(clamp(uv, .021, .979), .58 + breeze*.21), bankWeight);
+        }
+
+        vec3 deep = mix(vec3(.025,.077,.076), vec3(.008,.022,.044), waterNight);
+        vec3 silt = mix(vec3(.115,.142,.078), vec3(.026,.043,.048), waterNight);
+        float bottomGrain = sin(dot(p, vec2(2.0,-1.58)) + crossing * 4.) * sin(dot(p, vec2(.71,2.97)));
+        vec3 body = mix(deep, silt * (1.0 + bottomGrain * .10), shallow);
+        body *= 1.0 + (slope.x * .65 + slope.y * .79) * (1.22 - waterNight * .55);
+        vec3 water = mix(body, reflection, fresnel);
+        vec3 halfRay = normalize(eye + normalize(uSunDir));
+        float glint = pow(max(dot(normal, halfRay), 0.), mix(110., 215., breeze));
+        float glintBroad = pow(max(dot(normal, halfRay), 0.), 26.);
+        vec3 shimmer = mix(vec3(.88,.63,.34), vec3(.48,.65,.88), waterNight);
+        water += shimmer * (glint * .64 + glintBroad * .065) * (1. - waterNight * .71);
+        // Small near-bank highlights catch the same directional ripples without drawing a foam ring.
+        float rimSparkle = pow(max(0., cos(depth * 20.5 - time * 2.25 + crossing)), 5.);
+        water += vec3(.075,.092,.065) * rimSparkle * shallow * (.62 - waterNight * .42)
+                 * (1. - smoothstep(.08,.60,pixel)) * step(2.5, surfaceDetail);
         water = applyHorizonFog(water, vFogWorldPos);
         gl_FragColor = vec4(water, 1.);
         #include <tonemapping_fragment>
@@ -124,6 +219,7 @@ function createWater(data: TerrainData) {
       frame?.dispose();
       frame = new FramebufferTexture(size.x, size.y);
       frame.minFilter = frame.magFilter = LinearFilter;
+      material.uniforms.frameTexel!.value.set(1 / size.x, 1 / size.y);
       material.uniforms.campus!.value = frame;
       lastCapture = -Infinity;
     }
@@ -139,23 +235,31 @@ function createWater(data: TerrainData) {
   return {
     water,
     time,
-    setReflections(enabled: boolean) {
-      reflectionsEnabled = enabled;
-      if (!enabled) material.uniforms.captured!.value = 0;
+    setSurfaceQuality(detail: SurfaceDetail, reflections: boolean) {
+      material.uniforms.surfaceDetail!.value = detail;
+      if (reflections === reflectionsEnabled) return;
+      reflectionsEnabled = reflections;
+      lastCapture = -Infinity;
+      if (!reflections) {
+        material.uniforms.captured!.value = 0;
+        material.uniforms.campus!.value = null;
+        frame?.dispose();
+        frame = undefined;
+      }
     },
-    dispose() { geometry.dispose(); material.dispose(); frame?.dispose(); },
+    dispose() { geometry.dispose(); material.dispose(); depthMap.dispose(); frame?.dispose(); },
   };
 }
 
 export function createPond(data: TerrainData, ground: (x: number, z: number) => number) {
   const group = new Group();
   group.name = 'Campus Pond and bank fires';
-  const water = createWater(data), bank = createBankFires(ground);
+  const water = createWater(data, ground), bank = createBankFires(ground);
   group.add(water.water, bank.group);
   return {
     group,
     fires: bank.fires,
-    setReflections: water.setReflections,
+    setSurfaceQuality: water.setSurfaceQuality,
     update(seconds: number, focus: Vector3) {
       const center = water.water.material.uniforms.shoreCenter!.value as Vector2;
       const dx = focus.x - center.x, dz = focus.z - center.y;

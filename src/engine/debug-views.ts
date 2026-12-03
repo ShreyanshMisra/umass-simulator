@@ -10,6 +10,7 @@ export interface DebugView { position: Spot; look: Spot }
 export const DEBUG_VIEWS = {
   // Low over the pond's west bank toward Old Chapel, Du Bois rising behind.
   pond_chapel: { position: [12, 3.2, -44], look: [-104, 9, -46] },
+  pond_ripples: { position: [-13, 1.65, -34], look: [25, 0, -102] },
   // The library tower from the lawn south-east of the plaza.
   dubois: { position: [-52, 1.7, -30], look: [-126, 40, -138] },
   // Southwest towers across the playing fields.
@@ -56,6 +57,8 @@ export const DEBUG_VIEWS = {
   design_building: { position: [191, 6, 68], look: [243, 9, 51] },
   goodell: { position: [-147, 3.5, -44], look: [-178, 6.5, -22] },
   thompson: { position: [-183, 4, -122], look: [-230, 15, -172] },
+  campus_wayfinding: { position: [-54, 1.75, -4], look: [-73, 3.0, -19] },
+  butterfield_gateway: { position: [409, 1.85, 398], look: [421, 2.1, 380] },
   old_chapel: { position: [-58, 1.7, -8], look: [-104, 12, -44] },
   // Fine Arts Center across Campus Pond, and its south bar from Haigis Mall.
   fac: { position: [-5, 5, -95], look: [72, 12, 25] },

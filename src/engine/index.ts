@@ -13,10 +13,12 @@ import { createPond } from '../world/pond';
 import { createPondGeese } from '../world/geese';
 import { createSkyBirds } from '../world/birds';
 import { createStreetProps } from '../world/props';
+import { createSignboards, SIGN_CLEARINGS } from '../world/signboards';
 import { createBuildings } from '../world/buildings';
 import { createLandmarks, terrainCutouts } from '../world/landmarks';
 import { createTerrainSystem } from '../world/terrain';
 import { createSurroundings } from '../world/surroundings';
+import type { LawnMaps } from '../world/terrain-palette';
 import type { TerrainData } from '../world/load-terrain';
 import type { HeightmapMetadata, Point } from '../world/geodata';
 import { createAutumnLighting } from './lighting';
@@ -25,16 +27,15 @@ import { readDebugView } from './debug-views';
 import type { SelectableCharacterId } from '../player';
 import { createIntro, type CameraPose } from './intro';
 import { createPerfMonitor } from './perf';
-import { computeEffectiveDpr, createQualityScaler, QUALITY_LABELS } from './quality';
+import { computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode } from './quality';
 import { mountTitle } from '../ui/title';
 
 export interface EngineMenuSync {
   cycleTime: () => string | undefined;
-  cycleQuality: () => string | undefined;
   toggleMute: () => boolean;
   syncTimeLabel?: (label: string) => void;
   getTimeLabel: () => string;
-  getQualityLabel: () => string;
+  syncQualityLabel: (label: string) => void;
   isMuted: () => boolean;
 }
 
@@ -69,6 +70,11 @@ export function createEngine(
   const unlockAudio = () => { void soundscape.unlock(); };
   container.addEventListener('click', unlockAudio);
 
+  const debugView = readDebugView(location.search);
+  const previewOptions = new URLSearchParams(location.search);
+  const animatePreview = Boolean(debugView && previewOptions.get('animate') === '1');
+  const previewQuality = debugView && QUALITY_ORDER.find(mode => mode === previewOptions.get('quality'));
+
   const scene = new Scene();
   const camera = new PerspectiveCamera(58, 1, 0.5, 10000);
   const perf = createPerfMonitor(container, renderer, () => renderer.render(scene, camera));
@@ -83,7 +89,9 @@ export function createEngine(
   let birds: ReturnType<typeof createSkyBirds> | undefined;
   let foliage: ReturnType<typeof createFoliage> | undefined;
   let props: ReturnType<typeof createStreetProps> | undefined;
+  let signs: ReturnType<typeof createSignboards> | undefined;
   let groundOrtho: Texture | undefined;
+  let lawnMaps: LawnMaps | undefined;
   let detailScale = 1;
   let drunkPostEnabled = true;
 
@@ -93,11 +101,13 @@ export function createEngine(
     const h = Math.max(1, container.clientHeight);
     renderer.setPixelRatio(computeEffectiveDpr(w, h, profile.maxDpr, profile.maxPixels, resScale));
     lighting?.setShadowQuality(profile.shadowSize, profile.shadowStride);
-    pond?.setReflections(profile.reflections);
+    pond?.setSurfaceQuality(profile.surfaceDetail, profile.reflections);
+    world?.setSurfaceDetail(profile.surfaceDetail);
     foliage?.setDetail(profile.detailScale);
     detailScale = profile.detailScale;
     drunkPostEnabled = profile.drunkPost;
-  });
+    pauseMenu?.syncGraphics();
+  }, previewQuality || undefined);
 
   lighting = createAutumnLighting(renderer, scene, quality.profile.shadowSize);
 
@@ -174,10 +184,16 @@ export function createEngine(
     map.update(player.pos.x, player.pos.z, player.state.heading);
     map.toggle();
   }
-  function toggleMenu() {
+  function toggleMenu(graphics = false) {
     if (!pauseMenu || !player || introActive() || bar?.blackoutActive || recording || mapOpen()) return;
     player.resetInput();
-    pauseMenu.toggle();
+    if (graphics) pauseMenu.openGraphics();
+    else pauseMenu.toggle();
+    requestRender();
+  }
+  function setQuality(mode: QualityMode) {
+    quality.setMode(mode);
+    menuSync?.syncQualityLabel(quality.label);
     requestRender();
   }
   function fastTravel(target: MapTravelTarget, fromDeepLink = false) {
@@ -250,13 +266,12 @@ export function createEngine(
   let lastTime = 0;
 
   let frame = 0;
-  const debugView = readDebugView(location.search);
   const debugLook = new Vector3();
 
   const focus = new Vector3();
   function draw(target: Vector3) {
     const t0 = performance.now();
-    const seconds = debugView ? 0 : t0 / 1000;
+    const seconds = debugView && !animatePreview ? 0 : t0 / 1000;
     perf.beginFrame();
     focus.copy(target);
     if (debugView && world) {
@@ -283,10 +298,8 @@ export function createEngine(
       capturePostcard(canvas);
     }
     perf.endFrame(lighting.shadowUpdates);
-    if (!debugView) {
-      quality.recordFrame(performance.now() - t0);
-      requestRender();
-    }
+    if (!debugView) quality.recordFrame(performance.now() - t0);
+    if (!debugView || animatePreview) requestRender();
   }
 
   function render() {
@@ -380,6 +393,7 @@ export function createEngine(
     debugView,
     toggleMap,
     toggleMenu,
+    openGraphics: () => toggleMenu(true),
     toggleRecord,
     snapPostcard,
     toggleBike: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
@@ -393,11 +407,13 @@ export function createEngine(
     setTimeOfDay: (tod: TimeOfDay) => { lighting.setTimeOfDay(tod); requestRender(); },
     cycleQuality: () => {
       const mode = quality.cycle();
+      menuSync?.syncQualityLabel(quality.label);
       requestRender();
       return QUALITY_LABELS[mode];
     },
+    setQuality,
     qualityLabel: () => quality.label,
-    whenLandmarksReady: () => landmarks?.ready ?? Promise.resolve(),
+    whenLandmarksReady: () => Promise.all([landmarks?.ready, foliage?.ready]).then(() => undefined),
     landmarkMarkers: () => landmarks?.markers ?? [],
     teleport: (x: number, z: number, heading: number, pitch?: number) => {
       if (!player) return;
@@ -428,6 +444,16 @@ export function createEngine(
       world.setGroundOrtho(texture);
       requestRender();
     },
+    setLawnMaps(maps: LawnMaps) {
+      if (disposed) {
+        Object.values(maps).forEach(texture => texture.dispose());
+        return;
+      }
+      if (lawnMaps) Object.values(lawnMaps).forEach(texture => texture.dispose());
+      lawnMaps = maps;
+      world?.setLawnMaps(maps);
+      requestRender();
+    },
     setTerrain(data: TerrainData) {
       const { campus, surroundings, roadsPaths, buildings, zones } = data;
       if (world) throw new Error('Terrain already initialized.');
@@ -446,19 +472,22 @@ export function createEngine(
         requestRender();
       }, anisotropy);
       pond = createPond(data, world.sampler.getTerrainHeight);
-      pond.setReflections(quality.profile.reflections);
+      pond.setSurfaceQuality(quality.profile.surfaceDetail, quality.profile.reflections);
+      world.setSurfaceDetail(quality.profile.surfaceDetail);
+      if (lawnMaps) world.setLawnMaps(lawnMaps);
       geese = createPondGeese(data, world.sampler.getTerrainHeight, soundscape);
       birds = createSkyBirds();
       props = createStreetProps(data, world.sampler.getTerrainHeight);
+      signs = createSignboards(world.sampler.getTerrainHeight);
       const fireClearings = pond.fires.map(({ x, z }): Point => [x, z]);
-      foliage = createFoliage(data, world.sampler.getTerrainHeight, fireClearings);
+      foliage = createFoliage(data, world.sampler.getTerrainHeight, fireClearings, SIGN_CLEARINGS, signs.obstacles);
       foliage.setDetail(quality.profile.detailScale);
       detailScale = quality.profile.detailScale;
-      scene.add(pond.group, geese.group, birds.mesh, foliage.group, props.group);
+      scene.add(pond.group, geese.group, birds.mesh, foliage.group, props.group, signs.group);
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
         player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
-          () => mapOpen() || menuOpen() || introActive());
+          () => mapOpen() || menuOpen() || introActive(), signs.obstacles);
         scene.add(player.model, player.trailMesh);
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
@@ -581,10 +610,10 @@ export function createEngine(
             requestRender();
           },
           onCycleTime: () => menuSync?.cycleTime(),
-          onCycleQuality: () => menuSync?.cycleQuality(),
+          onSetQuality: setQuality,
           onToggleMute: () => menuSync?.toggleMute() ?? false,
           getTimeLabel: () => menuSync?.getTimeLabel() ?? 'Golden',
-          getQualityLabel: () => menuSync?.getQualityLabel() ?? quality.label,
+          getGraphics: () => ({ mode: quality.mode, profile: quality.profile }),
           isMuted: () => menuSync?.isMuted() ?? false,
           onClose: () => requestRender(),
         });
@@ -618,11 +647,13 @@ export function createEngine(
       geese?.dispose();
       birds?.dispose();
       props?.dispose();
+      signs?.dispose();
       foliage?.dispose();
       landmarks?.dispose();
       architecture?.dispose();
       world?.dispose();
       groundOrtho?.dispose();
+      if (lawnMaps) Object.values(lawnMaps).forEach(texture => texture.dispose());
       ring?.traverse(child => {
         if (child instanceof Mesh) {
           child.geometry.dispose();

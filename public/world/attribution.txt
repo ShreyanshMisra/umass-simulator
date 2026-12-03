@@ -11,3 +11,21 @@ https://apps.nationalmap.gov/lidar-explorer/
 
 Aerial ground image: MassGIS (Bureau of Geographic Information), Commonwealth of Massachusetts, 2023 leaf-off orthophotography.
 https://www.mass.gov/info-details/massgis-data-2023-aerial-imagery
+
+Grass wind shader adapted from FluffyGrass by Ebenezer. Procedural tree geometry and pine and bark imagery from EZ-Tree by Daniel Greenheck. MIT notices are in vegetation-licenses.txt.
+
+Butterfield Terrace gateway referenced in Google Maps Street View (September 2025) and UMass Amherst's campus gateway report. Other signboards are interpretive wayfinding props based on campus and town maps.
+https://www.google.com/maps/search/?api=1&query=Butterfield+Terrace+and+North+Pleasant+Street+Amherst+MA
+https://www.umass.edu/news/article/two-stonewalls-beautify-campus
+https://www.umass.edu/brand/applying-brand/environmental-branding
+https://www.amherstma.gov/3395/North-Common-Project
+
+Lawn color and normal maps derived from Grass 004 by ambientCG (CC0).
+https://ambientcg.com/a/Grass004
+Autumn ground litter derived from Leafy Grass by Charlotte Baglioni for Poly Haven (CC0).
+https://polyhaven.com/a/leafy_grass
+
+Photographed broadleaf color, opacity, and surface normals derived from ambientCG Leaf Sets 027, 016, and 008 (CC0).
+https://ambientcg.com/a/LeafSet027
+https://ambientcg.com/a/LeafSet016
+https://ambientcg.com/a/LeafSet008

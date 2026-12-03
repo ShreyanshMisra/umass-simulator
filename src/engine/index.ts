@@ -110,6 +110,8 @@ export function createEngine(
   let pauseMenu: ReturnType<typeof createPauseMenu> | undefined;
   const menuOpen = () => pauseMenu?.open === true;
   let intro: ReturnType<typeof createIntro> | undefined;
+  let presence: ReturnType<typeof import('../presence/client').connectPresence>;
+  let disposed = false;
   let title: ReturnType<typeof mountTitle> | undefined;
   const introActive = () => intro !== undefined && intro.phase !== 'done';
   const introFocus = new Vector3();
@@ -313,11 +315,13 @@ export function createEngine(
       return;
     }
     if (mapOpen() || menuOpen()) {
+      presence?.update(now, player.state, player.animationPhase);
       requestRender();
       return;
     }
     bar?.update(dt);
     player.update(dt);
+    presence?.update(now, player.state, player.animationPhase);
     geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
     if (!bar?.blackoutActive) discovery?.update(player.pos.x, player.pos.z);
     const { drunkLevel, beers, carriedBeers, onFootballField, stadiumPulse, velocity } = player.state;
@@ -339,8 +343,14 @@ export function createEngine(
     return pose;
   }
 
-  function startPlay() {
+  function startPlay(mode: 'play' | 'explore') {
     if (!intro || !player || intro.phase !== 'attract') return;
+    const url = import.meta.env.VITE_MP_URL;
+    if (mode === 'play' && url) {
+      void import('../presence/client').then(({ connectPresence }) => {
+        if (!disposed) presence = connectPresence(url, scene);
+      }).catch(() => { /* Offline play continues. */ });
+    }
     const active = player;
     active.model.visible = true;
     active.resetInput();
@@ -584,6 +594,8 @@ export function createEngine(
       requestRender();
     },
     dispose() {
+      disposed = true;
+      presence?.dispose();
       setRecording(false);
       perf.dispose();
       quality.dispose();

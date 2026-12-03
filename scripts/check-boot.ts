@@ -47,6 +47,18 @@ try {
     console.log(`[boot] ${view}: calls=${stats.calls}, tris=${stats.triangles}`);
   }
 
+  let soloSockets = 0;
+  const countSocket = () => { soloSockets++; };
+  page.on('websocket', countSocket);
+  await page.goto(`http://localhost:${port}/?launch=1`);
+  await page.locator('.title-explore').click();
+  await page.keyboard.press('Space');
+  await page.waitForSelector('.title-lockup', { state: 'detached' });
+  await page.keyboard.press('KeyB');
+  await page.waitForFunction('window.__umass.playerState().mode === "bike"');
+  page.off('websocket', countSocket);
+  if (soloSockets) throw new Error(`EXPLORE opened ${soloSockets} WebSockets`);
+
   // 2. Boot normal play with ?perf=1, verify Phase 5 title, enter play, bike, discover a zone, open map, run GPU bench, and toggle 9:16 mode.
   await page.goto(`http://localhost:${port}/?perf=1`);
   await page.waitForSelector('.title-play', { timeout: 60000 });

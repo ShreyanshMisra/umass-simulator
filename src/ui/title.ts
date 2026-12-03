@@ -1,32 +1,40 @@
 import './title.css';
-/** Lower-third title lockup over the attract loop: `UMASS SIMULATOR` and a beveled `[ PLAY ]`. */
-export function mountTitle(container: HTMLElement, onPlay: () => void) {
+export function mountTitle(container: HTMLElement, onPlay: (mode: 'play' | 'explore') => void) {
   const lockup = document.createElement('div');
   lockup.className = 'title-lockup';
   const heading = document.createElement('h1');
   heading.textContent = 'UMASS SIMULATOR';
-  const play = document.createElement('button');
-  play.type = 'button';
-  play.className = 'title-play';
-  play.textContent = '[ PLAY ]';
-  lockup.append(heading, play);
+  const choices = document.createElement('div');
+  choices.className = 'title-choices';
+  const buttons = (['play', 'explore'] as const).map(mode => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `title-choice title-${mode}`;
+    button.textContent = `[ ${mode.toUpperCase()} ]`;
+    const caption = document.createElement('small');
+    caption.textContent = mode === 'play' ? 'Silent multiplayer' : 'Solo';
+    button.append(caption);
+    button.onclick = () => press(mode);
+    choices.append(button);
+    return button;
+  });
+  lockup.append(heading, choices);
   container.append(lockup);
   document.body.classList.add('intro');
   let pressed = false;
-  function press() {
+  function press(mode: 'play' | 'explore') {
     if (pressed) return;
     pressed = true;
-    play.disabled = true;
+    for (const button of buttons) button.disabled = true;
     lockup.classList.add('leaving');
     document.body.classList.remove('intro');
     setTimeout(() => lockup.remove(), 450);
-    onPlay();
+    onPlay(mode);
   }
-  play.addEventListener('click', press);
-  play.focus({ preventScroll: true });
+  buttons[0]?.focus({ preventScroll: true });
   return {
     dispose() {
-      play.removeEventListener('click', press);
+      for (const button of buttons) button.onclick = null;
       lockup.remove();
       document.body.classList.remove('intro');
     },

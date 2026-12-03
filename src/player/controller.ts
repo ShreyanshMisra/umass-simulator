@@ -535,6 +535,7 @@ export function createController(
   return {
     state,
     pos,
+    get animationPhase() { return phase; },
     model: avatar.model,
     trailMesh: trail.mesh,
     update,

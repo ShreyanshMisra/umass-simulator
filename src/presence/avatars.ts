@@ -1,0 +1,81 @@
+import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMaterial, Object3D, TorusGeometry, type Scene } from 'three';
+import { MAX_VISIBLE } from './protocol.js';
+
+export interface Pose {
+  x: number; y: number; z: number; heading: number; phase: number; bike: boolean;
+}
+
+export function createAvatars(scene: Scene) {
+  const material = new MeshLambertMaterial();
+  const parts = new InstancedMesh(new BoxGeometry(), material, MAX_VISIBLE * 12);
+  const wheels = new InstancedMesh(new TorusGeometry(0.33, 0.035, 4, 12), material, MAX_VISIBLE * 2);
+  for (const mesh of [parts, wheels]) {
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    scene.add(mesh);
+  }
+  const root = new Object3D(), piece = new Object3D();
+  const coat = new Color('#852d35'), trousers = new Color('#39404a'), skin = new Color('#c29171');
+  const rubber = new Color('#312e2c'), frame = new Color('#798477');
+  root.add(piece);
+
+  function part(x: number, y: number, z: number, w: number, h: number, d: number, tilt: number, color: Color) {
+    piece.position.set(x, y, z);
+    piece.rotation.set(tilt, 0, 0);
+    piece.scale.set(w, h, d);
+    piece.updateWorldMatrix(false, false);
+    parts.setColorAt(parts.count, color);
+    parts.setMatrixAt(parts.count++, piece.matrixWorld);
+  }
+
+  return {
+    begin() { parts.count = wheels.count = 0; },
+    add(p: Pose) {
+      root.position.set(p.x, p.y, p.z);
+      root.rotation.y = -p.heading;
+      root.updateMatrixWorld();
+      const lean = p.bike ? -0.32 : 0;
+      const offset = p.bike ? -0.14 : 0;
+      part(0, 1.14, offset, 0.46, 0.60, 0.30, lean, coat);
+      part(0, 1.60, offset * 1.7, 0.29, 0.32, 0.28, 0, skin);
+      part(0, 1.75, offset * 1.7, 0.31, 0.10, 0.30, 0, rubber);
+      for (const side of [-1, 1]) {
+        const swing = Math.sin(p.phase) * side;
+        const leg = p.bike ? 0.36 + swing * 0.48 : swing * 0.48;
+        part(side * 0.12, 0.88 - 0.42 * Math.cos(leg), -0.42 * Math.sin(leg), 0.16, 0.84, 0.18, leg, trousers);
+        const arm = p.bike ? 0.85 : -leg;
+        part(side * 0.28, 1.36 - 0.26 * Math.cos(arm), offset - 0.26 * Math.sin(arm), 0.13, 0.52, 0.15, arm, coat);
+      }
+      if (!p.bike) return;
+      part(0, 0.53, 0, 0.08, 0.08, 1.15, 0.23, frame);
+      part(0, 0.61, -0.49, 0.07, 0.69, 0.08, 0.20, frame);
+      part(0, 0.96, -0.42, 0.55, 0.06, 0.06, 0, rubber);
+      part(0, 0.76, 0.16, 0.08, 0.57, 0.08, 0.30, frame);
+      for (const z of [-0.56, 0.56]) {
+        piece.position.set(0, 0.35, z);
+        piece.rotation.set(0, Math.PI / 2, 0);
+        piece.scale.setScalar(1);
+        piece.updateWorldMatrix(false, false);
+        wheels.setColorAt(wheels.count, rubber);
+        wheels.setMatrixAt(wheels.count++, piece.matrixWorld);
+      }
+    },
+    end() {
+      for (const mesh of [parts, wheels]) {
+        mesh.visible = mesh.count > 0;
+        if (!mesh.visible) continue;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+    },
+    dispose() {
+      for (const mesh of [parts, wheels]) {
+        scene.remove(mesh);
+        mesh.dispose();
+        mesh.geometry.dispose();
+      }
+      material.dispose();
+    },
+  };
+}

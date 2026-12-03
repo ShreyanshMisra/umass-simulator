@@ -179,6 +179,7 @@ export class LandmarkKit {
   readonly surfaces = new Layer();
   readonly decals = new Layer();
   readonly markers: LandmarkMarker[] = [];
+  readonly solids: Ring[] = [];
   private matrix = new Matrix4();
   private normalMatrix = new Matrix3();
 
@@ -383,6 +384,21 @@ export class LandmarkKit {
       this.decals.push(corners[k]!, worldNormal, uv[k]![0], uv[k]![1], color, 0, glow);
     }
     return this;
+  }
+
+  /** Record a closed 2D interior polygon (e.g. a pavilion or hall outside an open bridge footprint) as unstandable. */
+  solidRing(ring: Ring): this {
+    const p = new Vector3();
+    this.solids.push(ring.map(([x, z]) => {
+      p.set(x, 0, z).applyMatrix4(this.matrix);
+      return [p.x, p.z];
+    }));
+    return this;
+  }
+
+  /** Convenience helper to record a closed axis-aligned rectangle as unstandable. */
+  solidBox(x0: number, z0: number, x1: number, z1: number): this {
+    return this.solidRing([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]);
   }
 
   geometries() {

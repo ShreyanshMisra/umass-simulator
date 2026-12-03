@@ -294,7 +294,10 @@ export function extractLandmarks(buildings: Footprint[], pois: Poi[], tower: Foo
     target.footprintIds.push(id);
     garberFootprints.push({ id, polygon: [ring], height });
   }
-  addObs(lorden, 'lorden-stand', -5, -18, 19.5, 6.5, 5);
+  addObs(lorden, 'lorden-press-box', -2.4, 1.2, 3.8, 6.0, 6.9);
+  addObs(lorden, 'lorden-bleacher-1b', 6.5, 1.6, 19.5, 6.5, 3.8);
+  addObs(lorden, 'lorden-bleacher-3b', -6.5, -19.5, -1.6, -6.5, 3.8);
+  addObs(lorden, 'lorden-tent', 21.0, 3.5, 33.0, 9.0, 2.8);
   addObs(lorden, 'lorden-dugout-1b', 20, 0.8, 35, 3.8, 2.8);
   addObs(lorden, 'lorden-dugout-3b', -3.8, -35, -0.8, -20, 2.8);
   addObs(lorden, 'lorden-fence-rf', 95.6, -57.5, 96.0, 0, 2.5);

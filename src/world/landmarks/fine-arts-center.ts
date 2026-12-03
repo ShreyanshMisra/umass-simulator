@@ -28,6 +28,7 @@ const build: LandmarkBuilder = (kit, site) => {
   const masses = clipRing(outline, 0, -1, -BAR.z0);
   const base = 9.5;
   kit.prism([masses], footing, base, CONCRETE, { top: ROOF });
+  kit.solidRing(masses);
 
   // Taller blocks over the base: concert hall, fly towers, east theatre, west galleries.
   const block = (x0: number, x1: number, z0: number, z1: number, h: number, slope = 0, paint: Paint = CONCRETE) => {
@@ -78,14 +79,14 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.box([-59, 10.6, -28.0], [-29, 11.4, -25.8], CONCRETE);
   kit.box([-59, 9.6, -27.6], [-29, 10.6, -25.8], SHADOW);
   const pg = site.ground(4, -36);
-  for (let step = 0; step < 5; step++) {
-    const zNear = -26.2 - step * 2.8;
-    const zFar = zNear - 2.8;
-    const topY = pg + 2.8 - step * 0.52;
+  for (let step = 0; step < 6; step++) {
+    const zNear = -26.2 - step * 2.5;
+    const zFar = zNear - 2.5;
+    const topY = pg + 2.8 - step * 0.48;
     kit.box([-24, footing, zFar], [32, topY, zNear], CONCRETE, { top: ROOF });
   }
-  kit.box([-26.5, footing, -40.5], [-24.0, pg + 3.2, -26.0], CONCRETE, { top: ROOF });
-  kit.box([32.0, footing, -40.5], [34.5, pg + 3.2, -26.0], CONCRETE, { top: ROOF });
+  kit.box([-26.5, footing, -41.2], [-24.0, pg + 3.2, -26.0], CONCRETE, { top: ROOF });
+  kit.box([32.0, footing, -41.2], [34.5, pg + 3.2, -26.0], CONCRETE, { top: ROOF });
 
   // --- The bar, raised on paired piers with deeper cantilevered soffit shadow.
   const { x0, x1, z0, z1, under, top, peak } = BAR;
@@ -119,6 +120,8 @@ const build: LandmarkBuilder = (kit, site) => {
   // Glazed lobbies tucked under the bar, with the sign on the south face.
   kit.box([-30, footing, z0 + 3], [14, under, z1 - 3.5], { surface: 'curtain', color: 0xbfc7cb }, { skip: ['bottom', 'top'] });
   kit.box([42, footing, z0 + 3], [60, under, z1 - 3.5], { surface: 'curtain', color: 0xbfc7cb }, { skip: ['bottom', 'top'] });
+  kit.solidBox(-30, z0 + 3, 14, z1 - 3.5);
+  kit.solidBox(42, z0 + 3, 60, z1 - 3.5);
   kit.decal('facSign', [-8, under + 2.6, z1], [0, 0, 1], 15, 1.6);
 
   // Sloped concrete entry ramp & cantilevered upper gallery brow on the west end (photo 03).

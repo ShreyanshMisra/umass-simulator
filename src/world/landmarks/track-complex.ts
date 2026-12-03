@@ -86,6 +86,7 @@ const build: LandmarkBuilder = (kit, site) => {
   // 4. South D-Zone High-Jump Crimson Landing Pit + Steeplechase Barrier (photo 01 bottom)
   const jy = g(-24, 46);
   kit.box([-27.2, jy - 0.2, 43.2], [-21.2, jy + 0.65, 48.8], matRed, { skip: ['bottom'] });
+  kit.solidBox(-27.2, 43.2, -21.2, 48.8);
   const sy = g(0, 66);
   kit.box([-2.2, sy - 0.15, 65.8], [2.2, sy + 0.92, 66.2], silver);
   kit.box([-2.2, sy + 0.85, 65.7], [2.2, sy + 1.0, 66.3], steel);
@@ -94,6 +95,7 @@ const build: LandmarkBuilder = (kit, site) => {
   for (const [tx, tz] of [[35.5, -14], [36.0, 12], [35.5, 34], [-24, 34]] as const) {
     const y = g(tx, tz);
     kit.box([tx - 1.7, y - 0.3, tz - 1.7], [tx + 1.7, y + 2.0, tz + 1.7], tentWhite, { skip: ['top', 'bottom'] });
+    kit.solidBox(tx - 1.7, tz - 1.7, tx + 1.7, tz + 1.7);
     kit.pyramid(tx, tz, 3.7, 3.7, y + 2.0, y + 3.1, tentWhite);
   }
 };

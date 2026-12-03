@@ -8,7 +8,7 @@ import { buildingGeometry } from '../src/world/buildings';
 import type { BuildingFootprint, ZonesData } from '../src/world/geodata';
 
 const buildings: BuildingFootprint[] = JSON.parse(await readFile(join(world, 'buildings.json'), 'utf8'));
-const { zones }: ZonesData = JSON.parse(await readFile(join(world, 'zones.json'), 'utf8'));
+const { zones, landmarks }: ZonesData = JSON.parse(await readFile(join(world, 'zones.json'), 'utf8'));
 
 function byName(pattern: RegExp): BuildingFootprint {
   const match = buildings.find(b => b.name && pattern.test(b.name));
@@ -94,7 +94,6 @@ test('Academic Core buildings map to curated precast, brick, modern glass, and c
   const expectations: [RegExp, number][] = [
     [/^Morrill IV North$/, 2],
     [/^Whitmore Administration Building$/, 10],
-    [/^Herter Hall$/, 10],
     [/^Tobin Hall$/, 10],
     [/^Machmer Hall$/, 10],
     [/^Goessmann Laboratory$/, 0],
@@ -107,9 +106,11 @@ test('Academic Core buildings map to curated precast, brick, modern glass, and c
     [/^Worcester Commons$/, 8],
     [/^Recreation Center$/, 8],
     [/^Life Science Laboratories$/, 11],
-    [/^John W\. Olver Design Building$/, 12],
     [/^Isenberg School of Management$/, 12],
   ];
+  for (const id of ['herter-hall', 'design-building']) {
+    assert.ok(landmarks.some(anchor => anchor.id === id), id + ' has a dedicated facade');
+  }
   for (const [pattern, expectedRow] of expectations) {
     const b = byName(pattern);
     assert.equal(b.facadeRow, expectedRow, `${b.name} expected row ${expectedRow}, got ${b.facadeRow}`);

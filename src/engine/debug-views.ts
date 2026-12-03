@@ -21,6 +21,10 @@ export const DEBUG_VIEWS = {
   // High oblique over the whole campus.
   aerial: { position: [520, 520, 760], look: [-60, 0, -120] },
   // Old Chapel close up from the walk south-east of it.
+  herter: { position: [26, 5, 188], look: [-38, 13, 149] },
+  design_building: { position: [191, 6, 68], look: [243, 9, 51] },
+  goodell: { position: [-147, 3.5, -44], look: [-178, 6.5, -22] },
+  thompson: { position: [-183, 4, -122], look: [-230, 15, -172] },
   old_chapel: { position: [-58, 1.7, -8], look: [-104, 12, -44] },
   // Fine Arts Center across Campus Pond, and its south bar from Haigis Mall.
   fac: { position: [-5, 5, -95], look: [72, 12, 25] },
@@ -31,6 +35,7 @@ export const DEBUG_VIEWS = {
   campus_center: { position: [45, 1.7, -280], look: [-26, 20, -352] },
   student_union: { position: [-140, 1.7, -215], look: [-80, 6, -252] },
   // Close looks at the bar facades.
+  antonios: { position: [565, 2.4, 1375], look: [575, 3.6, 1378] },
   bars: { position: [556, 1.7, 1305], look: [588, 4, 1338] },
   mcmurphys: { position: [556, 1.7, 1398], look: [532, 4, 1380] },
   the_spoke: { position: [588, 1.7, 958], look: [618, 3, 937] },

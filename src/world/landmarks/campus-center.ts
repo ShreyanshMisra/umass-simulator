@@ -55,6 +55,19 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.box([x0, lift, z0 + 2], [x1, crownBase, z1 - 2], CONCRETE, { skip: ['top'] });
   kit.wall(x1 + 0.05, z1 - 2, x1 + 0.05, z0 + 2, lift, crownBase, { ...GRID, fit: [36, floors] });
   kit.wall(x0 - 0.05, z0 + 2, x0 - 0.05, z1 - 2, lift, crownBase, { ...GRID, fit: [36, floors] });
+  // Projecting paired-window hoods cast the horizontal shadows on the hotel slab.
+  for (const side of [-1, 1]) {
+    const face = side < 0 ? x0 : x1;
+    const outer = face + side * 0.50;
+    for (let row = 1; row < floors; row++) {
+      const y = lift + row * (crownBase - lift) / floors;
+      for (let bay = 0; bay < 9; bay++) {
+        const z = z0 + 2 + bay * (z1 - z0 - 4) / 9;
+        const end = z + (z1 - z0 - 4) / 9 - 0.22;
+        kit.poly([[face,y+0.5,z],[face,y+0.5,end],[outer,y,end],[outer,y,z]], CONCRETE, [side,1,0]);
+      }
+    }
+  }
   for (const [za, zb, dir] of [[z0 - 1.2, z0 + 2, -1], [z1 - 2, z1 + 1.2, 1]] as const) {
     const xa = x0 + 2.5, xb = x1 - 2.5;
     kit.box([xa, deck, za], [xb, roof + 1.2, zb], CONCRETE, { top: { surface: 'concrete', color: 0xb8b2a6 } });

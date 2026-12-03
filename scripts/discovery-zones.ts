@@ -43,7 +43,6 @@ export function bakeDiscovery(zones: ZoneDef[], heroes: LandmarkAnchor[], buildi
   add('track-complex', 'UMass Track & Field Complex', 'landmark', fields.track && [fields.track[0]!]);
   add('campus-pond', 'Campus Pond', 'landmark', roads.pond[0]);
   add('haigis-mall', 'Haigis Mall', 'landmark', mall);
-  add('goodell-hall', 'Goodell Hall', 'landmark', buildings.find(b => b.tags.name === 'Goodell Hall')?.polygon);
   for (const name of ['Berkshire', 'Hampshire', 'Worcester', 'Franklin']) {
     const full = name + ' Dining Commons';
     add(name.toLowerCase() + '-dining', full, 'dining', buildings.find(b =>

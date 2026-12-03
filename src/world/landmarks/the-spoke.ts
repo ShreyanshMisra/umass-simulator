@@ -11,7 +11,7 @@ import type { LandmarkBuilder, Paint, Ring } from './kit';
 
 const WALL: Paint = { surface: 'plain', color: 0xe4e0d8 };
 const FASCIA: Paint = { surface: 'plain', color: 0x4b3428 };
-const FENCE: Paint = { surface: 'ribs', color: 0x7a4b34 };
+const FENCE: Paint = { surface: 'plain', color: 0x7a4b34 };
 
 const build: LandmarkBuilder = (kit, site) => {
   const ring: Ring = site.footprints['way/207135976']?.polygon[0] ?? [[15.4, -7.6], [-15.3, -7.6], [-15.4, 7.5], [15.4, 7.5]];
@@ -32,7 +32,14 @@ const build: LandmarkBuilder = (kit, site) => {
     f.beerSpot(0.1);
     // Patio fence on the sidewalk with a gap at the door.
     for (const [a, b] of [[-14.8, -1.8], [2.2, 13.6]] as const) {
-      kit.box([a, 0, 3.0], [b, 1.15, 3.18], FENCE, { top: { surface: 'plain', color: 0x5e3826 } });
+      for (const h of [0.33, 0.90]) kit.box([a, h, 2.95], [b, h + 0.09, 3.03], FENCE);
+      const count = Math.ceil((b - a) / 0.21);
+      const pitch = (b - a) / count;
+      for (let i = 0; i < count; i++) {
+        const x = a + i * pitch;
+        const base = site.ground(-x, -10.7) - floor;
+        kit.box([x, base - 0.12, 3.04], [x + pitch - 0.035, 1.15, 3.13], FENCE, { skip: ['bottom'] });
+      }
     }
   });
 };

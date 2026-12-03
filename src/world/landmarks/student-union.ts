@@ -61,6 +61,13 @@ const build: LandmarkBuilder = (kit, site) => {
   }
   kit.decal('studentUnionSign', [-31.75, eave + 1.0, -3.4], [-1, 0, 0], 11, 1.1);
 
+  // The addition toward the lawn has a three-level glazed end beneath a thin projecting roof.
+  const lawnEdge = Math.max(...outline.map(p => p[0]));
+  kit.box([lawnEdge - 8, footing, -14], [lawnEdge + 0.55, eave + 4.7, 7], {surface: 'curtain', color: 0x859daa});
+  for (let z = -14; z <= 7; z += 1.5)
+    kit.box([lawnEdge + 0.55, floor, z], [lawnEdge + 0.69, eave + 4.7, z + 0.08], {surface:'plain',color:0x434741});
+  kit.box([lawnEdge - 9,eave + 4.7,-15.2],[lawnEdge + 2.1,eave + 5.03,8.2], PANEL);
+
   // Set-back metal-panel storey with louvres.
   kit.box([-17, eave, -24], [23, eave + 5.2, 22], PANEL, { top: { surface: 'concrete', color: 0xc9c7c2 } });
   kit.wall(-17.05, -12, -17.05, -2, eave + 1.2, eave + 4.2, { surface: 'ribs', color: 0x6a6e70 });

@@ -81,6 +81,12 @@ const build: LandmarkBuilder = (kit, site) => {
     kit.poly([p(-1.7, shaft), p(1.7, shaft), p(0, shaft + 3.6)], GRANITE, n);
     kit.poly([p(-2.0, shaft - 0.2, 0.3), p(-2.0, shaft - 0.2, -1.6), p(0, shaft + 3.8, -1.6), p(0, shaft + 3.8, 0.3)], { surface: 'slate', color: SLATE }, UP);
     kit.poly([p(2.0, shaft - 0.2, 0.3), p(0, shaft + 3.8, 0.3), p(0, shaft + 3.8, -1.6), p(2.0, shaft - 0.2, -1.6)], { surface: 'slate', color: SLATE }, UP);
+    // Warm sandstone eyebrows stand proud of each belfry opening.
+    for (let i = 0; i < 9; i++) {
+      const a = i * Math.PI / 9, b = (i + 1) * Math.PI / 9;
+      const stone = (angle: number, r: number) => p(r * Math.cos(angle), 19.45 + r * Math.sin(angle), 0.12);
+      kit.poly([stone(a, 1.44), stone(b, 1.44), stone(b, 1.69), stone(a, 1.69)], SANDSTONE, n);
+    }
     kit.decal('clock', p(0, shaft + 1.25, 0.3), n, 2.3, 2.3);
     kit.decal('archPair', [fx, y(18.9), fz], n, 2.8, 3.2);
     kit.decal('arch', [fx, y(14.6), fz], n, 1.0, 2.6);

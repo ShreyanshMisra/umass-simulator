@@ -14,7 +14,7 @@ const roads = asset<RoadsPathsData>('roads-paths');
 test('all districts, heroes, dining halls and the mall have walkable discovery points', () => {
   const outline = [...asset<BuildingFootprint[]>('buildings'), ...data.landmarkFootprints].map(b => b.polygon);
   const obstacles = new SpatialHash([...outline, ...roads.pond]);
-  assert.equal(new Set(data.discoveryZones.map(z => z.id)).size, 29);
+  assert.equal(new Set(data.discoveryZones.map(z => z.id)).size, 32);
   for (const zone of data.discoveryZones) {
     const tracker = createDiscoveryTracker(data.discoveryZones);
     const ring = zone.polygon[0]!;

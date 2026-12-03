@@ -117,6 +117,10 @@ export const BUILDING_OVERRIDES: readonly OverrideRule[] = [
 // Names correspond to mapped building outlines and amenity nodes. Alternate names
 // retain historic venue names used by the simulator.
 const heroes = [
+  ['design-building', 'John W. Olver Design Building', /^john w olver design building$/],
+  ['herter-hall', 'Herter Hall', /^herter hall$/],
+  ['thompson-hall', 'Thompson Hall', /^thompson hall$/],
+  ['goodell-hall', 'Goodell Hall', /^goodell hall$/],
   ['du-bois', 'W.E.B. Du Bois Library', /^(w\s*e\s*b\s*)?du\s?bois library$/],
   ['fine-arts-center', 'Fine Arts Center', /^(fine arts center|.*bromery center for (the )?arts)$/],
   ['old-chapel', 'Old Chapel', /^old chapel$/],

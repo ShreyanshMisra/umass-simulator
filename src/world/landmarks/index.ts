@@ -14,6 +14,10 @@ type Ground = (x: number, z: number) => number;
  * resident once built.
  */
 export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkBuilder }>> = {
+  'goodell-hall': () => import('./goodell-hall'),
+  'thompson-hall': () => import('./thompson-hall'),
+  'herter-hall': () => import('./herter-hall'),
+  'design-building': () => import('./design-building'),
   'garber-field': () => import('./garber-field'),
   'mcguirk-stadium': () => import('./mcguirk-stadium'),
   'du-bois': () => import('./du-bois'),

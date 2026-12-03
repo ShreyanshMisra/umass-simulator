@@ -26,7 +26,18 @@ const build: LandmarkBuilder = (kit, site) => {
     f.awning(0, 9.8, 3.9, 1.9, 0.8, 0x34322f);
     f.decal('stackersSign', 4.9, 2.92, 6.5, 0.36, 0.2, 1.98);
     f.band(0, 9.8, 3.7, 4.0, 0.25, TRIM);
-    f.shopGlass(0.6, 9.2, 4.6, 6.6, 0.12);
+    // Tall individual panes with white casings and a continuous sill.
+    for (let bay = 0; bay < 8; bay++) {
+      const x = 0.26 + bay * 1.18;
+      f.shopGlass(x, x + 1.06, 4.22, 7.07, 0.12);
+      f.band(x - 0.08, x, 4.15, 7.12, 0.16, TRIM);
+    }
+    f.band(0, 9.8, 4.08, 4.22, 0.20, TRIM);
+    const iron: Paint = { surface: 'plain', color: 0x292729 };
+    for (const x of [8.0, 9.7]) {
+      kit.box([x, -0.6, 0.83], [x + 0.045, 0.95, 0.88], iron);
+      kit.box([x, 0.90, 0.08], [x + 0.045, 0.95, 0.88], iron);
+    }
     f.band(-0.1, 9.9, 7.25, 7.75, 0.55, TRIM);
     f.blade('stackersSign', 9.3, 5.6, 0.6, 1.9);
     f.beerSpot(8.6);

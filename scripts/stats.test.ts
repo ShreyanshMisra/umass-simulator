@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { createStatsStore } from '../server/stats.js';
+
+test('stats store aggregates sessions, distances, zones, actions, peaks, and persists to disk', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'umass-stats-'));
+  const filePath = join(dir, 'stats.json');
+  let clock = Date.parse('2026-12-03T06:30:00.000Z'); // 01:30 AM EST (America/New_York)
+
+  try {
+    const store = createStatsStore({ filePath, now: () => clock });
+
+    // Visit 1: mobile user in Play mode at 1:30 AM EST (late night).
+    assert.equal(
+      store.recordPing(
+        {
+          event: 'start',
+          visitId: 'visit-0001',
+          visitorId: 'visitor-0001',
+          isMobile: true,
+          mode: 'play',
+          character: 'sam',
+          timeOfDay: 'night',
+        },
+        'US',
+      ),
+      true,
+    );
+    // Connecting WS with same visitId should NOT double-count onlineNow.
+    store.wsConnect('ws:0', 'visit-0001');
+    assert.equal(store.onlineNow(), 1);
+
+    // Visit 2: desktop user in Explore mode at same time -> peakOnline = 2.
+    assert.equal(
+      store.recordPing(
+        {
+          event: 'start',
+          visitId: 'visit-0002',
+          visitorId: 'visitor-0002',
+          isMobile: false,
+          mode: 'explore',
+          character: 'makar',
+          timeOfDay: 'golden',
+        },
+        'CA',
+      ),
+      true,
+    );
+    assert.equal(store.onlineNow(), 2);
+
+    clock += 30_000;
+    store.recordPing(
+      {
+        event: 'heartbeat',
+        visitId: 'visit-0001',
+        visitorId: 'visitor-0001',
+        activeSec: 30,
+        walkM: 120,
+        bikeM: 400,
+        zones: ['southwest', 'du-bois', 'du-bois', 'mcguirk-stadium'],
+        hops: 5,
+        postcards: 1,
+        beersGrabbed: 2,
+        beersDrunk: 2,
+        coolers: { 'The Spoke Cooler': { grabbed: 2, drunk: 2, blackouts: 0 } },
+      },
+      'US',
+    );
+    store.recordPing(
+      {
+        event: 'heartbeat',
+        visitId: 'visit-0002',
+        visitorId: 'visitor-0002',
+        activeSec: 60,
+        skateM: 360,
+        zones: ['du-bois', 'the-spoke'],
+        beersGrabbed: 7,
+        beersDrunk: 7,
+        blackouts: 1,
+        stadiumLights: 1,
+      },
+      'CA',
+    );
+
+    // Returning visitor-0001 later the same day (10:00 AM EST = 15:00Z).
+    clock = Date.parse('2026-12-03T15:00:00.000Z');
+    store.wsDisconnect('ws:0');
+    store.recordPing(
+      {
+        event: 'start',
+        visitId: 'visit-0003',
+        visitorId: 'visitor-0001',
+        isMobile: true,
+        mode: 'play',
+        character: 'cady',
+      },
+      'US',
+    );
+    store.recordPing(
+      {
+        event: 'leave',
+        visitId: 'visit-0003',
+        visitorId: 'visitor-0001',
+        activeSec: 120, // clamped to 90s max per ping
+        bikeM: 9000, // clamped to 2500m max per ping
+        zones: ['du-bois-overlook'],
+      },
+      'US',
+    );
+
+    const snap = store.getSnapshot();
+    assert.equal(snap.uniquePeople, 2);
+    assert.equal(snap.totalVisits, 3);
+    assert.equal(snap.returningPeople, 1);
+    assert.equal(snap.returningPct, 50);
+    assert.equal(snap.peakOnline, 2);
+    assert.equal(snap.lateNightVisits, 2);
+    assert.equal(snap.mobilePct, 67);
+    assert.equal(snap.countryCount, 2);
+    assert.deepEqual(snap.topCountries, ['US', 'CA']);
+    assert.equal(snap.topSpot?.id, 'du-bois');
+    assert.equal(snap.topSpot?.visits, 2);
+    assert.equal(snap.mcguirkVisits, 1);
+    assert.equal(snap.overlookVisits, 1);
+    assert.equal(snap.actions.beersDrunk, 9);
+    assert.equal(snap.actions.blackouts, 1);
+    assert.equal(snap.actions.postcards, 1);
+    assert.equal(snap.actions.hops, 5);
+    assert.equal(snap.actions.stadiumLights, 1);
+    // 30 + 60 + 90 (clamped from 120) = 180s = 3.0 min total, avg 1.0 min
+    assert.equal(snap.longestVisitMin, 1.5);
+    assert.equal(snap.avgVisitMin, 1.0);
+    // walk 120 + bike (400 + 2500) + skate 350 = 3370 m = 3.4 km
+    assert.equal(snap.totalKm, 3.4);
+    assert.equal(snap.bikeKm, 2.9);
+    assert.equal(snap.skateKm, 0.4);
+
+    assert.match(snap.text, /^UMass Simulator stats \(America\/New_York\), since /);
+    assert.match(snap.text, /W\.E\.B\. Du Bois Library \(2 visits\)/);
+    assert.match(snap.text, /Per day:/);
+    assert.match(snap.text, /Per hour:/);
+
+    store.flushSync();
+    const reloaded = createStatsStore({ filePath, now: () => clock });
+    const snap2 = reloaded.getSnapshot();
+    assert.equal(snap2.uniquePeople, 2);
+    assert.equal(snap2.totalVisits, 3);
+    assert.equal(snap2.peakOnline, 2);
+    assert.equal(snap2.topSpot?.id, 'du-bois');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('server exposes /stats, /stats.json, /api/stats, and /health over HTTP', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'umass-server-'));
+  const statsFile = join(dir, 'stats.json');
+  const port = 18787 + Math.floor(Math.random() * 1000);
+  const child = spawn(process.execPath, ['server/index.js'], {
+    env: { ...process.env, PORT: String(port), STATS_FILE: statsFile },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Server start timeout')), 5000);
+      child.stdout.on('data', chunk => {
+        if (String(chunk).includes('listening on port')) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      child.stderr.on('data', chunk => {
+        clearTimeout(timeout);
+        reject(new Error(String(chunk)));
+      });
+    });
+
+    const health = await fetch(`http://127.0.0.1:${port}/health`);
+    assert.equal(health.status, 200);
+    assert.equal((await health.text()).trim(), 'ok');
+
+    const post = await fetch(`http://127.0.0.1:${port}/api/stats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'CF-IPCountry': 'US' },
+      body: JSON.stringify({
+        event: 'start',
+        visitId: 'http-visit-1',
+        visitorId: 'http-visitor-1',
+        isMobile: false,
+        mode: 'explore',
+        character: 'sam',
+        zones: ['campus-pond'],
+        bikeM: 500,
+      }),
+    });
+    assert.equal(post.status, 204);
+
+    const jsonRes = await fetch(`http://127.0.0.1:${port}/stats.json`);
+    assert.equal(jsonRes.status, 200);
+    const snap = (await jsonRes.json()) as { onlineNow: number; totalVisits: number; totalKm: number };
+    assert.equal(snap.onlineNow, 1);
+    assert.equal(snap.totalVisits, 1);
+    assert.equal(snap.totalKm, 0.5);
+
+    const textRes = await fetch(`http://127.0.0.1:${port}/stats`);
+    assert.equal(textRes.status, 200);
+    assert.match(textRes.headers.get('content-type') ?? '', /^text\/plain/);
+    const body = await textRes.text();
+    assert.match(body, /Online now: 1/);
+    assert.match(body, /1 different person played, over 1 visit\./);
+    assert.match(body, /Campus Pond \(1 visit\)/);
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise(resolve => child.once('exit', resolve));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,7 +1,8 @@
 import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, type Texture } from 'three';
+import type { SurfaceDetail } from '../engine/quality';
 import type { BuildingFootprint, HeightmapMetadata, Point, RoadsPathsData, ZonesData } from './geodata';
 import { createAthleticsAtlas, createLandCoverTexture } from './terrain-landcover';
-import { createGroundMaterial, terrainColor } from './terrain-palette';
+import { createGroundMaterial, terrainColor, type LawnMaps } from './terrain-palette';
 import { createRoadMeshes } from './terrain-roads';
 import { createTerrainSampler, type TerrainSampler } from './terrain-sampler';
 
@@ -218,6 +219,8 @@ export function createTerrainSystem(
     sampler,
     /** Blend the graded MassGIS aerial into the campus ground (no effect on roads or water). */
     setGroundOrtho(texture: Texture) { groundMaterial.setOrtho(texture); },
+    setLawnMaps(maps: LawnMaps) { groundMaterial.setLawnMaps(maps); },
+    setSurfaceDetail(detail: SurfaceDetail) { groundMaterial.setSurfaceDetail(detail); },
     dispose() {
       landCover?.dispose();
       athletics?.texture.dispose();

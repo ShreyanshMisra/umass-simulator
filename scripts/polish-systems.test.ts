@@ -52,6 +52,21 @@ test('quality presets cap pixels/shadows safely and auto scaler steps down on sl
   scaler.dispose();
 });
 
+test('Extreme adds surface detail and stays selected on slow frames', () => {
+  const high = profileFor('high', false);
+  const extreme = profileFor('extreme', false);
+  assert.ok(extreme.surfaceDetail > high.surfaceDetail);
+  assert.ok(extreme.detailScale > high.detailScale);
+  assert.ok(extreme.shadowSize > high.shadowSize);
+  assert.equal(profileFor('extreme', true).shadowSize, high.shadowSize);
+  const scaler = createQualityScaler(() => {}, 'extreme');
+  for (let i = 0; i < 90; i++) scaler.recordFrame(38);
+  assert.equal(scaler.mode, 'extreme');
+  assert.equal(scaler.profile.preset, 'extreme');
+  assert.equal(scaler.resScale, 1);
+  scaler.dispose();
+});
+
 test('buildings chunk spatially at 250 m for finer frustum culling', (t) => {
   Object.defineProperty(globalThis, 'document', {
     value: {

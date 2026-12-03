@@ -1,6 +1,6 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import type { AudioSystem } from '../audio';
-import type { Point } from '../world/geodata';
+import type { Point, Polygon } from '../world/geodata';
 import type { TerrainData } from '../world/load-terrain';
 import { createAvatar } from './avatar';
 import { SpatialHash } from './collision';
@@ -42,6 +42,7 @@ export function createController(
   inputPaused = () => false,
   landmarkPhysics?: LandmarkPhysics,
   onHop?: () => void,
+  extraObstacles: Polygon[] = [],
 ) {
   const {
     buildings,
@@ -61,13 +62,13 @@ export function createController(
     ? LandmarkPhysics.solidBasePolygons(zones)
     : zones.landmarkFootprints.map((b) => b.polygon);
   const baseObstacles = new SpatialHash(
-    [...buildings.map((b) => b.polygon), ...landmarkPolys],
+    [...buildings.map((b) => b.polygon), ...landmarkPolys, ...extraObstacles],
     bounds,
   );
   const pondObstacles = new SpatialHash(roadsPaths.pond);
   const fallbackObstacles = landmarkPhysics
     ? undefined
-    : new SpatialHash([...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(roadsPaths.pond), bounds);
+    : new SpatialHash([...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(roadsPaths.pond, extraObstacles), bounds);
   const state = createPlayerState(),
     avatar = createAvatar(),
     trail = createPlayerTrail(),

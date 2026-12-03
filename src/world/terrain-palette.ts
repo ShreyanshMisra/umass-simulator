@@ -1,4 +1,5 @@
 import { Color, DataTexture, LinearFilter, MeshLambertMaterial, RepeatWrapping, RGBAFormat, Vector2, Vector4, type Texture } from 'three';
+import type { SurfaceDetail } from '../engine/quality';
 import { patchHorizonFog } from '../engine/horizon-fog';
 
 function lattice(x: number, z: number): number {
@@ -53,6 +54,8 @@ export function terrainColor(out: Color, x: number, z: number, nx: number, nz: n
 }
 
 /** World-space rectangle the aerial texture covers: its north-west corner and extent in metres. */
+export interface LawnMaps { color: Texture; normal: Texture; litter: Texture }
+
 export interface GroundOrthoRegion { xMin: number; zMin: number; width: number; depth: number }
 
 /** Share of the graded aerial photo in the final ground colour (roadmap range 25-40%). */
@@ -87,6 +90,11 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
   const material = new MeshLambertMaterial({ vertexColors: true });
   const uniforms = {
     uGrassNoise: { value: getGrassNoiseTexture() },
+    uLawnColor: { value: null as Texture | null },
+    uLawnNormal: { value: null as Texture | null },
+    uLawnLitter: { value: null as Texture | null },
+    uHasLawnMaps: { value: 0 },
+    uSurfaceDetail: { value: 0 },
     uOrtho: { value: null as Texture | null },
     uOrthoWeight: { value: 0 },
     uLandCover: { value: null as Texture | null },
@@ -110,6 +118,9 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
       }
     ` + (ortho ? `
       uniform sampler2D uOrtho, uLandCover, uAthletics;
+      uniform sampler2D uLawnColor, uLawnNormal, uLawnLitter;
+      uniform float uHasLawnMaps, uSurfaceDetail;
+      const mat2 lawnRotate = mat2(0.86, -0.51, 0.51, 0.86);
       uniform vec4 uFieldRegions[4];
       uniform float uOrthoWeight, uHasLandCover;
       uniform vec2 uOrthoOrigin, uOrthoSize;
@@ -159,9 +170,64 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
           paved = max(paved, turf.a);
         }
       }` : ''}
-      float grainWeight = mix(1.0, 0.32, paved);
-      diffuseColor.rgb *= 1.0 + grainWeight * (0.14 * grassNoise(vGroundXZ * 0.43)
+      float grainWeight = mix(1.0, 0.28, paved);
+      diffuseColor.rgb *= 1.0 + grainWeight * (0.12 * grassNoise(vGroundXZ * 0.43)
                               + 0.11 * grassNoise(vGroundXZ * vec2(3.5, 5.0)));
+      float lawnWeight = 0.0;
+      float lawnDistance = 9999.0;
+      ${ortho ? `
+        lawnDistance = length(cameraPosition.xz - vGroundXZ);
+        lawnWeight = uHasLawnMaps * (1.0 - paved) * edgeFade * (1.0 - smoothstep(160.0, 480.0, lawnDistance));
+        vec2 lawnUv = lawnRotate * vGroundXZ / 1.38;
+        float litterWeight = 0.0;
+        if (lawnWeight > 0.01) {
+          float drainage = texture2D(uGrassNoise, vGroundXZ * (1.0 / 980.0)).r;
+          float shade = texture2D(uGrassNoise, (vGroundXZ + vec2(97.0, 40.0)) * (1.0 / 620.0)).g;
+          float patchMix = texture2D(uGrassNoise, (vGroundXZ + vec2(31.0, 173.0)) * (1.0 / 42.0)).r;
+          float microClump = texture2D(uGrassNoise, (vGroundXZ - vec2(17.0, 53.0)) * (1.0 / 7.5)).g;
+          litterWeight = smoothstep(0.58, 0.92, drainage * 0.65 + shade * 0.35) * 0.28;
+          vec3 grass = texture2D(uLawnColor, lawnUv).rgb;
+          if (uSurfaceDetail > 0.5) {
+            vec2 otherUv = vec2(-lawnUv.y, lawnUv.x) * 0.64 + vec2(0.49, 0.64);
+            vec3 wider = texture2D(uLawnColor, otherUv).rgb;
+            grass = mix(grass, wider, 0.28 + 0.34 * patchMix);
+          }
+          // Warm late-October olive and straw turf variation preserving the autumn palette.
+          float grassLuma = dot(grass, vec3(0.299, 0.587, 0.114));
+          vec3 neutralTurf = mix(vec3(grassLuma), grass, 0.35);
+          vec3 autumnGrass = neutralTurf * mix(vec3(0.90, 0.90, 0.58), vec3(1.10, 1.02, 0.62), patchMix * 0.65 + shade * 0.35);
+          autumnGrass *= mix(0.86, 1.12, microClump);
+          vec3 litter = texture2D(uLawnLitter, vGroundXZ / 2.7 + vec2(.35, .12)).rgb * vec3(1.04, 0.90, 0.68);
+          vec3 surface = mix(autumnGrass, litter, litterWeight);
+          surface *= mix(0.84, 1.16, shade * 0.6 + patchMix * 0.4);
+          diffuseColor.rgb = mix(diffuseColor.rgb, surface, lawnWeight * 0.68);
+        }
+      ` : ''}
+    `).replace('#include <normal_fragment_maps>', `
+      #include <normal_fragment_maps>
+      ${ortho ? `
+      if (uSurfaceDetail > 0.5 && lawnWeight > .01 && lawnDistance < 85.0) {
+        vec2 detailNormal = texture2D(uLawnNormal, lawnUv).rg * 2.0 - 1.0;
+        vec2 slope = transpose(lawnRotate) * detailNormal;
+        vec3 detailView = mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y);
+        float strength = mix(.42, .68, smoothstep(0.5, 2.5, uSurfaceDetail));
+        normal = normalize(normal + detailView * (1.0 - smoothstep(18.0, 85.0, lawnDistance))
+                           * strength * lawnWeight * (1.0 - litterWeight * 0.5));
+      }
+      ` : ''}
+    `).replace('#include <lights_fragment_end>', `
+      #include <lights_fragment_end>
+      ${ortho ? `
+      if (lawnWeight > 0.01 && lawnDistance < 180.0) {
+        vec3 grassEye = normalize(vViewPosition);
+        vec3 grassSun = normalize(mat3(viewMatrix) * uSunDir);
+        float graze = pow(1.0 - max(dot(normal, grassEye), 0.0), 2.4);
+        float backGlow = pow(max(dot(-grassSun, grassEye), 0.0), 1.8);
+        float litMask = clamp(umassLuma(reflectedLight.directDiffuse) / max(0.02, umassLuma(diffuseColor.rgb)), 0.15, 1.0);
+        float sheenWeight = lawnWeight * (1.0 - smoothstep(45.0, 180.0, lawnDistance)) * litMask * (1.0 - 0.9 * uNight);
+        reflectedLight.directDiffuse += diffuseColor.rgb * uSunTint * (0.14 * graze + 0.16 * backGlow * graze) * sheenWeight;
+      }
+      ` : ''}
     `);
   };
   // Core and far-ring materials share onBeforeCompile source but differ in shader.
@@ -173,6 +239,13 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
       uniforms.uOrtho.value = texture;
       uniforms.uOrthoWeight.value = ORTHO_WEIGHT;
     },
+    setLawnMaps(maps: LawnMaps) {
+      uniforms.uLawnColor.value = maps.color;
+      uniforms.uLawnNormal.value = maps.normal;
+      uniforms.uLawnLitter.value = maps.litter;
+      uniforms.uHasLawnMaps.value = 1;
+    },
+    setSurfaceDetail(detail: SurfaceDetail) { uniforms.uSurfaceDetail.value = detail; },
     setAthletics(texture: Texture, regions: Vector4[]) {
       uniforms.uAthletics.value = texture;
       uniforms.uFieldRegions.value = regions;

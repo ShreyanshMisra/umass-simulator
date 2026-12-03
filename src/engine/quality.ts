@@ -1,13 +1,16 @@
-export type QualityPreset = 'low' | 'medium' | 'high';
+export type QualityPreset = 'low' | 'medium' | 'high' | 'extreme';
 export type QualityMode = 'auto' | QualityPreset;
 
-export const QUALITY_ORDER: readonly QualityMode[] = ['auto', 'high', 'medium', 'low'];
+export const QUALITY_ORDER: readonly QualityMode[] = ['auto', 'high', 'extreme', 'medium', 'low'];
 export const QUALITY_LABELS: Record<QualityMode, string> = {
   auto: 'Auto',
   high: 'High',
-  medium: 'Med',
+  medium: 'Medium',
+  extreme: 'Extreme',
   low: 'Low',
 };
+
+export type SurfaceDetail = 0 | 1 | 2 | 3;
 
 export interface QualityProfile {
   preset: QualityPreset;
@@ -16,6 +19,7 @@ export interface QualityProfile {
   shadowSize: number;
   shadowStride: number;
   reflections: boolean;
+  surfaceDetail: SurfaceDetail;
   drunkPost: boolean;
   detailScale: number;
   landCoverSize: number;
@@ -26,7 +30,7 @@ const STORAGE_KEY = 'umass_quality';
 export function loadSavedQuality(fallback: QualityMode = 'auto'): QualityMode {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-    if (raw === 'auto' || raw === 'low' || raw === 'medium' || raw === 'high') return raw;
+    if (raw && QUALITY_ORDER.includes(raw as QualityMode)) return raw as QualityMode;
   } catch { /* ignore storage errors */ }
   return fallback;
 }
@@ -51,6 +55,7 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
       shadowSize: 1024,
       shadowStride: 3,
       reflections: false,
+      surfaceDetail: 0,
       drunkPost: false,
       detailScale: 0.45,
       landCoverSize: 1024,
@@ -64,8 +69,23 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
       shadowSize: mobile ? 1024 : 2048,
       shadowStride: 2,
       reflections: !mobile,
+      surfaceDetail: 1,
       drunkPost: true,
       detailScale: 0.72,
+      landCoverSize: mobile ? 1024 : 2048,
+    };
+  }
+  if (preset === 'extreme') {
+    return {
+      preset,
+      maxPixels: mobile ? 2_600_000 : 5_400_000,
+      maxDpr: mobile ? 2 : 2.4,
+      shadowSize: mobile ? 2048 : 4096,
+      shadowStride: 1,
+      reflections: true,
+      surfaceDetail: 3,
+      drunkPost: true,
+      detailScale: 1.35,
       landCoverSize: mobile ? 1024 : 2048,
     };
   }
@@ -76,6 +96,7 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
     shadowSize: 2048,
     shadowStride: 1,
     reflections: true,
+    surfaceDetail: 2,
     drunkPost: true,
     detailScale: 1.0,
     landCoverSize: mobile ? 1024 : 2048,

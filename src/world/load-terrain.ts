@@ -1,4 +1,8 @@
-import { SRGBColorSpace, Texture } from 'three';
+import { RepeatWrapping, SRGBColorSpace, Texture, TextureLoader } from 'three';
+import lawnColor from './foliage/lawn-color.webp';
+import lawnNormal from './foliage/lawn-normal.webp';
+import lawnLitter from './foliage/leaf-litter.webp';
+import type { LawnMaps } from './terrain-palette';
 import type { BuildingFootprint, HeightmapMetadata, RoadsPathsData, ZonesData } from './geodata';
 
 export interface TerrainGrid {
@@ -180,4 +184,21 @@ export async function loadGroundOrtho(signal: AbortSignal, anisotropy = 4): Prom
     console.warn('Ground aerial unavailable; using procedural + painted ground.', error);
     return undefined;
   }
+}
+
+export async function loadLawnMaps(anisotropy: number): Promise<LawnMaps | undefined> {
+  const loader = new TextureLoader();
+  const [color, normal, litter] = await Promise.allSettled(
+    [lawnColor, lawnNormal, lawnLitter].map(url => loader.loadAsync(url)),
+  );
+  if (color?.status !== 'fulfilled' || normal?.status !== 'fulfilled' || litter?.status !== 'fulfilled') {
+    for (const map of [color, normal, litter]) if (map?.status === 'fulfilled') map.value.dispose();
+    return undefined;
+  }
+  for (const texture of [color.value, normal.value, litter.value]) {
+    texture.wrapS = texture.wrapT = RepeatWrapping;
+    texture.anisotropy = anisotropy;
+  }
+  color.value.colorSpace = litter.value.colorSpace = SRGBColorSpace;
+  return { color: color.value, normal: normal.value, litter: litter.value };
 }

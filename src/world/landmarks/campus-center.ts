@@ -35,13 +35,14 @@ const build: LandmarkBuilder = (kit, site) => {
     kit.box([x - 1.6, deck, z - 1.6], [x + 1.6, deck + 0.5, z + 1.6], CONCRETE);
     kit.pyramid(x, z, 3.2, 3.2, deck + 0.5, deck + 2.0, { surface: 'concrete', color: 0xcfc9bc });
   }
-  // Long sweep of steps down the west/south edge reaching all the way to sloping terrain.
+  // Long sweep of steps outside the west podium wall reaching cleanly down to sloping terrain.
+  kit.box([-50.7, footing, -18], [-46.0, deck, 34], CONCRETE, { top: { surface: 'pavers', color: 0xd6d2cc }, skip: ['bottom'] });
   for (let i = 0; i < 11; i++) {
-    kit.box([-46 - i * 0.9, footing, -18 + Math.min(2.4, i * 0.4)], [-45.1 - i * 0.9, deck - i * 0.5, 34], CONCRETE, { skip: ['bottom', 'east'] });
+    kit.box([-51.5 - i * 0.9, footing, -18 + Math.min(2.4, i * 0.3)], [-50.6 - i * 0.9, deck - (i + 1) * 0.48, 34], CONCRETE, { skip: ['bottom', 'east'] });
   }
   // East access steps along the Commonwealth Ave plaza frontage (where drop ~0.8..1.0 m).
   for (let i = 0; i < 3; i++) {
-    kit.box([51.0 + i * 0.85, footing, -12], [51.9 + i * 0.85, deck - (i + 1) * 0.38, 12], CONCRETE, { skip: ['bottom', 'west'] });
+    kit.box([51.3 + i * 0.85, footing, -12], [52.2 + i * 0.85, deck - (i + 1) * 0.38, 12], CONCRETE, { skip: ['bottom', 'west'] });
   }
 
   // The slab.

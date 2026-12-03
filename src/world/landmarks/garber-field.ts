@@ -51,6 +51,7 @@ const build: LandmarkBuilder = (kit, site) => {
   const shedRoof: Paint = { surface: 'metalRoof', color: '#5f8f68' };
   kit.box([24.5, sy0 - 0.4, -56.6], [29.5, sy0 + 2.5, -53.2], silver, { top: shedRoof });
   kit.box([24.3, sy0 + 2.5, -56.8], [29.7, sy0 + 3.15, -53.0], shedRoof, { skip: [] });
+  kit.solidBox(24.5, -56.6, 29.5, -53.2);
 
   // Keep the east gate opposite midfield open between the team benches.
   for (const z of [-19,19]) {

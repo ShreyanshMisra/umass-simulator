@@ -85,13 +85,18 @@ const build: LandmarkBuilder = (kit, site) => {
     }
   }
 
-  // 5. South Entrance Concrete Pad & Picnic Tables (photo 06)
+  // 5. South Entrance Concrete Pad, Access Gate Ramp & Picnic Tables (photo 06)
   const sy = g(-4, 32);
   kit.box([-7.5, sy - 0.2, 30.2], [7.5, sy + 0.08, 34.5], CONCRETE, { skip: ['bottom'] });
+  // Smooth concrete/asphalt apron bridging the south pad up into the 5.2 m open gate to court deck height.
+  kit.poly([[-2.6, sy + 0.08, 33.8], [2.6, sy + 0.08, 33.8], [2.6, deck, 29.4], [-2.6, deck, 29.4]], CONCRETE, [0, 1, 0]);
+  kit.wall(2.6, 33.8, 2.6, 29.4, sy - 0.2, deck, CONCRETE);
+  kit.wall(-2.6, 29.4, -2.6, 33.8, sy - 0.2, deck, CONCRETE);
   for (const tx of [-5.2, 4.8]) {
     const ty = g(tx, 32.5);
     kit.box([tx - 0.9, ty + 0.65, 31.8], [tx + 0.9, ty + 0.75, 33.2], CONCRETE);
     kit.box([tx - 0.7, ty - 0.1, 32.0], [tx + 0.7, ty + 0.65, 33.0], IRON);
+    kit.solidBox(tx - 0.9, 31.8, tx + 0.9, 33.2);
   }
 };
 

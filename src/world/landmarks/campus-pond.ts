@@ -20,12 +20,12 @@ const build: LandmarkBuilder = (kit, site) => {
   const floor = bank.max;
   const footing = bank.min - 1.0;
 
-  // 1. Two Terraced Concrete Shoreline Seating Steps with Warm Timber Bench Caps (photo 01)
-  for (const [x0, x1, h] of [[1.0, 2.2, 0.38], [2.6, 3.8, 0.76]] as const) {
-    const z0 = -12, z1 = 12;
+  // 1. Two Terraced Concrete Shoreline Seating Steps with Warm Timber Bench Caps (south of deck walkway)
+  for (const [x0, x1, h] of [[1.0, 2.2, 0.28], [2.6, 3.8, 0.56]] as const) {
+    const z0 = -6.8, z1 = 12;
     const topY = floor + h;
     kit.box([x0, footing, z0], [x1, topY, z1], CONCRETE, { skip: ['bottom'] });
-    for (let z = z0 + 0.8; z < z1 - 1.5; z += 4.8) {
+    for (let z = z0 + 0.6; z < z1 - 1.5; z += 4.6) {
       kit.box([x0 + 0.08, topY, z], [x1 - 0.08, topY + 0.1, z + 3.2], TIMBER, { skip: ['bottom'] });
     }
   }
@@ -45,9 +45,11 @@ const build: LandmarkBuilder = (kit, site) => {
     kit.beam([dx, footing, -12.4], [dx, dy + 0.95, -12.4], 0.08, STEEL);
     kit.beam([dx, footing, -7.1], [dx, dy + 0.95, -7.1], 0.08, STEEL);
   }
-  kit.beam([-1.7, dy + 0.92, -12.4], [-1.7, dy + 0.92, -7.1], 0.06, STEEL);
-  kit.beam([-1.7, dy + 0.92, -12.4], [1.5, dy + 0.92, -12.4], 0.06, STEEL);
-  kit.beam([-1.7, dy + 0.92, -7.1], [1.5, dy + 0.92, -7.1], 0.06, STEEL);
+  for (const ry of [dy + 0.48, dy + 0.92]) {
+    kit.beam([-1.7, ry, -12.4], [-1.7, ry, -7.1], 0.06, STEEL);
+    kit.beam([-1.7, ry, -12.4], [1.5, ry, -12.4], 0.06, STEEL);
+    kit.beam([-1.7, ry, -7.1], [1.5, ry, -7.1], 0.06, STEEL);
+  }
 
   // 3. Two Active Pond Aerator Fountain Plumes (photo 01 center)
   // Sample the water datum from nearby low shore edge.

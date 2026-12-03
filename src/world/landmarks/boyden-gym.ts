@@ -48,6 +48,7 @@ const build: LandmarkBuilder = (kit, site) => {
     [-27.4, 36.3, -17.5, 43.1, 1],
   ];
   for (const [x0, z0, x1, z1, zDir] of corners) {
+    kit.solidBox(x0, z0, x1, z1);
     kit.box([x0, footing, z0], [x1, floor + 4.0, z1], brick);
     kit.box([x0, floor + 4.0, z0], [x1, clereTop - 1.2, z1], metalSiding, { top: roofMat });
     // Brick vertical corner pilasters (step proud of metalSiding by 0.04m to prevent z-fighting).
@@ -63,6 +64,7 @@ const build: LandmarkBuilder = (kit, site) => {
 
   // 3. Central Projecting East (Commonwealth Ave) & West Entry Lobbies
   kit.box([32.5, footing, -5.8], [38.0, floor + 4.4, 5.8], brick);
+  kit.solidBox(32.5, -5.8, 38.0, 5.8);
   kit.box([32.5, floor + 4.4, -5.8], [38.0, lowerTop + 1.2, 5.8], metalSiding, { top: roofMat });
   kit.wall(38.06, 4.8, 38.06, -4.8, floor + 5.2, floor + 12.6, { ...glass, fit: [3, 2] });
   kit.decal('door', [38.08, floor + 2.0, 0], [1, 0, 0], 4.2, 2.9);

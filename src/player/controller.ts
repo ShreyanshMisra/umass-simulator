@@ -4,6 +4,7 @@ import type { Point } from '../world/geodata';
 import type { TerrainData } from '../world/load-terrain';
 import { createAvatar } from './avatar';
 import { SpatialHash } from './collision';
+import { LandmarkPhysics } from './landmark-physics';
 import { drunkEffects } from './drunk';
 import { createPlayerTrail } from './effects-trail';
 import { bikeAcceleration } from './bike-physics';
@@ -39,6 +40,7 @@ export function createController(
   ground: (x: number, z: number) => number,
   audio: AudioSystem,
   inputPaused = () => false,
+  landmarkPhysics?: LandmarkPhysics,
 ) {
   const {
     buildings,
@@ -48,15 +50,23 @@ export function createController(
   } = data;
   const maxX = m.xMin + m.stepX * (m.width - 1),
     maxZ = m.zMin + m.stepZ * (m.height - 1);
-  const obstacles = new SpatialHash(
-    [...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(roadsPaths.pond),
-    [
-      [m.xMin, m.zMin],
-      [maxX, m.zMin],
-      [maxX, maxZ],
-      [m.xMin, maxZ],
-    ],
+  const bounds: Point[] = [
+    [m.xMin, m.zMin],
+    [maxX, m.zMin],
+    [maxX, maxZ],
+    [m.xMin, maxZ],
+  ];
+  const landmarkPolys = landmarkPhysics
+    ? LandmarkPhysics.solidBasePolygons(zones)
+    : zones.landmarkFootprints.map((b) => b.polygon);
+  const baseObstacles = new SpatialHash(
+    [...buildings.map((b) => b.polygon), ...landmarkPolys],
+    bounds,
   );
+  const pondObstacles = new SpatialHash(roadsPaths.pond);
+  const fallbackObstacles = landmarkPhysics
+    ? undefined
+    : new SpatialHash([...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(roadsPaths.pond), bounds);
   const state = createPlayerState(),
     avatar = createAvatar(),
     trail = createPlayerTrail(),
@@ -66,13 +76,19 @@ export function createController(
   let placed = false;
   for (let z = -16; !placed && z <= 32; z += 2)
     for (let x = -25; x <= 25; x += 2) {
-      if (obstacles.canStand(x, z, 0.55)) {
+      if (baseObstacles.canStand(x, z, 0.55) && pondObstacles.canStand(x, z, 0.55)) {
         pos.set(x, ground(x, z), z);
         placed = true;
         break;
       }
     }
   if (!placed) throw new Error('No clear pond-side spawn.');
+  let groundY = pos.y;
+  let onElevatedDeck = false;
+  function sampleWalkable(px: number, pz: number, refFootY = groundY, jumpY = 0) {
+    const tg = ground(px, pz);
+    return landmarkPhysics ? landmarkPhysics.sampleFloor(px, pz, refFootY, jumpY, tg) : { y: tg, elevated: false };
+  }
   const keys = new Set<string>(),
     events = new AbortController(),
     options = { signal: events.signal };
@@ -292,8 +308,16 @@ export function createController(
       for (let i = 0, n = Math.max(1, Math.round((2 * Math.PI * r) / 1.5)); i < n; i++) {
         const px = x + r * Math.cos((i / n) * 2 * Math.PI),
           pz = z + r * Math.sin((i / n) * 2 * Math.PI);
-        if (px > m.xMin + 1 && px < maxX - 1 && pz > m.zMin + 1 && pz < maxZ - 1 && obstacles.canStand(px, pz, 0.6))
+        if (px <= m.xMin + 1 || px >= maxX - 1 || pz <= m.zMin + 1 || pz >= maxZ - 1) continue;
+        if (landmarkPhysics) {
+          const floor = sampleWalkable(px, pz, ground(px, pz), 0);
+          const pondOk = floor.elevated || pondObstacles.canStand(px, pz, 0.6);
+          if (baseObstacles.canStand(px, pz, 0.6) && pondOk && landmarkPhysics.canStand(px, pz, floor.y, 0.6)) {
+            return [px, pz];
+          }
+        } else if (fallbackObstacles?.canStand(px, pz, 0.6)) {
           return [px, pz];
+        }
       }
     return undefined;
   }
@@ -307,8 +331,12 @@ export function createController(
     beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
     state.heading = yaw = heading;
     pitch = MathUtils.clamp(initialPitch, -0.28, 1);
-    const baseGround = overlook ? overlook.deckY : ground(x, z);
-    pos.set(x, baseGround, z);
+    const sampled = overlook
+      ? { y: overlook.deckY, elevated: true }
+      : sampleWalkable(x, z, ground(x, z), 0);
+    groundY = sampled.y;
+    onElevatedDeck = sampled.elevated;
+    pos.set(x, groundY, z);
     Object.assign(state.position, { x, y: pos.y, z });
     const onField = !overlook && pointInRing(x, z, mcguirkRing);
     if (onField !== state.onFootballField) {
@@ -356,7 +384,7 @@ export function createController(
       yaw += deltaHeading;
       const sx = Math.sin(state.heading),
         sz = -Math.cos(state.heading);
-      grade = (ground(pos.x + sx, pos.z + sz) - ground(pos.x - sx, pos.z - sz)) / 2;
+      grade = (sampleWalkable(pos.x + sx, pos.z + sz, groundY, 0).y - sampleWalkable(pos.x - sx, pos.z - sz, groundY, 0).y) / 2;
       const reversingInput = !frozen && forward < -0.1;
       if (speed > 0.05) {
         reverseHold = 0;
@@ -390,7 +418,7 @@ export function createController(
       const moveLen = Math.hypot(moveX, moveZ);
       if (moveLen > 0.05) {
         const ux = moveX / moveLen, uz = moveZ / moveLen;
-        grade = (ground(pos.x + ux, pos.z + uz) - ground(pos.x - ux, pos.z - uz)) / 2;
+        grade = (sampleWalkable(pos.x + ux, pos.z + uz, groundY, 0).y - sampleWalkable(pos.x - ux, pos.z - uz, groundY, 0).y) / 2;
       }
       const slopeDrag = MathUtils.clamp(1 - Math.max(0, grade) * 0.65, 0.78, 1);
       const fieldBoost = state.character === 'football' ? 1.5 : 1;
@@ -427,15 +455,35 @@ export function createController(
     } else {
       const dx = MathUtils.clamp(pos.x + v.x * dt, m.xMin + radius, maxX - radius) - pos.x;
       const dz = MathUtils.clamp(pos.z + v.z * dt, m.zMin + radius, maxZ - radius) - pos.z;
-      [x, z] = obstacles.move(pos.x, pos.z, dx, dz, radius);
+      if (landmarkPhysics) {
+        [x, z] = landmarkPhysics.move(pos.x, pos.z, groundY, dx, dz, radius, baseObstacles, pondObstacles, onElevatedDeck);
+      } else {
+        [x, z] = fallbackObstacles!.move(pos.x, pos.z, dx, dz, radius);
+      }
     }
     const distance = Math.hypot(x - pos.x, z - pos.z);
     if (dt > 0 && bike && distance < Math.abs(speed) * dt * 0.98) speed = Math.sign(speed) * (distance / dt);
 
-    if (hopY > 0 || hopVy > 0) {
+    const hopping = hopY > 0 || hopVy > 0;
+    if (hopping) {
       hopVy -= 16 * dt;
       hopY += hopVy * dt;
       if (bike) airPitch = MathUtils.clamp(hopVy * 0.055, -0.14, 0.24);
+    } else {
+      landDip = MathUtils.damp(landDip, 0, 14, dt);
+      airPitch = MathUtils.damp(airPitch, 0, 12, dt);
+    }
+
+    const sampled = overlookDeck
+      ? { y: overlookDeck.deckY, elevated: true }
+      : sampleWalkable(x, z, groundY, Math.max(0, hopY));
+    const nextGroundY = sampled.y;
+    onElevatedDeck = sampled.elevated;
+
+    if (hopping) {
+      // Preserve airborne world Y across step-height changes so landing on a platform never pops upward.
+      const worldYBefore = groundY + hopY;
+      hopY = Math.max(0, worldYBefore - nextGroundY);
       if (hopY <= 0) {
         hopY = 0;
         hopVy = 0;
@@ -443,12 +491,12 @@ export function createController(
         landDip = bike ? 0.14 : 0.18;
         audio.playFootstep();
       }
-    } else {
-      landDip = MathUtils.damp(landDip, 0, 14, dt);
-      airPitch = MathUtils.damp(airPitch, 0, 12, dt);
+    } else if (groundY - nextGroundY > 0.25) {
+      // Dropping off an elevated deck > 0.25 m smoothly engages gravity.
+      hopY = groundY - nextGroundY;
+      hopVy = 0;
     }
-
-    const groundY = overlookDeck ? overlookDeck.deckY : ground(x, z);
+    groundY = nextGroundY;
     const y = groundY + hopY;
     if (dt > 0) v.y = (y - pos.y) / dt;
     pos.set(x, y, z);
@@ -521,9 +569,18 @@ export function createController(
       const boom = bike ? 5.2 : 4.2;
       const bx = -Math.sin(yaw) * boom * Math.cos(pitch),
         bz = Math.cos(yaw) * boom * Math.cos(pitch);
-      const hit = overlookDeck ? { t: 1 } : obstacles.hit(pos.x, pos.z, bx, bz, 0.18);
+      let hit = overlookDeck ? { t: 1 } : (fallbackObstacles ?? baseObstacles).hit(pos.x, pos.z, bx, bz, 0.18);
+      if (!overlookDeck && landmarkPhysics) {
+        if (!onElevatedDeck) {
+          const ph = pondObstacles.hit(pos.x, pos.z, bx, bz, 0.18);
+          if (ph.t < hit.t) hit = ph;
+        }
+        const wh = landmarkPhysics.hitWalls(pos.x, pos.z, look.y - 0.3, look.y + 0.4, bx, bz, 0.18);
+        if (wh.t < hit.t) hit = wh;
+      }
       target.set(pos.x + bx * hit.t, look.y + (0.42 + boom * Math.sin(pitch)) * hit.t, pos.z + bz * hit.t);
-      target.y = Math.max(target.y, (overlookDeck ? overlookDeck.deckY : ground(target.x, target.z)) + 0.35);
+      const camFloor = overlookDeck ? overlookDeck.deckY : sampleWalkable(target.x, target.z, groundY, 0).y;
+      target.y = Math.max(target.y, camFloor + 0.35);
       camera.position.copy(target);
     }
     look.y -= stagger * 1.2;

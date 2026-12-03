@@ -116,6 +116,7 @@ const build: LandmarkBuilder = (kit, site) => {
       [px - 10, pz - 6], [px + 10, pz - 6], [px + 12, pz + 7], [px - 8, pz + 7],
     ];
     kit.prism([pav], pg - 1.0, pg + 7.2, PLINTH, { top: METAL_ROOF });
+    kit.solidRing(pav);
     wrapRibbons(kit, pav, [[pg + 0.3, pg + 3.4, STORE, 2.6], [pg + 3.9, pg + 6.6, GLASS, 2.6]]);
     for (const [ox, oz, r, h] of [[-4.2, -0.8, 3.8, 2.6], [4.5, 1.2, 2.6, 2.2]] as const) {
       const drum: Ring = Array.from({ length: 10 }, (_, k) => {

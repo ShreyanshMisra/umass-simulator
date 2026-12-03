@@ -22,7 +22,7 @@ interface FloorTri {
   bx: number; by: number; bz: number;
   cx: number; cy: number; cz: number;
   minX: number; maxX: number; minZ: number; maxZ: number;
-  maxY: number;
+  minY: number;
 }
 
 interface WallSeg {
@@ -109,12 +109,12 @@ export class LandmarkPhysics {
   private floorCells = new Map<string, FloorTri[]>();
   private wallCells = new Map<string, WallSeg[]>();
   private pendingFallbacks = new Map<string, SpatialHash>();
+  private extraSolidPolys: Polygon[] = [];
   private extraSolid: SpatialHash;
   private builtLandmarks = new Set<string>();
 
   constructor(zones: ZonesData) {
     const fpById = new Map(zones.landmarkFootprints.map(f => [f.id, f]));
-    const extraPolys: Polygon[] = [];
 
     // While lazy landmark builders load, preserve raw reserved footprints as fallbacks.
     // Once each walkable-release landmark builds, its fallback is dropped in favor of
@@ -132,9 +132,9 @@ export class LandmarkPhysics {
     // Du Bois sunken courtyard hole must remain unstandable so clearSpot stays on the deck.
     const duboisPodium = fpById.get('relation/4054634');
     if (duboisPodium && duboisPodium.polygon.length > 1) {
-      for (const hole of duboisPodium.polygon.slice(1)) extraPolys.push([hole]);
+      for (const hole of duboisPodium.polygon.slice(1)) this.extraSolidPolys.push([hole]);
     }
-    this.extraSolid = new SpatialHash(extraPolys);
+    this.extraSolid = new SpatialHash(this.extraSolidPolys);
   }
 
   /** Build base 2D SpatialHash polygons for static buildings + non-walkable landmark solids. */
@@ -194,11 +194,10 @@ export class LandmarkPhysics {
     const worldPolys: Polygon[] = localPolys.map(ring =>
       [ring.map(([x, z]): Point => [anchor.x + x * c + z * s, anchor.z - x * s + z * c])],
     );
-    // Merge into extraSolid cleanly by copying its existing polygons alongside new ones.
+    // Merge into extraSolid cleanly alongside existing solid interiors.
     this.extraSolidPolys.push(...worldPolys);
     this.extraSolid = new SpatialHash(this.extraSolidPolys);
   }
-  private extraSolidPolys: Polygon[] = [];
 
   /** Populate walkable floors & vertical wall segments from a freshly built landmark geometry. */
   addLandmark(
@@ -217,9 +216,9 @@ export class LandmarkPhysics {
     const segMap = new Map<string, WallSeg>();
 
     const recordWall = (p: Vector3, q: Vector3, minY: number, maxY: number) => {
-      if (maxY - minY < 0.08) return;
+      if (maxY - minY < 0.02) return;
       const len = Math.hypot(q.x - p.x, q.z - p.z);
-      if (len < 0.08) return;
+      if (len < 0.02) return;
       const qx0 = Math.round(p.x * 20), qz0 = Math.round(p.z * 20);
       const qx1 = Math.round(q.x * 20), qz1 = Math.round(q.z * 20);
       if (qx0 === qx1 && qz0 === qz1) return;
@@ -269,21 +268,14 @@ export class LandmarkPhysics {
           const e1x = v1.x - v0.x, e1z = v1.z - v0.z;
           const e2x = v2.x - v0.x, e2z = v2.z - v0.z;
           const area = 0.5 * Math.abs(e1x * e2z - e1z * e2x);
-          if (area < 0.02) continue;
-          const maxEdge = Math.max(
-            Math.hypot(e1x, e1z),
-            Math.hypot(e2x, e2z),
-            Math.hypot(v2.x - v1.x, v2.z - v1.z),
-          );
-          // Exclude slender parapet caps / rail tops (<0.44m wide) so horizontal curbs don't capture jumps.
-          if ((2 * area) / Math.max(1e-6, maxEdge) < 0.44) continue;
+          if (area < 0.015) continue;
           this.insertFloor({
             ax: v0.x, ay: v0.y, az: v0.z,
             bx: v1.x, by: v1.y, bz: v1.z,
             cx: v2.x, cy: v2.y, cz: v2.z,
             minX: Math.min(v0.x, v1.x, v2.x), maxX: Math.max(v0.x, v1.x, v2.x),
             minZ: Math.min(v0.z, v1.z, v2.z), maxZ: Math.max(v0.z, v1.z, v2.z),
-            maxY: Math.max(v0.y, v1.y, v2.y),
+            minY: Math.min(v0.y, v1.y, v2.y),
           });
         } else if (ny > -0.65) {
           addWallTri(v0, v1, v2);
@@ -321,7 +313,7 @@ export class LandmarkPhysics {
     let bestY = -Infinity;
     for (const tri of tris) {
       if (x < tri.minX - 0.05 || x > tri.maxX + 0.05 || z < tri.minZ - 0.05 || z > tri.maxZ + 0.05) continue;
-      if (tri.maxY - LANDMARK_STEP_UP > maxClimbY) continue;
+      if (tri.minY > maxClimbY) continue;
       const y = evalTriY(x, z, tri.ax, tri.ay, tri.az, tri.bx, tri.by, tri.bz, tri.cx, tri.cy, tri.cz);
       if (y === undefined || y > maxClimbY) continue;
       if (y > bestY) bestY = y;

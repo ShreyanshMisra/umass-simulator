@@ -65,11 +65,11 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
     }
   }
   // A raised mechanical enclosure gives the five Southwest towers their stepped skyline.
+  const along=outer.map(p=>axisX*p.x+axisZ*p.y);
+  const span=Math.max(...along)-Math.min(...along), midAlong=(Math.max(...along)+Math.min(...along))/2;
   if (b.archetype==='southwest_tower') {
-    const along=outer.map(p=>axisX*p.x+axisZ*p.y);
-    const span=Math.max(...along)-Math.min(...along), mid=(Math.max(...along)+Math.min(...along))/2;
     const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{
-      const a=mid+u!*span*0.23, w=ridge+v!*half*0.42;
+      const a=midAlong+u!*span*0.23, w=ridge+v!*half*0.42;
       return new Vector2(axisX*a-axisZ*w,axisZ*a+axisX*w);
     });
     const top=roof+2.2;
@@ -89,9 +89,25 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
     }
     band(base-1,floor,7,1);
     const shop=b.archetype==='downtown_storefront';
-    const firstTop=shop?Math.min(eave,floor+3.5):floor;
+    const swTower=b.archetype==='southwest_tower';
+    const swLow=b.archetype==='southwest_lowrise';
+    const ap=axisX*p.x+axisZ*p.y-midAlong, aq=axisX*q.x+axisZ*q.y-midAlong;
+    const isTowerEndPier = swTower && ap*aq>0 && Math.max(Math.abs(ap), Math.abs(aq)) > span*0.455;
+    const firstTop=shop||swTower||swLow?Math.min(eave,floor+3.4):floor;
     if(shop) band(floor,firstTop,3,1);
-    if(firstTop<eave) band(firstTop,eave,wall,Math.max(1,floors-Number(shop)));
+    else if(swTower||swLow) band(floor,firstTop,7,1);
+    if(firstTop<eave) {
+      if(isTowerEndPier) {
+        band(firstTop,eave,7,Math.max(1,floors-1));
+      } else if(swTower && eave-floor>50) {
+        const louv0=floor+48.5, louv1=floor+51.6;
+        band(firstTop,louv0,wall,Math.max(1,Math.round((louv0-firstTop)/3.25)));
+        band(louv0,louv1,7,1);
+        band(louv1,eave,wall,Math.max(1,Math.round((eave-louv1)/3.25)));
+      } else {
+        band(firstTop,eave,wall,Math.max(1,floors-Number(shop||swTower||swLow)));
+      }
+    }
     if(rise){
       const hits=[p,q], a=widthCoord(p)-ridge,c=widthCoord(q)-ridge;
       if(a*c<0) hits.splice(1,0,p.clone().lerp(q,a/(a-c)));

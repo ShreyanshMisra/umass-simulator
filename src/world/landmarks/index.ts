@@ -1,4 +1,4 @@
-import { Group, Mesh, Vector3, type Material } from 'three';
+import { Group, Mesh, Vector3, type BufferGeometry, type Material, type Matrix4, type Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingGeometry } from '../buildings';
 import type { LandmarkAnchor, Point, Polygon, ZonesData } from '../geodata';
@@ -14,6 +14,37 @@ type Ground = (x: number, z: number) => number;
  * resident once built.
  */
 export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkBuilder }>> = {
+  'amherst-rotary': () => import('./amherst-rotary'),
+  'amherst-cinema': () => import('./amherst-cinema'),
+  'amherst-town-common': () => import('./amherst-town-common'),
+  'downtown-corridor': () => import('./downtown-corridor'),
+  'sam-minuteman-statue': () => import('./sam-minuteman-statue'),
+  'haigis-mall': () => import('./haigis-mall'),
+  'campus-pond': () => import('./campus-pond'),
+  'southwest-basketball-court': () => import('./southwest-basketball-court'),
+  'orchard-hill-quad': () => import('./orchard-hill-quad'),
+  'commonwealth-honors-college': () => import('./commonwealth-honors-college'),
+  'baseball-field': () => import('./baseball-field'),
+  'track-complex': () => import('./track-complex'),
+  'cics': () => import('./cics'),
+  'curry-hicks-cage': () => import('./curry-hicks-cage'),
+  'newman-center': () => import('./newman-center'),
+  'pub-health': () => import('./pub-health'),
+  'berkshire-dining': () => import('./berkshire-dining'),
+  'hampshire-dining': () => import('./hampshire-dining'),
+  'franklin-dining': () => import('./franklin-dining'),
+  'life-science-laboratories': () => import('./life-science-laboratories'),
+  'physical-sci-building': () => import('./physical-sci-building'),
+  'boyden-gym': () => import('./boyden-gym'),
+  'lederle': () => import('./lederle'),
+  'conte': () => import('./conte'),
+  'rec-center': () => import('./rec-center'),
+  'ilc': () => import('./ilc'),
+  'isb': () => import('./isb'),
+  'worcester-dining': () => import('./worcester-commons'),
+  'isenberg': () => import('./isenberg'),
+  'south-college': () => import('./south-college'),
+  'whitmore': () => import('./whitmore'),
   'goodell-hall': () => import('./goodell-hall'),
   'thompson-hall': () => import('./thompson-hall'),
   'herter-hall': () => import('./herter-hall'),
@@ -117,6 +148,7 @@ const TALL_SKYLINE_ANCHORS = new Set([
   'mullins-center',
   'lederle',
   'southwest',
+  'orchard-hill-quad',
 ]);
 
 export function createLandmarks(zones: ZonesData, ground: Ground, standInMaterial: Material,
@@ -126,7 +158,16 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
   const materials = createLandmarkMaterials(anisotropy);
   let disposed = false;
   const markers: LandmarkSystem['markers'] = [];
-  const built: { model: Group; x: number; z: number; tall: boolean }[] = [];
+  const built: { model: Object3D; x: number; z: number; maxDistSq: number; tall: boolean }[] = [];
+  const rawParts: {
+    model: Group;
+    surfaces: BufferGeometry | undefined;
+    decals: BufferGeometry | undefined;
+    matrix: Matrix4;
+    x: number;
+    z: number;
+    tall: boolean;
+  }[] = [];
 
   const jobs = zones.landmarks.map(async anchor => {
     const geometry = standIn(zones, anchor, ground);
@@ -163,8 +204,10 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
         model.add(mesh);
       }
       group.add(model);
-      built.push({ model, x: anchor.x, z: anchor.z, tall: TALL_SKYLINE_ANCHORS.has(anchor.id) });
+      const tall = TALL_SKYLINE_ANCHORS.has(anchor.id);
+      built.push({ model, x: anchor.x, z: anchor.z, maxDistSq: cullDistSq, tall });
       model.updateMatrixWorld(true);
+      rawParts.push({ model, surfaces, decals, matrix: model.matrix.clone(), x: anchor.x, z: anchor.z, tall });
       for (const m of kit.markers) {
         const p = new Vector3(...m.position).applyMatrix4(model.matrixWorld);
         markers.push({ landmark: anchor.id, kind: m.kind, position: [p.x, p.y, p.z] });
@@ -182,6 +225,47 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
 
   const cullDistSq = 1600 * 1600;
 
+  function batchChunks() {
+    if (disposed || !rawParts.length) return;
+    const chunkSize = 600;
+    const chunks = new Map<string, { surfaces: BufferGeometry[]; decals: BufferGeometry[]; tall: boolean }>();
+    for (const part of rawParts) {
+      const key = `${Math.floor(part.x / chunkSize)},${Math.floor(part.z / chunkSize)}`;
+      let bucket = chunks.get(key);
+      if (!bucket) chunks.set(key, bucket = { surfaces: [], decals: [], tall: false });
+      if (part.tall) bucket.tall = true;
+      if (part.surfaces) bucket.surfaces.push(part.surfaces.applyMatrix4(part.matrix));
+      if (part.decals) bucket.decals.push(part.decals.applyMatrix4(part.matrix));
+      group.remove(part.model);
+    }
+    built.length = 0;
+    for (const [key, bucket] of chunks) {
+      if (bucket.surfaces.length) {
+        const merged = mergeGeometries(bucket.surfaces)!;
+        merged.computeBoundingSphere();
+        const s = merged.boundingSphere!;
+        const mesh = new Mesh(merged, materials.surfaces);
+        mesh.name = `Landmarks surfaces ${key}`;
+        mesh.castShadow = mesh.receiveShadow = true;
+        group.add(mesh);
+        built.push({ model: mesh, x: s.center.x, z: s.center.z, maxDistSq: (1600 + s.radius) ** 2, tall: bucket.tall });
+        bucket.surfaces.forEach(g => g.dispose());
+      }
+      if (bucket.decals.length) {
+        const merged = mergeGeometries(bucket.decals)!;
+        merged.computeBoundingSphere();
+        const s = merged.boundingSphere!;
+        const mesh = new Mesh(merged, materials.decals);
+        mesh.name = `Landmarks details ${key}`;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+        built.push({ model: mesh, x: s.center.x, z: s.center.z, maxDistSq: (1600 + s.radius) ** 2, tall: bucket.tall });
+        bucket.decals.forEach(g => g.dispose());
+      }
+    }
+    onChange();
+  }
+
   return {
     group,
     markers,
@@ -194,10 +278,10 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
         }
         const dx = entry.x - cameraPos.x;
         const dz = entry.z - cameraPos.z;
-        entry.model.visible = dx * dx + dz * dz <= cullDistSq;
+        entry.model.visible = dx * dx + dz * dz <= entry.maxDistSq;
       }
     },
-    ready: Promise.all(jobs).then(() => undefined),
+    ready: Promise.all(jobs).then(batchChunks),
     dispose() {
       disposed = true;
       group.traverse(object => { if (object instanceof Mesh) object.geometry.dispose(); });

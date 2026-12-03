@@ -28,6 +28,30 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.box([west-.35,deck+9.2,-5.35],[west+4,deck+9.55,5.35],silver);
   kit.decal('garberSign',[west+3.62,deck+6.35,0],[1,0,0],9.4,1.18);
 
+  // East Gatehouse Entrance Arch & Cast-Stone Piers opposite midfield (photo 03)
+  const stonePier: Paint = { surface: 'concrete', color: '#d8cab0' };
+  const stoneCap: Paint = { surface: 'concrete', color: '#b8aa92' };
+  const gateY = ground(33, 0);
+  for (const s of [-1, 1]) {
+    kit.box([32.55, gateY - 0.4, s * 3.15 - 0.55], [33.65, gateY + 3.9, s * 3.15 + 0.55], stonePier);
+    kit.box([32.45, gateY + 3.9, s * 3.15 - 0.65], [33.75, gateY + 4.18, s * 3.15 + 0.65], stoneCap, { skip: [] });
+    // Flanking stone curb + maroon athletics banner adjacent to piers.
+    kit.box([32.9, ground(33, s * 7) - 0.3, Math.min(s * 3.7, s * 10.5)], [33.4, ground(33, s * 7) + 0.45, Math.max(s * 3.7, s * 10.5)], stoneCap);
+    kit.box([33.0, ground(33, s * 7) + 0.45, Math.min(s * 3.7, s * 10.5)], [33.3, ground(33, s * 7) + 1.65, Math.max(s * 3.7, s * 10.5)], maroon);
+  }
+  kit.box([32.75, gateY + 3.65, -3.5], [33.45, gateY + 4.1, 3.5], maroon, { skip: [] });
+  for (let i = 0; i < 6; i++) {
+    const z0 = -3.0 + i * 1.0, z1 = z0 + 1.0;
+    const h0 = Math.sin((i / 6) * Math.PI) * 1.25;
+    const h1 = Math.sin(((i + 1) / 6) * Math.PI) * 1.25;
+    kit.beam([33.1, gateY + 4.1 + h0, z0], [33.1, gateY + 4.1 + h1, z1], 0.32, maroon);
+  }
+  // North-east barrel-roofed green-metal concession booth (photo 02)
+  const sy0 = ground(27, -55);
+  const shedRoof: Paint = { surface: 'metalRoof', color: '#5f8f68' };
+  kit.box([24.5, sy0 - 0.4, -56.6], [29.5, sy0 + 2.5, -53.2], silver, { top: shedRoof });
+  kit.box([24.3, sy0 + 2.5, -56.8], [29.7, sy0 + 3.15, -53.0], shedRoof, { skip: [] });
+
   // Keep the east gate opposite midfield open between the team benches.
   for (const z of [-19,19]) {
     const y = ground(30,z);

@@ -121,10 +121,30 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.box([42, footing, z0 + 3], [60, under, z1 - 3.5], { surface: 'curtain', color: 0xbfc7cb }, { skip: ['bottom', 'top'] });
   kit.decal('facSign', [-8, under + 2.6, z1], [0, 0, 1], 15, 1.6);
 
-  // Reflecting pool and plaza under the south face.
+  // Sloped concrete entry ramp & cantilevered upper gallery brow on the west end (photo 03).
+  const rw = site.ground(-70, -8);
+  const rampLoY = Math.min(site.ground(-92, 12), rw) + 0.1;
+  const rampHiY = base - 2.2;
+  kit.poly([[-92, rampLoY, 13.5], [-66, rampHiY, 13.5], [-66, rampHiY, 16.5], [-92, rampLoY, 16.5]], ROOF, UP);
+  kit.poly([[-92, rampLoY, 16.5], [-66, rampHiY, 16.5], [-66, rampHiY + 1.1, 16.5], [-92, rampLoY + 1.1, 16.5]], CONCRETE, [0, 0, 1]);
+  kit.poly([[-92, rampLoY, 13.5], [-92, rampLoY + 1.1, 13.5], [-66, rampHiY + 1.1, 13.5], [-66, rampHiY, 13.5]], CONCRETE, [0, 0, -1]);
+  kit.box([-78, footing, 13.6], [-76.8, (rampLoY + rampHiY) * 0.5, 16.4], CONCRETE);
+
+  // Reflecting pools, paved plaza apron, and Corten steel plaza sculpture (photo 11).
   const g = site.ground(-14, 38);
-  kit.box([-34, g - 0.4, 33.5], [8, g + 0.25, 43], CONCRETE, { top: { surface: 'plain', color: 0x37474d } });
-  kit.poly([[-34, g + 0.26, 33.5], [8, g + 0.26, 33.5], [8, g + 0.26, 33.9], [-34, g + 0.26, 33.9]], CONCRETE, UP);
+  const poolWater: Paint = { surface: 'plain', color: 0x37474d };
+  const corten: Paint = { surface: 'terracottaBrick', color: 0x7d3a26 };
+  // West triangular reflecting pool + concrete curb.
+  kit.poly([[-66, g + 0.08, 33.5], [-20, g + 0.08, 33.5], [-26, g + 0.08, 43.0]], poolWater, UP);
+  kit.box([-66, g - 0.15, 33.2], [-20, g + 0.28, 33.6], CONCRETE);
+  // East rectangular reflecting pool.
+  kit.box([14, g - 0.4, 33.5], [56, g + 0.25, 42.5], CONCRETE, { top: poolWater });
+  kit.poly([[14, g + 0.26, 33.5], [56, g + 0.26, 33.5], [56, g + 0.26, 33.9], [14, g + 0.26, 33.9]], CONCRETE, UP);
+  // Iconic Three-Legged Corten Steel Sculpture on the south plaza.
+  const sg = site.ground(-10, 40);
+  kit.beam([-11.6, sg, 41.2], [-10.0, sg + 4.8, 40.0], 0.85, corten);
+  kit.beam([-8.4, sg, 41.0], [-10.0, sg + 4.8, 40.0], 0.85, corten);
+  kit.beam([-10.1, sg, 38.4], [-10.0, sg + 5.5, 40.2], 1.0, corten);
 };
 
 export default build;

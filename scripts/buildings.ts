@@ -116,7 +116,31 @@ export const BUILDING_OVERRIDES: readonly OverrideRule[] = [
 
 // Names correspond to mapped building outlines and amenity nodes. Alternate names
 // retain historic venue names used by the simulator.
-const heroes = [
+const heroes: readonly [string, string, RegExp, (readonly string[])?][] = [
+  ['amherst-cinema', 'Amherst Cinema', /^amherst cinema$/, ['way/217242982']],
+  ['amherst-town-common', 'Amherst Town Common', /^(amherst town hall|grace episcopal church|bangs community center)$/],
+  ['downtown-corridor', 'Downtown Amherst Landmarks', /^(one east pleasant|kendrick place|jones library|amherst post office|cvs pharmacy|m&t bank)$/],
+  ['orchard-hill-quad', 'Orchard Hill Quad', /^(grayson hall|field hall|noah webster house|emily e dickinson house)$/, ['way/636912245', 'way/636912246']],
+  ['commonwealth-honors-college', 'Commonwealth Honors College', /^(sycamore|oak|elm|maple|linden|birch)\b/],
+  ['cics', 'CICS Building', /^computer science (building|laboratories)$/],
+  ['curry-hicks-cage', 'Curry Hicks Cage', /^curry hicks cage$/],
+  ['newman-center', 'Newman Catholic Center', /^newman catholic center$/],
+  ['pub-health', 'SPHHS Hub', /^school of public health/],
+  ['berkshire-dining', 'Berkshire Dining Commons', /^berkshire dining commons$/],
+  ['hampshire-dining', 'Hampshire Dining Commons', /^hampshire dining commons$/],
+  ['franklin-dining', 'Franklin Dining Commons', /^franklin dining commons$/],
+  ['life-science-laboratories', 'Life Science Laboratories', /^life science laboratories$/],
+  ['physical-sci-building', 'Physical Sciences Building', /^(physical sciences building|psb-goessmann skyway)$/],
+  ['boyden-gym', 'Boyden Gymnasium', /^boyden gym$/],
+  ['lederle', 'Lederle Graduate Research Center', /^(lederle graduate research (tower|center)|lgrc-lgrt skyway)$/],
+  ['conte', 'Silvio O. Conte Polymer Center', /^conte national polymer research center$/],
+  ['rec-center', 'Recreation Center', /^recreation center$/],
+  ['ilc', 'Integrative Learning Center', /^integrative learning center$/],
+  ['isb', 'Integrated Sciences Building', /^integrated sciences building$/],
+  ['worcester-dining', 'Worcester Dining Commons', /^worcester (dining )?commons$/],
+  ['isenberg', 'Isenberg School of Management', /^isenberg school of management$/],
+  ['south-college', 'South College', /^south college$/],
+  ['whitmore', 'Whitmore Administration Building', /^whitmore administration building$/],
   ['design-building', 'John W. Olver Design Building', /^john w olver design building$/],
   ['herter-hall', 'Herter Hall', /^herter hall$/],
   ['thompson-hall', 'Thompson Hall', /^thompson hall$/],
@@ -207,8 +231,8 @@ export function classify(
 export function extractLandmarks(buildings: Footprint[], pois: Poi[], tower: Footprint | undefined, fields: AthleticFields) {
   const landmarks: LandmarkAnchor[] = [];
   const reserved = new Set<string>();
-  for (const [id, name, regex] of heroes) {
-    const named = buildings.filter(b => matches(b.tags, regex));
+  for (const [id, name, regex, extraIds] of heroes) {
+    const named = buildings.filter(b => matches(b.tags, regex) || extraIds?.includes(b.id));
     const poi = pois.find(p => matches(p.tags, regex));
     const hosts = named.length ? named : poi ? buildings.filter(b => contains(poi.point, b.polygon)) : [];
     if (!hosts.length) throw new Error(`Cannot locate mapped footprint for ${name}; check OSM names and geometry.`);
@@ -250,6 +274,91 @@ export function extractLandmarks(buildings: Footprint[], pois: Poi[], tower: Foo
   obstacle('garber-stand', west,north,east,south,5);
   garberFence.forEach(([x,z,ex,ez],i) => obstacle('garber-fence-'+i,
     Math.min(x,ex)-0.12, Math.min(z,ez)-0.12, Math.max(x,ex)+0.12, Math.max(z,ez)+0.12, 1.4));
+
+  // Earl Lorden Baseball Field: anchor at south backstop with +X along 1B line and -Z along 3B line.
+  if (!fields.lorden?.[0]?.length) throw new Error('Missing mapped pitch for Earl Lorden Baseball Field');
+  const lRing = fields.lorden[0];
+  const backstop = lRing.reduce((a, b) => a[1] > b[1] ? a : b);
+  const bi = lRing.indexOf(backstop);
+  const poles = [lRing[(bi + 1) % lRing.length]!, lRing[(bi + lRing.length - 1) % lRing.length]!].sort((a, b) => a[0] - b[0]);
+  const lRot = -Math.atan2(poles[1]![1] - backstop[1], poles[1]![0] - backstop[0]);
+  const lorden = {
+    id: 'baseball-field', name: 'Earl Lorden Baseball Field',
+    x: round(backstop[0]), z: round(backstop[1]), rotY: lRot, sourceId: 'way/40692086', footprintIds: [] as string[],
+  };
+  landmarks.push(lorden);
+  function addObs(target: typeof lorden, id: string, x0: number, z0: number, x1: number, z1: number, height: number) {
+    const oc = Math.cos(target.rotY), os = Math.sin(target.rotY);
+    const rect: Point[] = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    const ring = rect.map(([x, z]): Point => [round(target.x + x * oc + z * os), round(target.z - x * os + z * oc)]);
+    target.footprintIds.push(id);
+    garberFootprints.push({ id, polygon: [ring], height });
+  }
+  addObs(lorden, 'lorden-stand', -5, -18, 19.5, 6.5, 5);
+  addObs(lorden, 'lorden-dugout-1b', 20, 0.8, 35, 3.8, 2.8);
+  addObs(lorden, 'lorden-dugout-3b', -3.8, -35, -0.8, -20, 2.8);
+  addObs(lorden, 'lorden-fence-rf', 95.6, -57.5, 96.0, 0, 2.5);
+  addObs(lorden, 'lorden-fence-cf', 1.4, -97.1, 61.0, -96.7, 2.5);
+
+  // UMass Track & Field Complex: anchor at track oval centre facing north-south (rotY = 0).
+  if (!fields.track?.[0]?.length) throw new Error('Missing mapped pitch for UMass Track & Field Complex');
+  const [tx, tz] = centre(fields.track);
+  const track = {
+    id: 'track-complex', name: 'UMass Track & Field Complex',
+    x: round(tx), z: round(tz), rotY: 0, sourceId: 'relation/5314380', footprintIds: [] as string[],
+  };
+  landmarks.push(track);
+  addObs(track, 'track-stands', 53.5, -24, 61.0, 24, 5.2);
+  addObs(track, 'track-fence-n', -51, -89.2, 51, -88.8, 1.5);
+  addObs(track, 'track-fence-w', -51.2, -89, -50.8, 88, 1.5);
+  addObs(track, 'track-fence-s', -51, 87.8, 51, 88.2, 1.5);
+
+  // Southwest Basketball Courts: two inline courts at [-314.1, 647.8], rotY = -0.04.
+  const swCourt = {
+    id: 'southwest-basketball-court', name: 'Southwest Basketball Courts',
+    x: -314.1, z: 647.8, rotY: -0.04, sourceId: 'way/184350146', footprintIds: [] as string[],
+  };
+  landmarks.push(swCourt);
+  addObs(swCourt, 'sw-court-fence-w', -9.15, -29.8, -8.85, 29.8, 3.2);
+  addObs(swCourt, 'sw-court-fence-e', 8.85, -29.8, 9.15, 29.8, 3.2);
+  addObs(swCourt, 'sw-court-fence-n', -9.0, -29.95, 9.0, -29.65, 3.2);
+  addObs(swCourt, 'sw-court-bench', 4.1, 31.8, 5.5, 33.2, 0.8);
+
+  // Sam the Minuteman Statue Plaza ("Isle of View") east of Old Chapel.
+  const sam = {
+    id: 'sam-minuteman-statue', name: 'Sam the Minuteman Statue',
+    x: -46.0, z: -67.4, rotY: 0, sourceId: 'sam-plinth', footprintIds: [] as string[],
+  };
+  landmarks.push(sam);
+  addObs(sam, 'sam-plinth', -0.75, -0.75, 0.75, 0.75, 3.6);
+
+  // Haigis Mall / Horseshoe Entrance Monument & Twin Flagpoles at Mass Ave.
+  const haigis = {
+    id: 'haigis-mall', name: 'Haigis Mall',
+    x: 100.0, z: 333.1, rotY: 0.305, sourceId: 'haigis-monument', footprintIds: [] as string[],
+  };
+  landmarks.push(haigis);
+  addObs(haigis, 'haigis-monument', -11.6, -2.0, 11.6, 2.2, 1.9);
+  addObs(haigis, 'haigis-sign-post', 15.0, 2.0, 18.0, 2.4, 1.4);
+
+  // Campus Pond Shoreline Steps, Overlook Deck & Aerator Fountains on East Bank (north of [39,-68] fire).
+  const pond = {
+    id: 'campus-pond', name: 'Campus Pond',
+    x: 45.0, z: -98.0, rotY: 0, sourceId: 'pond-overlook', footprintIds: [] as string[],
+  };
+  landmarks.push(pond);
+  addObs(pond, 'pond-overlook', -1.8, -12.5, 4.0, 12.0, 1.2);
+  addObs(pond, 'pond-aerator-n', -26.5, 18.0, -25.5, 19.0, 1.0);
+  addObs(pond, 'pond-aerator-s', -19.5, 48.0, -18.5, 49.0, 1.0);
+
+  // Amherst Rotary brick roundabout island & welcome sign at Triangle St / E. Pleasant St.
+  const rotary = {
+    id: 'amherst-rotary', name: 'Amherst Rotary',
+    x: 607.5, z: 782.0, rotY: 0, sourceId: 'amherst-rotary-island', footprintIds: [] as string[],
+  };
+  landmarks.push(rotary);
+  addObs(rotary, 'amherst-rotary-island', -6.3, -6.3, 6.3, 6.3, 1.6);
+
   stadiumIds.forEach(id => reserved.add(id));
   return { landmarks, reserved, garberFootprints };
 }

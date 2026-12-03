@@ -633,6 +633,21 @@ const decalPainters: Record<Decal, (ctx: Ctx, w: number, h: number) => void> = {
     c.fillStyle = stainedGlass(c, 0, 0, w, h); archPath(c, 4, 4, w - 8, h - 8); c.fill();
     c.fillStyle = '#f3efe6'; c.fillRect(w / 2 - 1, 8, 2, h - 12); c.fillRect(4, h * 0.5, w - 8, 2);
   },
+  haigisSign: (c, w, h) => lettering(c, 'University of Massachusetts', w, h, '600 $px Georgia, serif', '#34302a', { tracking: 1 }),
+  cinemaSign: (c, w, h) => {
+    c.fillStyle = '#f3f1ea'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#3b4248'; c.lineWidth = 2.5; c.strokeRect(3, 3, w - 6, h - 6);
+    c.fillStyle = '#47525c';
+    c.beginPath(); c.arc(w * 0.14, h * 0.5, 11, 0, Math.PI * 2); c.fill();
+    c.save(); c.translate(w * 0.12, 0);
+    lettering(c, 'AMHERST CINEMA', w * 0.84, h, 'bold $px Verdana, sans-serif', '#272c30', { tracking: 1 });
+    c.restore();
+  },
+  rotarySign: (c, w, h) => {
+    c.fillStyle = '#ddd4c4'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#7c7468'; c.fillRect(0, h - 10, w, 10);
+    lettering(c, 'AMHERST', w, h - 10, 'bold $px Georgia, serif', '#4a4339', { tracking: 3 });
+  },
 };
 
 function paintDecals(): HTMLCanvasElement {

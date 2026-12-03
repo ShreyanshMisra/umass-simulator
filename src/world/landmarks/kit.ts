@@ -91,6 +91,9 @@ export const DECALS = {
   midfieldEmblem: [832, 0, 128, 128],
   palladianWindow: [832, 128, 64, 128],
   cupolaWindow: [896, 128, 48, 96],
+  haigisSign: [0, 512, 320, 36],
+  cinemaSign: [0, 552, 256, 64],
+  rotarySign: [0, 620, 192, 48],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 export type Decal = keyof typeof DECALS;
 export const DECAL_SHEET = 1024;

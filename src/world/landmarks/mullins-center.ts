@@ -77,14 +77,36 @@ const build: LandmarkBuilder = (kit, site) => {
     kit.box([centre[0] + dx - w / 2, eave + 7.2, centre[1] + dz - w / 2], [centre[0] + dx + w / 2, eave + 8.6, centre[1] + dz + w / 2], { surface: 'concrete', color: 0xc8c8c4 });
   }
 
-  // North entrance: stair towers in maroon steel frames, curved white bay, canopy.
+  // North entrance: stair towers in maroon steel frames, curved white bay, canopy, and X-braced side porticos.
   const zf = Math.min(...outline.map(p => p[1]));
+  const LOUVER: Paint = { surface: 'zincPanel', color: 0x565a60 };
   for (const x of [-21, 21]) {
     kit.box([x - 5, footing, zf - 6], [x + 5, floor + 21, zf + 1], BRICK, { top: { surface: 'concrete', color: 0xb0aca4 } });
-    kit.wall(x - 2.2, zf - 6.05, x + 2.2, zf - 6.05, floor + 1, floor + 18, GLASS);
+    // Upper dark mechanical louver crown around stair towers (photo 02).
+    kit.box([x - 5.15, floor + 15.8, zf - 6.15], [x + 5.15, floor + 20.6, zf + 0.6], LOUVER);
+    kit.wall(x - 2.2, zf - 6.2, x + 2.2, zf - 6.2, floor + 1, floor + 15.6, GLASS);
+    kit.wall(x - 2.2, zf - 6.2, x + 2.2, zf - 6.2, floor + 15.6, floor + 20.5, WHITE);
     for (const t of [-2.6, 2.6]) kit.box([x + t - 0.3, floor, zf - 6.6], [x + t + 0.3, floor + 22.5, zf - 6.05], MAROON);
     kit.box([x - 2.9, floor + 22.2, zf - 6.6], [x + 2.9, floor + 22.8, zf - 6.05], MAROON);
     kit.box([x - 2.9, floor + 17.2, zf - 6.6], [x + 2.9, floor + 17.6, zf - 6.05], MAROON);
+    // Maroon steel X-brace on the top square panel bay (photo 02).
+    kit.beam([x - 2.4, floor + 17.5, zf - 6.32], [x + 2.4, floor + 22.1, zf - 6.32], 0.24, MAROON);
+    kit.beam([x + 2.4, floor + 17.5, zf - 6.32], [x - 2.4, floor + 22.1, zf - 6.32], 0.24, MAROON);
+  }
+  // Louvered grey mechanical band above curved white bay (photo 02 center).
+  kit.box([-15.8, floor + 13.5, zf - 1.2], [15.8, eave, zf + 0.4], LOUVER);
+  // Flanking steel X-braced green-roofed side porticos (photo 02 right & photo 04 left).
+  const STEEL: Paint = { surface: 'concrete', color: 0xb6bec4 };
+  for (const s of [-1, 1]) {
+    const px = s * 34.5;
+    kit.box([px - 1.1, footing, zf - 7.6], [px + 1.1, floor + 3.2, zf - 5.4], BRICK, { top: STONE });
+    kit.box([px - 0.32, floor + 3.2, zf - 6.8], [px + 0.32, eave - 0.2, zf - 6.2], STEEL);
+    const innerX = s * 27.2;
+    kit.box([innerX - 0.3, floor, zf - 6.8], [innerX + 0.3, eave - 0.2, zf - 6.2], STEEL);
+    kit.beam([px, floor + 3.4, zf - 6.5], [innerX, eave - 0.6, zf - 6.5], 0.28, STEEL);
+    kit.beam([innerX, floor + 3.4, zf - 6.5], [px, eave - 0.6, zf - 6.5], 0.28, STEEL);
+    const xMin = Math.min(s * 25.5, s * 37.0), xMax = Math.max(s * 25.5, s * 37.0);
+    kit.box([xMin, eave - 0.4, zf - 8.2], [xMax, eave + 0.6, zf], ROOF, { skip: [] });
   }
   const arc: V3[] = [], arcTop: V3[] = [];
   for (let i = 0; i <= 8; i++) {

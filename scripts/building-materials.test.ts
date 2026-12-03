@@ -36,30 +36,34 @@ test('Southwest Towers use Southwest brick (row 1) with flat roofs, while Lederl
     assert.ok(rows.has(7), `${tower.name} should emit mechanical penthouse trim`);
   }
 
-  for (const id of ['way/122196717', 'way/122196718', 'way/122196721']) {
-    const b = buildings.find(item => item.id === id);
-    assert.ok(b, `Missing Lederle/Conte building ${id}`);
-    assert.equal(b.facadeRow, 2, `${b.name} (${id})`);
-    const rows = uniqueRows(b);
-    assert.ok(rows.has(2), `${b.name} should emit atlas row 2`);
-    assert.ok(!rows.has(0), `${b.name} must not fall back to red brick row 0`);
+  for (const [id, name] of [
+    ['way/122196717', 'Lederle Graduate Research Tower'],
+    ['way/122196718', 'Conte National Polymer Research Center'],
+    ['way/122196721', 'Lederle Graduate Research Center'],
+  ] as const) {
+    const classified = classify({
+      id,
+      tags: { name, building: 'university' },
+      polygon: [[[0, 0], [10, 0], [10, 10], [0, 10]]],
+    }, zones);
+    assert.equal(classified.facadeRow, 2, `${name} (${id}) classify row`);
+  }
+  for (const id of ['lederle', 'conte']) {
+    assert.ok(landmarks.some(anchor => anchor.id === id), `${id} promoted to dedicated hero landmark`);
   }
 });
 
 test('CHC, Sylvan, Southwest low-rises, Central/Orchard Hill, and Northeast map deterministically', () => {
-  for (const name of [/^Sycamore Hall$/, /^Oak Hall$/, /^Elm Hall$/, /^Maple Hall$/, /^Linden$/, /^Birch Hall$/]) {
-    const b = byName(name);
-    assert.equal(b.archetype, 'chc_modern', b.name);
-    assert.equal(b.facadeRow, 8, b.name);
-    assert.equal(b.roofStyle, 'flat', b.name);
+  for (const name of ['Sycamore Hall', 'Oak Hall', 'Elm Hall', 'Maple Hall', 'Linden', 'Birch Hall', 'Roots Cafe']) {
+    const classified = classify({
+      id: 'synthetic-' + name,
+      tags: { name, building: 'dormitory' },
+      polygon: [[[0, 0], [10, 0], [10, 10], [0, 10]]],
+    }, zones);
+    assert.equal(classified.archetype, 'chc_modern', name);
+    assert.equal(classified.facadeRow, 8, name);
+    assert.equal(classified.roofStyle, 'flat', name);
   }
-  const roots = classify({
-    id: 'synthetic-roots',
-    tags: { name: 'Roots Cafe', building: 'yes' },
-    polygon: [[[0, 0], [10, 0], [10, 10], [0, 10]]],
-  }, zones);
-  assert.equal(roots.archetype, 'chc_modern');
-  assert.equal(roots.facadeRow, 8);
 
   for (const name of [/^Cashin Hall$/, /^McNamara Hall$/, /^Brown Hall$/]) {
     const b = byName(name);
@@ -76,10 +80,19 @@ test('CHC, Sylvan, Southwest low-rises, Central/Orchard Hill, and Northeast map 
     assert.equal(b.facadeRow, 13, b.name);
   }
 
+  for (const name of ['Grayson Hall', 'Field Hall', 'Noah Webster House', 'Emily E. Dickinson House']) {
+    const oh = classify({
+      id: 'synthetic-' + name,
+      tags: { name, building: 'dormitory' },
+      polygon: [[[0, 0], [10, 0], [10, 10], [0, 10]]],
+    }, zones);
+    assert.equal(oh.facadeRow, 0, name);
+    assert.equal(oh.roofStyle, 'pitched_slate', name);
+  }
+
   for (const name of [
     /^Gorman Hall$/, /^Wheeler Hall$/, /^Baker Hall$/, /^Chadbourne Hall$/, /^Greenough Hall$/,
     /^Brett Hall$/, /^Brooks Hall$/, /^Butterfield Hall$/, /^Van Meter Hall$/,
-    /^Grayson Hall$/, /^Field Hall$/, /^Noah Webster House$/, /^Emily E\. Dickinson House$/,
     /^Hamlin Hall$/, /^Knowlton Hall$/, /^Crabtree Hall$/, /^Leach Hall$/, /^Dwight Hall$/,
     /^Mary Lyon Hall$/, /^Lewis Hall$/, /^Johnson Hall$/, /^Thatcher Hall$/,
   ]) {
@@ -93,7 +106,6 @@ test('CHC, Sylvan, Southwest low-rises, Central/Orchard Hill, and Northeast map 
 test('Academic Core buildings map to curated precast, brick, modern glass, and copper rows', () => {
   const expectations: [RegExp, number][] = [
     [/^Morrill IV North$/, 2],
-    [/^Whitmore Administration Building$/, 10],
     [/^Tobin Hall$/, 10],
     [/^Machmer Hall$/, 10],
     [/^Goessmann Laboratory$/, 0],
@@ -102,13 +114,8 @@ test('Academic Core buildings map to curated precast, brick, modern glass, and c
     [/^Hasbrouck Laboratory$/, 0],
     [/^Fernald Hall$/, 0],
     [/^French Hall$/, 0],
-    [/^Integrated Sciences Building$/, 8],
-    [/^Worcester Commons$/, 8],
-    [/^Recreation Center$/, 8],
-    [/^Life Science Laboratories$/, 11],
-    [/^Isenberg School of Management$/, 12],
   ];
-  for (const id of ['herter-hall', 'design-building']) {
+  for (const id of ['herter-hall', 'design-building', 'isenberg', 'south-college', 'whitmore', 'ilc', 'isb', 'worcester-dining', 'lederle', 'conte', 'rec-center', 'life-science-laboratories', 'physical-sci-building', 'boyden-gym', 'berkshire-dining', 'hampshire-dining', 'franklin-dining', 'curry-hicks-cage', 'newman-center', 'pub-health', 'cics', 'commonwealth-honors-college', 'orchard-hill-quad']) {
     assert.ok(landmarks.some(anchor => anchor.id === id), id + ' has a dedicated facade');
   }
   for (const [pattern, expectedRow] of expectations) {

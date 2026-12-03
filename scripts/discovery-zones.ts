@@ -34,18 +34,33 @@ export function bakeDiscovery(zones: ZoneDef[], heroes: LandmarkAnchor[], buildi
   const side = (width: number): Point[] => ordered.map(([z, x]) => [round(x + width), z]);
   add('downtown-strip', 'North Pleasant St Strip', 'downtown', [[...side(-34), ...side(34).reverse()]]);
   const venues = new Set(['the-spoke', 'stackers', 'monkey-bar', 'mcmurphys', 'antonios']);
+  const dining = new Set(['worcester-dining', 'berkshire-dining', 'hampshire-dining', 'franklin-dining']);
   for (const h of heroes) {
     // The library podium reaches the walkways around the tower. Venue POIs
     // use their mapped host building even when their source is an amenity node.
     const f = buildings.find(b => b.id === h.sourceId) ?? buildings.find(b => h.footprintIds.includes(b.id));
-    add(h.id, h.name, venues.has(h.id) ? 'venue' : 'landmark', h.id === 'mcguirk-stadium' ? fields.mcguirk : h.id === 'garber-field' ? fields.garber : f?.polygon);
+    add(h.id, h.name, venues.has(h.id) ? 'venue' : dining.has(h.id) ? 'dining' : 'landmark',
+      h.id === 'mcguirk-stadium' ? fields.mcguirk
+        : h.id === 'garber-field' ? fields.garber
+        : h.id === 'baseball-field' ? fields.lorden
+        : h.id === 'track-complex' ? (fields.track && [fields.track[0]!])
+        : h.id === 'southwest-basketball-court' ? [[[-324, 620], [-305, 620], [-305, 675], [-324, 675]]]
+        : h.id === 'sam-minuteman-statue' ? [[[-54, -75], [-38, -75], [-38, -60], [-54, -60]]]
+        : h.id === 'haigis-mall' ? mall
+        : h.id === 'campus-pond' ? roads.pond[0]
+        : h.id === 'amherst-rotary' ? [[[594, 769], [621, 769], [621, 795], [594, 795]]]
+        : f?.polygon);
   }
-  add('track-complex', 'UMass Track & Field Complex', 'landmark', fields.track && [fields.track[0]!]);
-  add('campus-pond', 'Campus Pond', 'landmark', roads.pond[0]);
-  add('haigis-mall', 'Haigis Mall', 'landmark', mall);
+  if (!result.some(z => z.id === 'track-complex')) {
+    add('track-complex', 'UMass Track & Field Complex', 'landmark', fields.track && [fields.track[0]!]);
+  }
+  if (!result.some(z => z.id === 'campus-pond')) add('campus-pond', 'Campus Pond', 'landmark', roads.pond[0]);
+  if (!result.some(z => z.id === 'haigis-mall')) add('haigis-mall', 'Haigis Mall', 'landmark', mall);
   for (const name of ['Berkshire', 'Hampshire', 'Worcester', 'Franklin']) {
+    const id = name.toLowerCase() + '-dining';
+    if (result.some(z => z.id === id)) continue;
     const full = name + ' Dining Commons';
-    add(name.toLowerCase() + '-dining', full, 'dining', buildings.find(b =>
+    add(id, full, 'dining', buildings.find(b =>
       b.tags.name === full || b.tags.name === name + ' Commons')?.polygon);
   }
   return result;

@@ -29,6 +29,8 @@ const build: LandmarkBuilder = (kit, site) => {
       }
       const rear = 22*1.07;
       kit.poly([pt(z0,rear,-1.5),pt(z1,rear,-1.5),pt(z1,rear,12.52),pt(z0,rear,12.52)],concrete,[side,0,0]);
+      // Maroon concrete top fascia wrapping the rear & portal ends (photo 09 left).
+      kit.poly([pt(z0,rear,11.6),pt(z1,rear,11.6),pt(z1,rear,12.52),pt(z0,rear,12.52)],maroon,[side,0,0]);
       for (const z of [z0,z1]) kit.poly([pt(z,0,-1.5),pt(z,rear,-1.5),pt(z,rear,12.5),pt(z,0,1.1)],concrete,[0,0,z===z0?-1:1]);
       beam(pt(z0,rear,13.65),pt(z1,rear,13.65),0.12,aluminum);
       beam(pt(z0,rear,12.5),pt(z0,rear,13.7),0.14);
@@ -43,13 +45,27 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.box([-78.8,19.7,-30],[-64.7,20.3,30],aluminum);
   kit.decal('stadiumSign',[-66.45,14,0],[1,0,0],41,2.25);
 
+  // Martin Jacobson Football Performance Center (north endzone, photos 09-11):
+  // pale silver-grey vertical architectural panels + 3-storey headhouse + vertical-finned glass pavilion.
+  const panelGrey: Paint = { surface: 'panelGrid', color: 0xd6dadf };
   const center = site.footprints['way/307329662']!;
-  kit.prism(center.polygon,-1.8,8.8,{surface:'brick'}, {top:steel});
-  kit.box([-31,4,-82],[31,8.95,-76],glass);
-  kit.box([-32,4,-77],[32,4.45,-73.5],steel);
-  beam([-32,5.55,-73.6],[32,5.55,-73.6],0.16,aluminum);
-  for (let x=-32;x<=32;x+=4) beam([x,4.4,-73.6],[x,5.6,-73.6],0.12);
-  kit.box([-32,8.95,-83],[32,9.45,-74.6],steel);
+  const fpcBase = site.ground(0, -90) - 0.8;
+  kit.prism(center.polygon, -1.8, 7.6, panelGrey, { top: steel });
+  // Taller 3-storey north headhouse block with recessed 2nd-floor ribbon window & corner upper glazing.
+  kit.box([-28, fpcBase, -104], [8, 13.6, -80], panelGrey, { top: steel });
+  kit.wall(-22, -79.9, 3, -79.9, 5.2, 8.2, { ...glass, fit: [7, 1] });
+  kit.box([-22.5, 8.2, -80.2], [3.5, 9.0, -78.6], concrete, { skip: [] });
+  kit.wall(1, -104.1, 8.1, -104.1, 10.2, 12.6, { ...glass, fit: [2, 1] });
+  // Long glazed south/field-facing pavilion & west window colonnade with closely spaced grey vertical mullions.
+  kit.wall(-46, -77.6, 44, -77.6, 0.4, 7.4, { ...glass, fit: [18, 2] });
+  for (let x = -45; x <= 45; x += 4.5) {
+    kit.box([x - 0.18, -1.5, -77.8], [x + 0.18, 8.1, -76.9], concrete);
+  }
+  // Overhanging flat fascia canopy facing the field & north entry.
+  kit.box([-49, 7.4, -79], [48, 8.2, -74.8], concrete, { skip: [] });
+  kit.box([-32, 4.1, -77], [32, 4.55, -73.8], steel, { skip: [] });
+  beam([-32, 5.6, -73.9], [32, 5.6, -73.9], 0.16, aluminum);
+  for (let x = -32; x <= 32; x += 4) beam([x, 4.5, -73.9], [x, 5.65, -73.9], 0.12);
 
   for (const end of [-1,1]) {
     const z = end*54.86, post = z+end*2.2, y = site.ground(0,post);

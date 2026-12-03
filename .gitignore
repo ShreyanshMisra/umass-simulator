@@ -65,3 +65,6 @@ Thumbs.db
 
 # Local browser-automation output
 .playwright-mcp/
+
+# Persisted server runtime stats
+server/data/

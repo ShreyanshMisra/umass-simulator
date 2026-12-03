@@ -1,0 +1,122 @@
+import { createEngine } from './engine';
+import { mountTerrainUI } from './ui';
+import { loadGroundOrtho, loadTerrainData } from './world/load-terrain';
+
+function supportsWebGL2(): boolean {
+  try {
+    return Boolean(document.createElement('canvas').getContext('webgl2'));
+  } catch {
+    return false;
+  }
+}
+
+export function bootGame(container: HTMLElement): () => void {
+  const ui = mountTerrainUI(container, {
+    setMuted: muted => engine?.soundscape.setMuted(muted),
+    toggleBike: () => engine?.toggleBike(),
+    toggleView: () => engine?.toggleView(),
+    toggleMap: () => engine?.toggleMap(),
+    toggleMenu: () => engine?.toggleMenu(),
+    toggleRecord: () => engine?.toggleRecord(),
+    snapPostcard: () => engine?.snapPostcard(),
+    cycleTime: () => engine?.cycleTimeOfDay(),
+    cycleQuality: () => engine?.cycleQuality(),
+    hop: () => engine?.hop(),
+  });
+  const controller = new AbortController();
+  let engine: ReturnType<typeof createEngine> | undefined;
+
+  async function start(mount: HTMLElement) {
+    if (!supportsWebGL2()) {
+      ui.error('WebGL 2 is required to explore UMass Simulator.');
+      return;
+    }
+    try {
+      engine = createEngine(mount, ui.update, ui.setRecording, ui.setContextLost, {
+        cycleTime: () => {
+          const label = engine?.cycleTimeOfDay();
+          if (label) ui.setTimeLabel(label);
+          return label;
+        },
+        cycleQuality: () => {
+          const label = engine?.cycleQuality();
+          if (label) ui.setQualityLabel(label);
+          return label;
+        },
+        toggleMute: ui.toggleMute,
+        syncTimeLabel: ui.setTimeLabel,
+        getTimeLabel: ui.getTimeLabel,
+        getQualityLabel: ui.getQualityLabel,
+        isMuted: ui.isMuted,
+      });
+      ui.setQualityLabel(engine.qualityLabel());
+      ui.setProgress(0.06, 'Downloading UMass terrain...');
+      const data = await loadTerrainData(controller.signal, (frac, label) => {
+        ui.setProgress(0.06 + frac * 0.66, label);
+      });
+      if (controller.signal.aborted) return;
+      ui.setProgress(0.80, 'Building campus landmarks and foliage...');
+      engine.setTerrain(data);
+      ui.setProgress(0.95, 'Preparing golden-hour light...');
+      requestAnimationFrame(() => ui.ready());
+      const active = engine;
+      const ortho = loadGroundOrtho(controller.signal, Math.min(4, active.renderer.capabilities.getMaxAnisotropy()))
+        .then(texture => { if (texture && !controller.signal.aborted) active.setGroundOrtho(texture); })
+        .catch(() => undefined);
+      if (engine.debugView) exposeDebugHooks(engine, ortho);
+      else if (new URLSearchParams(location.search).get('launch') === '1') exposeLaunchHooks(engine, ortho);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      ui.error(engine ? 'Terrain data unavailable. Check your connection.' : 'WebGL unavailable.');
+      engine?.dispose();
+      engine = undefined;
+      console.error(error);
+    }
+  }
+
+  /** Hooks for screenshot grading & diagnostics: expose stats, markers, and time-of-day helper. */
+  function exposeDebugHooks(active: NonNullable<typeof engine>, ortho: Promise<void>) {
+    document.body.classList.add('debug-cam');
+    const ready = Promise.all([active.whenLandmarksReady(), ortho]).then(() => new Promise<void>(resolve => {
+      active.requestRender();
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    Object.assign(window, {
+      __umass: {
+        ready,
+        setTimeOfDay: active.setTimeOfDay,
+        stats: () => ({ ...active.renderer.info.render, geometries: active.renderer.info.memory.geometries }),
+        markers: () => active.landmarkMarkers(),
+      },
+    });
+  }
+
+  /** Hooks for automated Playwright launch clip capture (live UI intact). */
+  function exposeLaunchHooks(active: NonNullable<typeof engine>, ortho: Promise<void>) {
+    const ready = Promise.all([active.whenLandmarksReady(), ortho]).then(() => undefined);
+    Object.assign(window, {
+      __umass: {
+        ready,
+        teleport: active.teleport,
+        teleportExact: active.teleportExact,
+        setCharacter: active.setCharacter,
+        setTimeOfDay: (tod: Parameters<typeof active.setTimeOfDay>[0]) => {
+          active.setTimeOfDay(tod);
+          ui.setTimeLabel(tod === 'golden' ? 'Golden' : tod === 'sunset' ? 'Sunset' : 'Night');
+        },
+        markers: () => active.landmarkMarkers(),
+        playerState: () => active.playerState(),
+        stats: () => ({ ...active.renderer.info.render, geometries: active.renderer.info.memory.geometries }),
+      },
+    });
+  }
+
+  void start(container);
+
+  return () => {
+    controller.abort();
+    engine?.dispose();
+    ui.dispose();
+  };
+}

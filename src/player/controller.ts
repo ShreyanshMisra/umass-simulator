@@ -41,6 +41,7 @@ export function createController(
   audio: AudioSystem,
   inputPaused = () => false,
   landmarkPhysics?: LandmarkPhysics,
+  onHop?: () => void,
 ) {
   const {
     buildings,
@@ -156,11 +157,13 @@ export function createController(
     if (hopY <= 0.02 && hopVy <= 0) {
       hopVy = state.mode === 'bike' ? 4.1 : 4.6;
       airJumps = 1;
+      onHop?.();
     } else if (state.mode === 'walk' && state.character === 'cady' && airJumps === 1) {
       // Cady Coleman EVA thruster double-jump while airborne.
       hopVy = 4.9;
       airJumps = 2;
       trail.emitSuitBurst(pos.x, pos.y - 0.55, pos.z);
+      onHop?.();
     }
   }
   function triggerTransform(nextChar: CharacterId) {

@@ -18,8 +18,10 @@ interface Particle {
   color: Color;
 }
 
-const POOL_SIZE = 64;
+const POOL_SIZE = 96;
 const ICE_COLORS = ['#e6f8ff', '#a8e6ff', '#cff1ff', '#7ed4fa'];
+const POND_ICE_COLORS = ['#ddf4ff', '#b9eaff', '#eefaff', '#9edbf8'];
+const WATER_FOAM_COLORS = ['#e8f8fc', '#c7ebf5', '#b0dfee'];
 const BURST_COLORS = ['#881c1c', '#f4ebd9', '#ffde21', '#b42a2a'];
 
 /**
@@ -53,6 +55,8 @@ export function createPlayerTrail() {
   }));
   let cursor = 0;
   let iceTimer = 0;
+  let pondWakeTimer = 0;
+  let rippleTimer = 0;
   let sideFlip = 1;
   const pose = new Object3D();
 
@@ -108,6 +112,78 @@ export function createPlayerTrail() {
     });
   }
 
+  function emitPondIceWake(dt: number, x: number, y: number, z: number, heading: number, speed: number) {
+    if (speed < 0.45) {
+      pondWakeTimer = 0;
+      return;
+    }
+    pondWakeTimer += dt * Math.min(2.2, speed / 3.2);
+    if (pondWakeTimer < 0.09) return;
+    pondWakeTimer = 0;
+    const fx = Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const rx = Math.cos(heading);
+    const rz = Math.sin(heading);
+    const hex = POND_ICE_COLORS[cursor % POND_ICE_COLORS.length]!;
+    const side = (cursor % 2 === 0 ? 1 : -1) * (0.22 + (cursor % 3) * 0.12);
+    spawn({
+      life: 1.25,
+      x: x + rx * side - fx * 0.28,
+      y: y + 0.014,
+      z: z + rz * side - fz * 0.28,
+      vx: rx * side * 0.18 - fx * 0.08,
+      vy: 0,
+      vz: rz * side * 0.18 - fz * 0.08,
+      yaw: -heading + ((cursor % 5) - 2) * 0.42,
+      sx: 0.14 + (cursor % 3) * 0.05,
+      sy: 0.018,
+      sz: 0.36 + (cursor % 2) * 0.14,
+      color: new Color(hex),
+    });
+  }
+
+  function emitWaterRipple(dt: number, x: number, y: number, z: number, heading: number, speed: number) {
+    rippleTimer += dt * (0.7 + Math.min(2.6, speed / 1.8));
+    if (rippleTimer < 0.14) return;
+    rippleTimer = 0;
+    const rx = Math.cos(heading);
+    const rz = Math.sin(heading);
+    const fx = Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const side = (cursor % 2 === 0 ? 1 : -1) * (0.28 + (cursor % 3) * 0.08);
+    const hex = WATER_FOAM_COLORS[cursor % WATER_FOAM_COLORS.length]!;
+    spawn({
+      life: 0.65,
+      x: x + rx * side - fx * 0.15,
+      y: y + 0.02,
+      z: z + rz * side - fz * 0.15,
+      vx: rx * side * 0.75 - fx * 0.25,
+      vy: 0,
+      vz: rz * side * 0.75 - fz * 0.25,
+      yaw: -heading,
+      sx: 0.16,
+      sy: 0.022,
+      sz: 0.22,
+      color: new Color(hex),
+    });
+    if (speed > 0.6) {
+      spawn({
+        life: 0.36,
+        x: x + fx * 0.25,
+        y: y + 0.06,
+        z: z + fz * 0.25,
+        vx: rx * side * 1.1,
+        vy: 0.95,
+        vz: rz * side * 1.1,
+        yaw: heading,
+        sx: 0.055,
+        sy: 0.055,
+        sz: 0.055,
+        color: new Color('#ffffff'),
+      });
+    }
+  }
+
   function emitSuitBurst(x: number, y: number, z: number) {
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * Math.PI * 2;
@@ -159,6 +235,8 @@ export function createPlayerTrail() {
   return {
     mesh,
     emitIceStep,
+    emitPondIceWake,
+    emitWaterRipple,
     emitSuitBurst,
     update,
     dispose() {

@@ -42,7 +42,7 @@ const CHARACTERS: {
     id: 'makar',
     name: 'Cale Makar #16',
     desc: 'White #16 MAKAR jersey, maroon helmet, stick & ice skates',
-    perk: 'Ability: Skate Glide + Ice Trail',
+    perk: 'Ability: Pond Hockey Skating + Ice Trail',
     swatches: ['#f3f2ee', '#7d161a', '#a8e6ff'],
   },
   {

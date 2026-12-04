@@ -11,6 +11,8 @@ export interface PlayerState {
   heading: number;
   mode: 'walk' | 'bike';
   seated: boolean;
+  swimming: boolean;
+  onPondIce: boolean;
   selectedCharacter: SelectableCharacterId;
   character: CharacterId;
   onFootballField: boolean;
@@ -27,6 +29,8 @@ export function createPlayerState(): PlayerState {
     heading: 0,
     mode: 'walk',
     seated: false,
+    swimming: false,
+    onPondIce: false,
     selectedCharacter: 'sam',
     character: 'sam',
     onFootballField: false,

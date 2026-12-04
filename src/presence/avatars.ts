@@ -1,10 +1,12 @@
 import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMaterial, Object3D, TorusGeometry, type Scene } from 'three';
 import { createAvatar } from '../player/avatar';
+import { createPlayerTrail } from '../player/effects-trail';
 import type { CharacterId } from '../player';
 import { MAX_VISIBLE } from './protocol.js';
 
 export interface Pose {
   x: number; y: number; z: number; heading: number; phase: number; bike: boolean; character: CharacterId; seated: boolean;
+  swim?: boolean; pondIce?: boolean;
 }
 
 export function createAvatars(scene: Scene) {
@@ -24,6 +26,11 @@ export function createAvatars(scene: Scene) {
 
   const skins = new Map<number, ReturnType<typeof createAvatar>>();
   const active = new Set<number>();
+  const remoteTrail = createPlayerTrail();
+  remoteTrail.mesh.visible = false;
+  scene.add(remoteTrail.mesh);
+  let lastFrameMs = 0;
+  let frameDt = 0;
 
   function part(x: number, y: number, z: number, w: number, h: number, d: number, tilt: number, color: Color) {
     piece.position.set(x, y, z);
@@ -35,9 +42,17 @@ export function createAvatars(scene: Scene) {
   }
 
   return {
-    begin() { active.clear(); parts.count = wheels.count = 0; },
+    begin() {
+      const now = performance.now();
+      frameDt = lastFrameMs ? Math.min(0.05, (now - lastFrameMs) / 1000) : 0;
+      lastFrameMs = now;
+      active.clear();
+      parts.count = wheels.count = 0;
+    },
     add(p: Pose, id: number, detailed: boolean, strideAmp: number) {
-      if (detailed || p.seated) {
+      const swim = Boolean(p.swim);
+      const pondIce = Boolean(p.pondIce);
+      if (detailed || p.seated || swim || pondIce) {
         active.add(id);
         let skin = skins.get(id);
         if (!skin) {
@@ -48,8 +63,17 @@ export function createAvatars(scene: Scene) {
         }
         skin.model.position.set(p.x, p.y, p.z);
         skin.model.rotation.y = -p.heading;
-        skin.animate({ character: p.character, seated: p.seated, riding: p.bike, phase: p.phase, strideAmp,
+        skin.animate({ character: p.character, seated: p.seated, swimming: swim, onPondIce: pondIce, riding: p.bike, phase: p.phase, strideAmp,
           steer: 0, lean: 0, sprinting: false, airHeight: 0, airPitch: 0, landDip: 0 });
+        if (frameDt > 0) {
+          const remoteSpeed = strideAmp * 5.2;
+          if (pondIce && p.character === 'makar' && !p.bike) {
+            remoteTrail.emitIceStep(frameDt, p.x, p.y, p.z, p.heading, remoteSpeed);
+            remoteTrail.emitPondIceWake(frameDt, p.x, p.y, p.z, p.heading, remoteSpeed);
+          } else if (swim) {
+            remoteTrail.emitWaterRipple(frameDt, p.x, p.y + 0.9, p.z, p.heading, remoteSpeed);
+          }
+        }
         return;
       }
       root.position.set(p.x, p.y, p.z);
@@ -87,6 +111,8 @@ export function createAvatars(scene: Scene) {
         skin.dispose();
         skins.delete(id);
       }
+      remoteTrail.update(frameDt);
+      remoteTrail.mesh.visible = remoteTrail.mesh.count > 0;
       for (const mesh of [parts, wheels]) {
         mesh.visible = mesh.count > 0;
         if (!mesh.visible) continue;
@@ -97,6 +123,8 @@ export function createAvatars(scene: Scene) {
     dispose() {
       for (const skin of skins.values()) { scene.remove(skin.model); skin.dispose(); }
       skins.clear();
+      scene.remove(remoteTrail.mesh);
+      remoteTrail.dispose();
       for (const mesh of [parts, wheels]) {
         scene.remove(mesh);
         mesh.dispose();

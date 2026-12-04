@@ -1,7 +1,7 @@
 import type { Scene } from 'three';
 import type { PlayerState } from '../player';
 import { createAvatars, type Pose } from './avatars';
-import { BIKE_BIT, SEATED_BIT, SKIN_IDS, skinIndex, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from './protocol.js';
+import { BIKE_BIT, ICE_BIT, SEATED_BIT, SKIN_IDS, SWIM_BIT, skinIndex, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from './protocol.js';
 
 const turn = 2 * Math.PI;
 const angleByte = (radians: number) => Math.round(radians * 256 / turn) & 255;
@@ -20,6 +20,8 @@ function sample(track: Track, now: number) {
   current.bike = to.bike;
   current.character = to.character;
   current.seated = to.seated;
+  current.swim = Boolean(to.swim);
+  current.pondIce = Boolean(to.pondIce);
   return current;
 }
 
@@ -61,7 +63,8 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
         x: view.getInt16(i + 1, true) / 10, y: view.getInt16(i + 3, true) / 10,
         z: view.getInt16(i + 5, true) / 10, heading: view.getUint8(i + 7) * turn / 256,
         phase: view.getUint8(i + 8) * turn / 256, bike: Boolean(flags & BIKE_BIT),
-        seated: Boolean(flags & SEATED_BIT), character: SKIN_IDS[skinIndex(flags)] ?? 'sam',
+        seated: Boolean(flags & SEATED_BIT), swim: Boolean(flags & SWIM_BIT),
+        pondIce: Boolean(flags & ICE_BIT), character: SKIN_IDS[skinIndex(flags)] ?? 'sam',
       };
       const prev = tracks.get(id);
       // Snap on arrival or fast travel so nobody skates across campus.
@@ -81,7 +84,12 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
         outbound.setInt16(4, Math.round(z * 10), true);
         outbound.setUint8(6, angleByte(state.heading));
         outbound.setUint8(7, angleByte(phase));
-        outbound.setUint8(8, Number(state.mode === 'bike') | (SKIN_IDS.indexOf(state.character) << 1) | (state.seated ? SEATED_BIT : 0));
+        outbound.setUint8(8,
+          Number(state.mode === 'bike') |
+          (SKIN_IDS.indexOf(state.character) << 1) |
+          (state.seated ? SEATED_BIT : 0) |
+          (state.swimming ? SWIM_BIT : 0) |
+          (state.onPondIce ? ICE_BIT : 0));
         socket.send(outbound);
         lastSend = now;
       }

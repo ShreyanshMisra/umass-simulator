@@ -44,6 +44,50 @@ function recessPond(heights: Float32Array, meta: HeightmapMetadata, polygon: Pol
 }
 
 /** Local metres, +Y up. Grid nodes drive both rendering and continuous physics queries. */
+export function computePondLevel(shore: Point[], samples: Float32Array, meta: HeightmapMetadata): number {
+  const heights = shore.map(([x, z]) => sampleHeight(samples, meta, x, z));
+  heights.sort((a, b) => a - b);
+  return heights[Math.floor(heights.length * 0.08)]!;
+}
+
+export function createPondWaterSampler(
+  pond: Polygon[],
+  samples?: Float32Array,
+  metadata?: HeightmapMetadata,
+) {
+  const pools: {
+    outer: Point[];
+    holes: Point[][];
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+    level: number;
+  }[] = [];
+  for (const [outer, ...holes] of pond) {
+    if (!outer?.length) continue;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [x, z] of outer) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    const level = samples && metadata ? computePondLevel(outer, samples, metadata) : 0;
+    pools.push({ outer, holes, minX, maxX, minZ, maxZ, level });
+  }
+  return function waterLevelAt(x: number, z: number): number | undefined {
+    for (const pool of pools) {
+      if (x < pool.minX || x > pool.maxX || z < pool.minZ || z > pool.maxZ) continue;
+      let d = ringDistance(x, z, pool.outer);
+      for (const hole of pool.holes) d = Math.min(d, -ringDistance(x, z, hole));
+      if (d > 0) return pool.level;
+    }
+    return undefined;
+  };
+}
+
+/** Local metres, +Y up. Grid nodes drive both rendering and continuous physics queries. */
 export function createTerrainSampler(samples: Float32Array, meta: HeightmapMetadata, pond: Polygon[] = []) {
   const { width, height, xMin, zMin, stepX, stepZ } = meta;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 ||

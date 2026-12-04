@@ -2,6 +2,7 @@ import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import type { AudioSystem } from '../audio';
 import type { Point, Polygon } from '../world/geodata';
 import type { TerrainData } from '../world/load-terrain';
+import { createPondWaterSampler } from '../world/terrain-sampler';
 import { createAvatar } from './avatar';
 import { SpatialHash } from './collision';
 import type { LandmarkPhysics } from './landmark-physics';
@@ -66,9 +67,10 @@ export function createController(
     bounds,
   );
   const pondObstacles = new SpatialHash(roadsPaths.pond);
+  const waterLevelAt = createPondWaterSampler(roadsPaths.pond, data.campus.samples, data.campus.metadata);
   const fallbackObstacles = landmarkPhysics
     ? undefined
-    : new SpatialHash([...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(roadsPaths.pond, extraObstacles), bounds);
+    : new SpatialHash([...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(extraObstacles), bounds);
   const state = createPlayerState(),
     avatar = createAvatar(),
     trail = createPlayerTrail(),
@@ -197,6 +199,7 @@ export function createController(
   function toggleBike() {
     if (state.seated) stand();
     if (state.mode === 'walk') {
+      if (state.swimming || state.onPondIce) return;
       state.mode = 'bike';
       speed = Math.hypot(state.velocity.x, state.velocity.z);
     } else {
@@ -355,18 +358,32 @@ export function createController(
     beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
     state.heading = yaw = heading;
     pitch = MathUtils.clamp(initialPitch, -0.28, 1);
-    const sampled = overlook
-      ? { y: overlook.deckY, elevated: true }
-      : sampleWalkable(x, z, ground(x, z), 0);
-    groundY = sampled.y;
-    onElevatedDeck = sampled.elevated;
-    pos.set(x, groundY, z);
-    Object.assign(state.position, { x, y: pos.y, z });
     const onField = !overlook && pointInRing(x, z, mcguirkRing);
     if (onField !== state.onFootballField) {
       state.onFootballField = onField;
       triggerTransform(onField ? 'football' : state.selectedCharacter);
     }
+    const sampled = overlook
+      ? { y: overlook.deckY, elevated: true }
+      : sampleWalkable(x, z, ground(x, z), 0);
+    const waterY = overlook || sampled.elevated ? undefined : waterLevelAt(x, z);
+    const depth = waterY !== undefined ? waterY - sampled.y : 0;
+    if (waterY !== undefined && state.character === 'makar' && depth > 0.02) {
+      state.onPondIce = true;
+      state.swimming = false;
+      groundY = Math.max(sampled.y, waterY);
+    } else if (waterY !== undefined && depth > 0.65) {
+      state.swimming = true;
+      state.onPondIce = false;
+      groundY = waterY - 0.90;
+    } else {
+      state.swimming = false;
+      state.onPondIce = false;
+      groundY = sampled.y;
+    }
+    onElevatedDeck = sampled.elevated;
+    pos.set(x, groundY, z);
+    Object.assign(state.position, { x, y: pos.y, z });
     initialized = false;
   }
   function update(dt: number) {
@@ -445,17 +462,22 @@ export function createController(
         const ux = moveX / moveLen, uz = moveZ / moveLen;
         grade = (sampleWalkable(pos.x + ux, pos.z + uz, groundY, 0).y - sampleWalkable(pos.x - ux, pos.z - uz, groundY, 0).y) / 2;
       }
-      const slopeDrag = MathUtils.clamp(1 - Math.max(0, grade) * 0.65, 0.78, 1);
+      const slopeDrag = state.swimming || state.onPondIce ? 1 : MathUtils.clamp(1 - Math.max(0, grade) * 0.65, 0.78, 1);
       const fieldBoost = state.character === 'football' ? 1.5 : 1;
-      const pace = (sprinting ? 8.2 : 3.8) * slopeDrag * fieldBoost;
+      const pace = state.swimming
+        ? sprinting ? 4.3 : 2.7
+        : state.onPondIce
+          ? sprinting ? 10.4 : 5.4
+          : (sprinting ? 8.2 : 3.8) * slopeDrag * fieldBoost;
       const scale = pace / Math.max(1, Math.hypot(forward, side));
       // Drunk stride: a sideways lurch each step plus a slow drift, only while moving.
       const moving = Math.min(1, Math.hypot(forward, side));
       const lurch = fx.wobble * moving * (Math.sin(phase * 0.5) * 0.6 + wander * 0.4);
       const rx = Math.cos(state.heading),
         rz = Math.sin(state.heading);
-      v.x = MathUtils.damp(v.x, scale * moveX + rx * lurch, 10, dt);
-      v.z = MathUtils.damp(v.z, scale * moveZ + rz * lurch, 10, dt);
+      const dampRate = state.onPondIce ? 5.5 : state.swimming ? 6.5 : 10;
+      v.x = MathUtils.damp(v.x, scale * moveX + rx * lurch, dampRate, dt);
+      v.z = MathUtils.damp(v.z, scale * moveZ + rz * lurch, dampRate, dt);
       if (Math.hypot(v.x, v.z) > 0.1) {
         const angle = Math.atan2(v.x, -v.z) - state.heading;
         state.heading += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-12 * dt));
@@ -481,7 +503,7 @@ export function createController(
       const dx = MathUtils.clamp(pos.x + v.x * dt, m.xMin + radius, maxX - radius) - pos.x;
       const dz = MathUtils.clamp(pos.z + v.z * dt, m.zMin + radius, maxZ - radius) - pos.z;
       if (landmarkPhysics) {
-        [x, z] = landmarkPhysics.move(pos.x, pos.z, groundY + hopY, dx, dz, radius, baseObstacles, pondObstacles, onElevatedDeck, hopY > 0);
+        [x, z] = landmarkPhysics.move(pos.x, pos.z, groundY + hopY, dx, dz, radius, baseObstacles, undefined, onElevatedDeck, hopY > 0);
       } else {
         [x, z] = fallbackObstacles!.move(pos.x, pos.z, dx, dz, radius);
       }
@@ -502,8 +524,29 @@ export function createController(
     const sampled = state.seated ? { y: groundY, elevated: onElevatedDeck } : overlookDeck
       ? { y: overlookDeck.deckY, elevated: true }
       : sampleWalkable(x, z, groundY, Math.max(0, hopY));
-    const nextGroundY = sampled.y;
     onElevatedDeck = sampled.elevated;
+    const waterY = overlookDeck || sampled.elevated || state.seated ? undefined : waterLevelAt(x, z);
+    const waterDepth = waterY !== undefined ? waterY - sampled.y : 0;
+    const nearSurface = !hopping || groundY + hopY <= (waterY ?? 0) + 0.18;
+    let nextPondIce = false;
+    let nextSwimming = false;
+    if (waterY !== undefined) {
+      if (state.character === 'makar') {
+        nextPondIce = state.onPondIce ? waterDepth > -0.04 : (nearSurface && waterDepth > 0.02);
+      } else {
+        nextSwimming = state.swimming ? waterDepth > 0.55 : (nearSurface && waterDepth > 0.65);
+      }
+    }
+    if (state.mode === 'bike' && (nextSwimming || nextPondIce || waterDepth > 0.35)) {
+      toggleBike();
+    }
+    state.swimming = nextSwimming;
+    state.onPondIce = nextPondIce;
+    const nextGroundY = state.onPondIce && waterY !== undefined
+      ? Math.max(sampled.y, waterY)
+      : state.swimming && waterY !== undefined
+        ? waterY - 0.90
+        : sampled.y;
 
     if (hopping) {
       // Preserve airborne world Y across step-height changes so landing on a platform never pops upward.
@@ -514,7 +557,8 @@ export function createController(
         hopVy = 0;
         airJumps = 0;
         landDip = bike ? 0.14 : 0.18;
-        audio.playFootstep();
+        if (state.swimming) audio.playWaterSplash();
+        else audio.playFootstep();
       }
     } else if (groundY - nextGroundY > 0.25) {
       // Dropping off an elevated deck > 0.25 m smoothly engages gravity.
@@ -527,17 +571,38 @@ export function createController(
     pos.set(x, y, z);
     Object.assign(state.position, { x, y, z });
     const horizSpeed = dt > 0 ? distance / dt : Math.hypot(v.x, v.z);
-    strideAmp = MathUtils.damp(strideAmp, bike ? 1 : Math.min(1.15, horizSpeed / 3.4), 10, dt);
-    phase += distance * (bike ? Math.sign(speed || 1) / 0.35 : 2.35);
-    cadence += distance;
-    if (hopY <= 0.02 && cadence > (bike ? 2.5 : 1.15)) {
-      if (!bike) audio.playFootstep();
-      else if (forward <= 0) audio.playFreewheel();
-      cadence = 0;
+    const wading = !state.swimming && !state.onPondIce && waterY !== undefined && waterDepth > 0.05 && hopY <= 0.02;
+    strideAmp = MathUtils.damp(
+      strideAmp,
+      state.swimming ? Math.min(1, horizSpeed / 2.6) : bike ? 1 : Math.min(1.15, horizSpeed / 3.4),
+      state.swimming ? 8 : 10,
+      dt,
+    );
+    if (state.swimming) {
+      phase += dt * (1.8 + horizSpeed * 1.15);
+      cadence += dt * (0.45 + horizSpeed * 0.45);
+      if (hopY <= 0.02 && cadence > 1.05) {
+        audio.playWaterSplash();
+        cadence = 0;
+      }
+    } else {
+      phase += distance * (bike ? Math.sign(speed || 1) / 0.35 : 2.35);
+      cadence += distance;
+      if (hopY <= 0.02 && cadence > (bike ? 2.5 : 1.15)) {
+        if (wading) audio.playWaterSplash();
+        else if (!bike) audio.playFootstep();
+        else if (forward <= 0) audio.playFreewheel();
+        cadence = 0;
+      }
     }
     lean = MathUtils.damp(lean, bike ? steer * Math.min(Math.abs(speed) / 10, 1) * 0.55 * (speed < 0 ? -1 : 1) : 0, 7, dt);
     if (state.character === 'makar' && !bike && hopY < 0.18) {
       trail.emitIceStep(dt, pos.x, groundY, pos.z, state.heading, horizSpeed);
+      if (state.onPondIce && waterY !== undefined) {
+        trail.emitPondIceWake(dt, pos.x, waterY, pos.z, state.heading, horizSpeed);
+      }
+    } else if ((state.swimming || wading) && waterY !== undefined) {
+      trail.emitWaterRipple(dt, pos.x, waterY, pos.z, state.heading, horizSpeed);
     }
     trail.update(dt);
     if (state.onFootballField) {
@@ -550,11 +615,18 @@ export function createController(
     }
     avatar.model.position.copy(pos);
     const sway = (Math.sin(clock * 0.8) + 0.4 * Math.sin(clock * 1.9 + 0.7)) / 1.4;
-    avatar.model.rotation.set(Math.atan(grade) + stagger * 0.25, -state.heading, fx.roll * 2.5 * sway + stagger * 0.35, 'YXZ');
+    avatar.model.rotation.set(
+      state.swimming || state.onPondIce ? 0 : Math.atan(grade) + stagger * 0.25,
+      -state.heading,
+      fx.roll * 2.5 * sway + stagger * 0.35,
+      'YXZ',
+    );
     avatar.animate({
       character: state.character,
       riding: bike,
       seated: state.seated,
+      swimming: state.swimming,
+      onPondIce: state.onPondIce,
       phase,
       steer,
       lean,
@@ -597,15 +669,13 @@ export function createController(
         bz = Math.cos(yaw) * boom * Math.cos(pitch);
       let hit = overlookDeck ? { t: 1 } : (fallbackObstacles ?? baseObstacles).hit(pos.x, pos.z, bx, bz, 0.18);
       if (!overlookDeck && landmarkPhysics) {
-        if (!onElevatedDeck) {
-          const ph = pondObstacles.hit(pos.x, pos.z, bx, bz, 0.18);
-          if (ph.t < hit.t) hit = ph;
-        }
         const wh = landmarkPhysics.hitWalls(pos.x, pos.z, look.y - 0.3, look.y + 0.4, bx, bz, 0.18);
         if (wh.t < hit.t) hit = wh;
       }
       target.set(pos.x + bx * hit.t, look.y + (0.42 + boom * Math.sin(pitch)) * hit.t, pos.z + bz * hit.t);
-      const camFloor = overlookDeck ? overlookDeck.deckY : sampleWalkable(target.x, target.z, groundY, 0).y;
+      const camWaterY = overlookDeck ? undefined : waterLevelAt(target.x, target.z);
+      const rawCamFloor = overlookDeck ? overlookDeck.deckY : sampleWalkable(target.x, target.z, groundY, 0).y;
+      const camFloor = camWaterY !== undefined ? Math.max(rawCamFloor, camWaterY) : rawCamFloor;
       target.y = Math.max(target.y, camFloor + 0.35);
       camera.position.copy(target);
     }

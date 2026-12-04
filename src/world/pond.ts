@@ -4,9 +4,9 @@ import {
 } from 'three';
 import type { SurfaceDetail } from '../engine/quality';
 import { HORIZON_FOG_GLSL, HORIZON_FOG_UNIFORMS } from '../engine/horizon-fog';
-import { sampleHeight } from './elevation';
 import type { TerrainData } from './load-terrain';
 import { createBankFires } from './pond-fires';
+import { computePondLevel } from './terrain-sampler';
 
 const DEPTH_SPAN = 4;
 
@@ -44,9 +44,7 @@ function createWater(data: TerrainData, ground: (x: number, z: number) => number
     const holes = islands.map(ring => ring.map(([x, z]) => new Vector2(x, z)));
     for (const point of outer) { min.min(point); max.max(point); }
     // The low shoreline samples give the water datum before the terrain sampler carves the bed.
-    const heights = shore.map(([x, z]) => sampleHeight(data.campus.samples, data.campus.metadata, x, z));
-    heights.sort((a, b) => a - b);
-    const level = heights[Math.floor(heights.length * 0.08)]!;
+    const level = computePondLevel(shore, data.campus.samples, data.campus.metadata);
     levels.push({ outer, level });
     const base = positions.length / 3;
     const faces = ShapeUtils.triangulateShape(outer, holes);

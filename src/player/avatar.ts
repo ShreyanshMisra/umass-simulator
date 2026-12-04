@@ -1,16 +1,19 @@
 import {
   BoxGeometry,
+  CircleGeometry,
   Color,
   CylinderGeometry,
   Group,
   InstancedMesh,
+  Mesh,
   MeshLambertMaterial,
   Object3D,
+  ShaderMaterial,
   SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
-import { patchHorizonFog } from '../engine/horizon-fog';
+import { HORIZON_FOG_GLSL, HORIZON_FOG_UNIFORMS, patchHorizonFog } from '../engine/horizon-fog';
 import { createCharacterBadges } from './character-badges';
 import type { CharacterId } from './index';
 
@@ -28,6 +31,8 @@ export interface AvatarPoseInput {
   character: CharacterId;
   riding: boolean;
   seated?: boolean;
+  swimming?: boolean;
+  onPondIce?: boolean;
   phase: number;
   steer: number;
   lean: number;
@@ -44,7 +49,7 @@ export interface AvatarPoseInput {
   drinkFinish?: number;
 }
 
-type PartBucket = CharacterId | 'bike' | 'beer' | 'stick';
+type PartBucket = CharacterId | 'bike' | 'beer' | 'stick' | 'puck';
 
 /**
  * Playable UMass characters (Sam the Minuteman, Cale Makar #16, Cady Coleman EMU,
@@ -358,6 +363,12 @@ export function createAvatar() {
     sPiece(stickPivot, 3, WHITE, 0.04, 0.37, -0.02, 0.036, 0.11, 0.036); // white handle tape
     sPiece(stickPivot, 3, '#f2eee4', -0.58, -0.95, -0.36, 0.27, 0.065, 0.024).rotation.y = 0.22; // taped curved blade
   }
+  const puckTarget = new Object3D();
+  puckTarget.position.set(-0.63, -0.95, -0.44);
+  stickPivot.add(puckTarget);
+  const puckPose = new Object3D();
+  puckPose.scale.set(0.068, 0.032, 0.068);
+  parts[1]!.push({ pose: puckPose, color: new Color('#141619'), bucket: 'puck', paintable: false });
 
   // =========================================================================
   // 3) CADY COLEMAN (NASA White EMU Spacesuit, PLSS Backpack, Gold-trimmed EVA Helmet)
@@ -565,15 +576,69 @@ export function createAvatar() {
     return mesh;
   });
   const badges = createCharacterBadges();
+  const iceGeometry = new CircleGeometry(2.5, 32);
+  iceGeometry.rotateX(-Math.PI / 2);
+  const iceMaterial = new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    toneMapped: true,
+    uniforms: {
+      ...HORIZON_FOG_UNIFORMS,
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      iceNight: HORIZON_FOG_UNIFORMS.uNight,
+    },
+    vertexShader: `
+      varying vec2 vLocal;
+      varying vec3 vFogWorldPos;
+      void main() {
+        vLocal = position.xz;
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vFogWorldPos = worldPos.xyz;
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }`,
+    fragmentShader: `
+      #include <common>
+      ${HORIZON_FOG_GLSL}
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform float iceNight;
+      varying vec2 vLocal;
+      void main() {
+        float r = length(vLocal) / 2.5;
+        float angle = atan(vLocal.y, vLocal.x);
+        float rimNoise = 0.08 * sin(angle * 7.0 + 0.6) + 0.05 * sin(angle * 13.0 - 1.3) + 0.03 * cos(angle * 19.0 + uTime * 0.6);
+        float edge = 1.0 - smoothstep(0.58 + rimNoise, 0.96 + rimNoise, r);
+        if (edge <= 0.005) discard;
+        float crystal = 0.5 + 0.5 * sin(r * 18.0 - uTime * 1.4 + sin(angle * 5.0) * 2.0);
+        float cracks = pow(abs(sin(angle * 6.0 + r * 4.2) * cos(angle * 4.0 - r * 3.1)), 2.5);
+        vec3 baseIce = mix(vec3(0.62, 0.88, 0.99), vec3(0.92, 0.98, 1.0), (1.0 - r * 0.65) * 0.55 + crystal * 0.25 + cracks * 0.35);
+        baseIce = mix(baseIce, baseIce * vec3(0.45, 0.62, 0.82), iceNight * 0.72);
+        baseIce = applyHorizonFog(baseIce, vFogWorldPos);
+        gl_FragColor = vec4(baseIce, edge * (0.58 + 0.24 * (1.0 - r)) * uOpacity);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const icePatch = new Mesh(iceGeometry, iceMaterial);
+  icePatch.name = 'Makar pond ice effect';
+  icePatch.renderOrder = -5;
+  icePatch.castShadow = false;
+  icePatch.receiveShadow = false;
+  icePatch.visible = false;
+
   const model = new Group();
   model.name = 'Player avatar';
   model.add(...meshes);
   if (badges) model.add(...badges.meshes);
+  model.add(icePatch);
 
   let previousMode: boolean | undefined;
   let previousBeer: boolean | undefined;
+  let previousPuck: boolean | undefined;
   let previousChar: CharacterId | undefined;
   let colorDirty = true;
+  let iceBlend = 0;
 
   function randomizeBikeColor() {
     const pool = FALL_BIKE_COLORS.filter(hex => hex !== bikeHex);
@@ -591,6 +656,7 @@ export function createAvatar() {
   const gripTarget = new Vector3();
   const shoulderWorld = new Vector3();
   const armDelta = new Vector3();
+  const puckWorld = new Vector3();
 
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
   const smoothstep = (t: number) => {
@@ -613,12 +679,15 @@ export function createAvatar() {
       transformSpin = 0,
       transformPop = 0,
     } = input;
+    const swimming = Boolean(input.swimming) && !riding && !input.seated;
+    const onPondIce = Boolean(input.onPondIce) && character === 'makar' && !riding && !input.seated;
     const hasBeer = Boolean(input.hasBeer);
     const grab = Math.max(0, Math.min(1, input.grabAnim ?? 0));
     const drink = Math.max(0, Math.min(1, input.drinkAnim ?? 0));
     const finish = Math.max(0, Math.min(1, input.drinkFinish ?? 0));
-    const showBeer = hasBeer || (grab > 0.22 && grab < 1) || drink > 0;
-    const showStick = character === 'makar' && !riding && !showBeer;
+    const showBeer = !swimming && (hasBeer || (grab > 0.22 && grab < 1) || drink > 0);
+    const showStick = character === 'makar' && !riding && !showBeer && !swimming;
+    const showPuck = onPondIce && showStick;
     const airborne = airHeight > 0.02;
 
     root.scale.setScalar(0.91 * (1 + 0.16 * transformPop));
@@ -626,6 +695,7 @@ export function createAvatar() {
     const drinkBlend = drink > 0 ? smoothstep(drink / 0.34) : finish > 0 ? 1 - smoothstep(finish) : 0;
     const pourBlend = drink > 0 ? smoothstep((drink - 0.24) / 0.32) : finish > 0 ? Math.max(0, 1 - finish * 2.2) : 0;
     const gulpBob = drink > 0.32 ? Math.sin((drink - 0.32) * 32) * 0.035 * pourBlend : 0;
+    stickPivot.rotation.set(0, 0, 0);
 
     if (input.seated) {
       root.rotation.set(0, 0, 0);
@@ -638,6 +708,41 @@ export function createAvatar() {
         shins[i]!.rotation.set(-1.5, 0, 0);
         arms[i]!.rotation.set(0.25, 0, i === 0 ? -0.09 : 0.09);
         forearms[i]!.rotation.set(0.9, 0, 0);
+      }
+    } else if (swimming) {
+      // Float upright/treading water when idle; level out into freestyle crawl when swimming forward.
+      const swimMove = Math.min(1, strideAmp);
+      const bodyPitch = lerp(-0.52, -1.26, swimMove);
+      const bob = Math.sin(phase * 0.9) * (0.035 - 0.015 * swimMove);
+      const roll = Math.sin(phase) * 0.24 * swimMove;
+      const chestLocalY = 1.16;
+      const rotY = chestLocalY * Math.cos(bodyPitch);
+      const rotZ = chestLocalY * Math.sin(bodyPitch);
+      root.rotation.set(0, 0, 0);
+      body.position.set(0, 0.97 - rotY + bob + transformPop * 0.22, -rotZ * 0.55);
+      body.rotation.set(bodyPitch, transformSpin, roll);
+      torso.rotation.set(0.08 * swimMove, Math.sin(phase) * 0.16 * swimMove, 0);
+      headGroup.rotation.set(-bodyPitch - 0.18 + Math.sin(phase * 0.5) * 0.05, -roll * 0.45, 0);
+
+      for (const [i, leg] of legs.entries()) {
+        const opp = i === 0 ? 0 : Math.PI;
+        const side = i === 0 ? -1 : 1;
+        const armPhase = phase + opp;
+        const treadDirY = -0.72 + 0.22 * Math.sin(armPhase);
+        const treadDirZ = -0.68 + 0.18 * Math.cos(armPhase);
+        const crawlDirY = -Math.cos(armPhase);
+        const crawlDirZ = Math.sin(armPhase);
+        const dirY = lerp(treadDirY, crawlDirY, swimMove);
+        const dirZ = lerp(treadDirZ, crawlDirZ, swimMove);
+        arms[i]!.rotation.set(
+          Math.atan2(-dirZ, -dirY),
+          0,
+          side * lerp(0.45 + 0.20 * Math.cos(armPhase), 0.28 + 0.14 * Math.sin(armPhase), swimMove),
+        );
+        forearms[i]!.rotation.set(lerp(0.75, 0.45 + 0.22 * Math.max(0, -crawlDirZ), swimMove), 0, 0);
+        const kick = Math.sin(phase * 2.0 + opp);
+        leg.rotation.set(0.22 * (1 - swimMove) + kick * (0.24 + 0.26 * swimMove), 0, side * 0.05);
+        shins[i]!.rotation.set(-(0.32 - 0.14 * swimMove + Math.max(0, -kick) * 0.34), 0, 0);
       }
     } else if (riding) {
       const crouch = sprinting ? -0.34 : -0.18;
@@ -690,7 +795,9 @@ export function createAvatar() {
       // Cale Makar skating glide: lower crouch, rhythmic lateral skate push-offs & stick sweep.
       const skateFreq = phase * 0.58;
       const glideSide = Math.sin(skateFreq) * strideAmp;
-      const crouch = -(sprinting ? 0.28 : 0.14) * Math.max(0.35, strideAmp);
+      const crouch = onPondIce
+        ? -(sprinting ? 0.32 : 0.24)
+        : -(sprinting ? 0.28 : 0.14) * Math.max(0.35, strideAmp);
       const bob = Math.abs(Math.sin(skateFreq)) * 0.025 * strideAmp;
       body.position.set(0, bob - landDip * 0.5 + transformPop * 0.22, 0);
       body.rotation.set(0, transformSpin, -glideSide * 0.12);
@@ -702,6 +809,7 @@ export function createAvatar() {
       headGroup.rotation.set(-crouch * 0.75 + 0.42 * pourBlend - 0.14 * grabBell + gulpBob, -torso.rotation.y * 0.55, -body.rotation.z * 0.6);
       root.rotation.set(0, 0, 0);
 
+      const deke = onPondIce ? Math.sin(skateFreq * 1.45 + 0.4) * (0.35 + 0.65 * Math.min(1, strideAmp + 0.3)) : 0;
       for (const [i, leg] of legs.entries()) {
         const opp = i === 0 ? 0 : Math.PI;
         const side = i === 0 ? -1 : 1;
@@ -710,7 +818,18 @@ export function createAvatar() {
         const reachFwd = Math.max(0, -stroke) * strideAmp;
         leg.rotation.set(reachFwd * 0.52 - pushOut * 0.45 + landDip * 0.4, side * 0.18 * strideAmp, side * pushOut * 0.46);
         shins[i]!.rotation.set(-(0.18 * strideAmp + reachFwd * 0.42 + landDip * 0.8), 0, 0);
-        if (i === 1) {
+        if (onPondIce && !showBeer) {
+          if (i === 1) {
+            // Right hand drops stick blade cleanly onto the pond ice and stickhandles the puck.
+            arms[i]!.rotation.set(0.22 - glideSide * 0.06, 0.14 + deke * 0.14, 0.05);
+            forearms[i]!.rotation.set(0.44, 0, 0);
+            stickPivot.rotation.set(0, deke * 0.14, 0);
+          } else {
+            // Left hand reaches across to cradle the stick shaft two-handed.
+            arms[i]!.rotation.set(0.42 - glideSide * 0.06, 0.08 + deke * 0.08, 0.42);
+            forearms[i]!.rotation.set(0.26, 0, 0);
+          }
+        } else if (i === 1) {
           // Right arm cradles hockey stick low across body during glide.
           arms[i]!.rotation.set(0.34 - glideSide * 0.18, 0.18, 0.12);
           forearms[i]!.rotation.set(0.62, 0, 0);
@@ -752,7 +871,7 @@ export function createAvatar() {
       }
     }
 
-    if (showBeer || drinkBlend > 0 || grabBell > 0) {
+    if (!swimming && (showBeer || drinkBlend > 0 || grabBell > 0)) {
       const baseRx = arms[1]!.rotation.x;
       const baseRy = arms[1]!.rotation.y;
       const baseRz = arms[1]!.rotation.z;
@@ -807,10 +926,30 @@ export function createAvatar() {
     }
 
     root.updateMatrixWorld(true);
+    if (showPuck) {
+      puckWorld.setFromMatrixPosition(puckTarget.matrixWorld);
+      puckPose.position.set(puckWorld.x, 0.016 - airHeight, puckWorld.z);
+      puckPose.rotation.set(0, 0, 0);
+      puckPose.scale.set(0.068, 0.032, 0.068);
+      puckPose.updateMatrixWorld(true);
+    }
+
+    const targetIce = onPondIce ? 1 : 0;
+    if (targetIce > 0) iceBlend = Math.max(0.65, iceBlend + (1 - iceBlend) * 0.3);
+    else if (character !== 'makar') iceBlend = 0;
+    else iceBlend = iceBlend < 0.02 ? 0 : iceBlend * 0.82;
+    icePatch.visible = iceBlend > 0.01;
+    if (icePatch.visible) {
+      icePatch.position.set(0, 0.02 - airHeight, 0);
+      iceMaterial.uniforms.uTime!.value = phase;
+      iceMaterial.uniforms.uOpacity!.value = iceBlend;
+    }
+
     const updateColors =
       colorDirty ||
       riding !== previousMode ||
       showBeer !== previousBeer ||
+      showPuck !== previousPuck ||
       character !== previousChar;
     parts.forEach((items, i) => {
       const mesh = meshes[i]!;
@@ -820,7 +959,8 @@ export function createAvatar() {
           part.bucket === character ||
           (part.bucket === 'bike' && riding) ||
           (part.bucket === 'beer' && showBeer) ||
-          (part.bucket === 'stick' && showStick);
+          (part.bucket === 'stick' && showStick) ||
+          (part.bucket === 'puck' && showPuck);
         if (visible) {
           mesh.setMatrixAt(n, part.pose.matrixWorld);
           if (updateColors) mesh.setColorAt(n, part.color);
@@ -837,6 +977,7 @@ export function createAvatar() {
     colorDirty = false;
     previousMode = riding;
     previousBeer = showBeer;
+    previousPuck = showPuck;
     previousChar = character;
   }
 
@@ -848,6 +989,8 @@ export function createAvatar() {
       meshes.forEach(m => m.dispose());
       geometries.forEach(g => g.dispose());
       material.dispose();
+      iceGeometry.dispose();
+      iceMaterial.dispose();
       badges?.dispose();
     },
   };

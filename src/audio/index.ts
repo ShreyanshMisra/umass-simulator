@@ -3,6 +3,7 @@ export interface AudioSystem {
   setMuted(muted: boolean): void;
   update(groundElevation: number, nearestFireDistance: number): void;
   playFootstep(): void;
+  playWaterSplash(): void;
   playFreewheel(): void;
   playGrabBeer(): void;
   playBottlePop(): void;
@@ -127,6 +128,7 @@ export function createSoundscape(): AudioSystem {
     },
     update,
     playFootstep() { effect(true, 1050 + Math.random() * 300, 180, 0.31, 0.13); },
+    playWaterSplash() { effect(true, 580 + Math.random() * 180, 190, 0.19, 0.16); },
     playFreewheel() {
       for (let i = 0; i < 4; i++) effect(true, 6300, 2500, 0.19, 0.014, i * 0.039);
     },

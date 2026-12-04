@@ -54,6 +54,20 @@ try {
   await page.locator('.title-explore').click();
   await page.keyboard.press('Space');
   await page.waitForSelector('.title-lockup', { state: 'detached' });
+  // Keyboard and touch/click share the same seat action.
+  await page.evaluate('window.__umass.teleportExact(65.3, 259.7, 2.8)');
+  await page.waitForFunction("document.querySelector('.beer-prompt-place')?.textContent === 'Lawn chair'");
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction('window.__umass.playerState().seated');
+  await page.locator('.beer-prompt').click();
+  await page.waitForFunction('!window.__umass.playerState().seated');
+  await page.evaluate('window.__umass.teleportExact(-8, -17.2, 0)');
+  await page.waitForFunction("document.querySelector('.beer-prompt-place')?.textContent === 'Bench'");
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction('window.__umass.playerState().seated');
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction('!window.__umass.playerState().seated');
+  await page.keyboard.up('KeyW');
   await page.keyboard.press('KeyB');
   await page.waitForFunction('window.__umass.playerState().mode === "bike"');
   page.off('websocket', countSocket);
@@ -72,7 +86,15 @@ try {
   // Verify [M] Campus Map opens both sheets cleanly.
   await page.keyboard.press('KeyM');
   await page.waitForSelector('.campus-map[open]', { timeout: 5000 });
-  await page.click('[data-sheet="downtown"]');
+  const downtownPlaces = ['Amherst Cinema', 'Amherst Town Common', 'Downtown Amherst Landmarks', 'Amherst Rotary',
+    'North Pleasant St Strip', 'The Spoke', "Stacker's Pub", 'Monkey Bar', "McMurphy's", "Antonio's Pizza"];
+  for (const sheet of ['campus', 'downtown']) {
+    await page.click(`[data-sheet="${sheet}"]`);
+    const labels = await page.locator('.campus-map canvas').getAttribute('aria-label');
+    for (const name of downtownPlaces) {
+      if (labels?.includes(name) !== (sheet === 'downtown')) throw new Error(`Wrong map sheet for ${name}: ${sheet}`);
+    }
+  }
   await page.keyboard.press('KeyM');
   await page.waitForTimeout(80);
 

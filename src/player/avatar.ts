@@ -27,6 +27,7 @@ export const FALL_BIKE_COLORS = [
 export interface AvatarPoseInput {
   character: CharacterId;
   riding: boolean;
+  seated?: boolean;
   phase: number;
   steer: number;
   lean: number;
@@ -555,16 +556,17 @@ export function createAvatar() {
     }
   }
 
-  // Keep the 4 InstancedMesh batches at indices 0..3 for shadow/test invariance.
+  // Body, equipment and bicycle all share these four shadow-free batches.
   const meshes = parts.map((items, i) => {
     const mesh = new InstancedMesh(geometries[i]!, material, items.length);
-    mesh.castShadow = true;
+    mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.frustumCulled = false;
     return mesh;
   });
   const badges = createCharacterBadges();
   const model = new Group();
+  model.name = 'Player avatar';
   model.add(...meshes);
   if (badges) model.add(...badges.meshes);
 
@@ -625,7 +627,19 @@ export function createAvatar() {
     const pourBlend = drink > 0 ? smoothstep((drink - 0.24) / 0.32) : finish > 0 ? Math.max(0, 1 - finish * 2.2) : 0;
     const gulpBob = drink > 0.32 ? Math.sin((drink - 0.32) * 32) * 0.035 * pourBlend : 0;
 
-    if (riding) {
+    if (input.seated) {
+      root.rotation.set(0, 0, 0);
+      body.position.set(0, -0.43, 0);
+      body.rotation.set(0, 0, 0);
+      torso.rotation.set(-0.05, 0, 0);
+      headGroup.rotation.set(0.03, 0, 0);
+      for (const [i, leg] of legs.entries()) {
+        leg.rotation.set(1.46, 0, 0);
+        shins[i]!.rotation.set(-1.5, 0, 0);
+        arms[i]!.rotation.set(0.25, 0, i === 0 ? -0.09 : 0.09);
+        forearms[i]!.rotation.set(0.9, 0, 0);
+      }
+    } else if (riding) {
       const crouch = sprinting ? -0.34 : -0.18;
       const standBoost = (sprinting ? 0.045 : 0) + (airborne ? 0.06 : 0) - landDip * 0.45;
       body.position.set(0, standBoost + Math.sin(phase * 0.9) * (sprinting ? 0.022 : 0.010), 0.19);

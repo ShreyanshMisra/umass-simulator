@@ -285,6 +285,14 @@ export function createLandCoverTexture(
     ctx.fill('evenodd');
   }
 
+  ctx.fillStyle = '#85827b';
+  for (const i of data.zones.parkingLotIndices ?? []) {
+    const lot = data.zones.treeClearings?.[i];
+    if (!lot) continue;
+    tracePolygon(ctx, lot, toX, toY);
+    ctx.fill('evenodd');
+  }
+
   // 3. Soft parking & service lot aprons + Mullins parking field.
   ctx.strokeStyle = 'rgba(112, 110, 106, 0.68)';
   ctx.lineWidth = Math.max(3, 14 * pxPerM);

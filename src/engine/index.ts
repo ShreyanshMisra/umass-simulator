@@ -225,7 +225,8 @@ export function createEngine(
       });
     } else {
       const [ax, az] = target.anchor;
-      const clear = player.clearSpot(ax, az, 90) ?? [ax, az];
+      const arrival = (target.id !== 'amherst-town-common' && landmarks?.arrivals.get(target.id)) || target.anchor;
+      const clear = player.clearSpot(...arrival, 90) ?? arrival;
       const [tx, tz] = clear;
       const lookTarget: Point = Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45];
       const heading = target.id === 'orchard-hill-crest'
@@ -333,13 +334,13 @@ export function createEngine(
       return;
     }
     if (mapOpen() || menuOpen()) {
-      presence?.update(now, player.state, player.animationPhase);
+      presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
       requestRender();
       return;
     }
     bar?.update(dt);
     player.update(dt);
-    presence?.update(now, player.state, player.animationPhase);
+    presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
     geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
     if (!bar?.blackoutActive) {
       discovery?.update(player.pos.x, player.pos.z);
@@ -499,7 +500,7 @@ export function createEngine(
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
         player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
-          () => mapOpen() || menuOpen() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles);
+          () => mapOpen() || menuOpen() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles.concat(props.vehicleObstacles));
         scene.add(player.model, player.trailMesh);
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
@@ -515,6 +516,14 @@ export function createEngine(
           zones.landmarks,
           () => {
             if (!player || introActive()) return undefined;
+            if (player.state.seated) return { action: '[E] Stand up', detail: '', availableWithBeer: true, trigger: player.stand };
+            if (player.state.mode === 'walk') {
+              const nearby = (s: { x: number; y: number; z: number }) =>
+                Math.hypot(s.x-player!.pos.x,s.z-player!.pos.z) < 1.65 && Math.abs(s.y-0.44-player!.pos.y) < 1.05;
+              const seat = props?.seats.find(nearby) ?? landmarks?.seats.find(nearby);
+              if (seat) return { action: '[E] Sit down', detail: seat.name, availableWithBeer: true,
+                trigger: () => player?.sit(seat.x,seat.z,seat.yaw,seat.y) };
+            }
             if (player.overlook) {
               return {
                 action: '[E] Elevator to Ground',
@@ -596,7 +605,6 @@ export function createEngine(
             'dubois-overlook': { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', anchor: [-126.4, -158] },
             'mcguirk-press-box': { id: 'mcguirk-press-box', name: 'McGuirk Press Box', anchor: [-832, 1256] },
             'orchard-hill-crest': { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', anchor: [554, -246] },
-            'amherst-town-common': { id: 'amherst-town-common', name: 'Amherst Town Common', anchor: [604, 1458] },
             mcguirk: { id: 'mcguirk-stadium', name: 'Warren McGuirk Alumni Stadium', anchor: [-765.5, 1256.1] },
             garber: { id: 'garber-field', name: 'Richard F. Garber Field', anchor: [-213.3, 227.1] },
             dubois: { id: 'du-bois', name: 'W.E.B. Du Bois Library', anchor: [-126.4, -138.7] },
@@ -606,7 +614,7 @@ export function createEngine(
           };
           const dz = zones.discoveryZones.find(z => z.id === deepLoc);
           const lm = zones.landmarks.find(l => l.id === deepLoc);
-          const resolved = alias[deepLoc] ?? (lm ? { id: lm.id, name: lm.name, anchor: [lm.x, lm.z] as Point } : dz ? {
+          const resolved = alias[deepLoc] ?? (lm ? { id: lm.id, name: lm.name, anchor: dz?.travelPoint ?? [lm.x, lm.z] as Point } : dz ? {
             id: dz.id,
             name: dz.name,
             anchor: dz.polygon[0]![0]!,

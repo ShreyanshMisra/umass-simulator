@@ -136,6 +136,7 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.decal('door', [-24.35, floor + 1.5, -1.8], [-1, 0, 0], 2.8, 3.0);
 
   // 5. East Courtyard Concrete Bench / Seat Wall (photo 02 foreground)
+  for (const z of [-8,-5,-2,1]) kit.seat(-36.85,floor+0.65,z,Math.PI/2);
   kit.box([-38.0, footing, -10.0], [-36.6, floor + 0.65, 4.0], concrete);
 };
 

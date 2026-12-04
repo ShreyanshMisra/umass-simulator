@@ -63,6 +63,8 @@ export interface DiscoveryZone {
   id: string;
   name: string;
   kind: 'residential' | 'landmark' | 'dining' | 'downtown' | 'venue';
+  additionalPolygons?: Polygon[];
+  travelPoint?: Point;
   polygon: Polygon;
 }
 
@@ -86,6 +88,8 @@ export interface LandmarkFootprint {
 export type AthleticFields = Partial<Record<'mcguirk' | 'track' | 'garber' | 'lorden', Polygon>>;
 
 export interface ZonesData {
+  parkingLotIndices?: number[];
+  parkedCars?: [number, number, number][];
   athleticFields?: AthleticFields;
   discoveryZones: DiscoveryZone[];
   mappedTrees?: Point[];

@@ -1,8 +1,10 @@
 import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMaterial, Object3D, TorusGeometry, type Scene } from 'three';
+import { createAvatar } from '../player/avatar';
+import type { CharacterId } from '../player';
 import { MAX_VISIBLE } from './protocol.js';
 
 export interface Pose {
-  x: number; y: number; z: number; heading: number; phase: number; bike: boolean;
+  x: number; y: number; z: number; heading: number; phase: number; bike: boolean; character: CharacterId; seated: boolean;
 }
 
 export function createAvatars(scene: Scene) {
@@ -20,6 +22,9 @@ export function createAvatars(scene: Scene) {
   const rubber = new Color('#312e2c'), frame = new Color('#798477');
   root.add(piece);
 
+  const skins = new Map<number, ReturnType<typeof createAvatar>>();
+  const active = new Set<number>();
+
   function part(x: number, y: number, z: number, w: number, h: number, d: number, tilt: number, color: Color) {
     piece.position.set(x, y, z);
     piece.rotation.set(tilt, 0, 0);
@@ -30,8 +35,23 @@ export function createAvatars(scene: Scene) {
   }
 
   return {
-    begin() { parts.count = wheels.count = 0; },
-    add(p: Pose) {
+    begin() { active.clear(); parts.count = wheels.count = 0; },
+    add(p: Pose, id: number, detailed: boolean, strideAmp: number) {
+      if (detailed || p.seated) {
+        active.add(id);
+        let skin = skins.get(id);
+        if (!skin) {
+          skin = createAvatar();
+          skin.model.name = `Remote player ${id}`;
+          skins.set(id, skin);
+          scene.add(skin.model);
+        }
+        skin.model.position.set(p.x, p.y, p.z);
+        skin.model.rotation.y = -p.heading;
+        skin.animate({ character: p.character, seated: p.seated, riding: p.bike, phase: p.phase, strideAmp,
+          steer: 0, lean: 0, sprinting: false, airHeight: 0, airPitch: 0, landDip: 0 });
+        return;
+      }
       root.position.set(p.x, p.y, p.z);
       root.rotation.y = -p.heading;
       root.updateMatrixWorld();
@@ -62,6 +82,11 @@ export function createAvatars(scene: Scene) {
       }
     },
     end() {
+      for (const [id, skin] of skins) if (!active.has(id)) {
+        scene.remove(skin.model);
+        skin.dispose();
+        skins.delete(id);
+      }
       for (const mesh of [parts, wheels]) {
         mesh.visible = mesh.count > 0;
         if (!mesh.visible) continue;
@@ -70,6 +95,8 @@ export function createAvatars(scene: Scene) {
       }
     },
     dispose() {
+      for (const skin of skins.values()) { scene.remove(skin.model); skin.dispose(); }
+      skins.clear();
       for (const mesh of [parts, wheels]) {
         scene.remove(mesh);
         mesh.dispose();

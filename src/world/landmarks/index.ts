@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingGeometry } from '../buildings';
 import { LandmarkPhysics } from '../../player/landmark-physics';
 import type { LandmarkAnchor, Point, Polygon, ZonesData } from '../geodata';
+import { ENTRANCES, openEntrances } from './entrances';
 import { createLandmarkMaterials } from './atlas';
 import { LandmarkKit, type LandmarkBuilder, type LandmarkMarker, type LandmarkSite, type Ring, type V3 } from './kit';
 
@@ -107,6 +108,7 @@ export function createSite(zones: ZonesData, anchor: LandmarkAnchor, ground: Gro
 export function buildLandmark(builder: LandmarkBuilder, site: LandmarkSite) {
   const kit = new LandmarkKit();
   builder(kit, site);
+  openEntrances(kit, site);
   return kit;
 }
 
@@ -131,6 +133,8 @@ function standIn(zones: ZonesData, anchor: LandmarkAnchor, ground: Ground) {
 
 export interface LandmarkSystem {
   group: Group;
+  seats: { x: number; y: number; z: number; yaw: number; name: string }[];
+  arrivals: Map<string, Point>;
   /** World-space gameplay points recorded by the builders, e.g. sidewalk beer spots outside each bar. */
   markers: { landmark: string; kind: LandmarkMarker['kind']; position: V3 }[];
   /** Runtime 2.5D walkable-floor and solid-wall physics derived from loaded landmarks. */
@@ -161,8 +165,17 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
   const materials = createLandmarkMaterials(anisotropy);
   const physics = new LandmarkPhysics(zones);
   let disposed = false;
+  const seats: LandmarkSystem['seats'] = [];
+  const arrivals = new Map<string, Point>();
+  for (const anchor of zones.landmarks) {
+    const nearest = ENTRANCES[anchor.id]?.reduce((a,b) => Math.hypot(a[0],a[1]) < Math.hypot(b[0],b[1]) ? a : b);
+    if (nearest) {
+      const [x,z,yaw] = nearest;
+      arrivals.set(anchor.id, toWorld(anchor,[x+2.8*Math.sin(yaw),z+2.8*Math.cos(yaw)]));
+    }
+  }
   const markers: LandmarkSystem['markers'] = [];
-  const built: { model: Object3D; x: number; z: number; maxDistSq: number; tall: boolean }[] = [];
+  const built: { model: Object3D; x: number; z: number; maxDistSq: number; skylineCount: number }[] = [];
   const rawParts: {
     model: Group;
     surfaces: BufferGeometry | undefined;
@@ -209,11 +222,15 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
       }
       group.add(model);
       const tall = TALL_SKYLINE_ANCHORS.has(anchor.id);
-      built.push({ model, x: anchor.x, z: anchor.z, maxDistSq: cullDistSq, tall });
+      built.push({ model, x: anchor.x, z: anchor.z, maxDistSq: cullDistSq, skylineCount: tall ? Infinity : 0 });
       model.updateMatrixWorld(true);
       physics.addSolidPolygons(anchor, kit.solids);
       physics.addLandmark(anchor.id, model.matrix, surfaces, decals);
       rawParts.push({ model, surfaces, decals, matrix: model.matrix.clone(), x: anchor.x, z: anchor.z, tall });
+      for (const seat of kit.seats) {
+        const [x,z] = toWorld(anchor,[seat.x,seat.z]);
+        seats.push({ x,z,y: model.position.y+seat.y, yaw: anchor.rotY+seat.yaw, name: anchor.name+' bench' });
+      }
       for (const m of kit.markers) {
         const p = new Vector3(...m.position).applyMatrix4(model.matrixWorld);
         markers.push({ landmark: anchor.id, kind: m.kind, position: [p.x, p.y, p.z] });
@@ -234,39 +251,41 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
   function batchChunks() {
     if (disposed || !rawParts.length) return;
     const chunkSize = 600;
-    const chunks = new Map<string, { surfaces: BufferGeometry[]; decals: BufferGeometry[]; tall: boolean }>();
+    const chunks = new Map<string, typeof rawParts>();
     for (const part of rawParts) {
       const key = `${Math.floor(part.x / chunkSize)},${Math.floor(part.z / chunkSize)}`;
       let bucket = chunks.get(key);
-      if (!bucket) chunks.set(key, bucket = { surfaces: [], decals: [], tall: false });
-      if (part.tall) bucket.tall = true;
-      if (part.surfaces) bucket.surfaces.push(part.surfaces.applyMatrix4(part.matrix));
-      if (part.decals) bucket.decals.push(part.decals.applyMatrix4(part.matrix));
+      if (!bucket) chunks.set(key, bucket = []);
+      bucket.push(part);
       group.remove(part.model);
     }
+    rawParts.length = 0;
     built.length = 0;
-    for (const [key, bucket] of chunks) {
-      if (bucket.surfaces.length) {
-        const merged = mergeGeometries(bucket.surfaces)!;
+    for (const [key, parts] of chunks) {
+      // A skyline prefix lets far chunks draw only their towers without splitting
+      // the full near/overview mesh into additional draw calls.
+      parts.sort((a, b) => Number(b.tall) - Number(a.tall));
+      for (const layer of ['surfaces', 'decals'] as const) {
+        const geometries: BufferGeometry[] = [];
+        let skylineCount = 0;
+        for (const part of parts) {
+          const geometry = part[layer];
+          if (!geometry) continue;
+          geometries.push(geometry.applyMatrix4(part.matrix));
+          if (part.tall) skylineCount += geometry.index?.count ?? geometry.getAttribute('position').count;
+        }
+        if (!geometries.length) continue;
+        const merged = mergeGeometries(geometries)!;
+        geometries.forEach(g => g.dispose());
         merged.computeBoundingSphere();
-        const s = merged.boundingSphere!;
-        const mesh = new Mesh(merged, materials.surfaces);
-        mesh.name = `Landmarks surfaces ${key}`;
-        mesh.castShadow = mesh.receiveShadow = true;
-        group.add(mesh);
-        built.push({ model: mesh, x: s.center.x, z: s.center.z, maxDistSq: (1600 + s.radius) ** 2, tall: bucket.tall });
-        bucket.surfaces.forEach(g => g.dispose());
-      }
-      if (bucket.decals.length) {
-        const merged = mergeGeometries(bucket.decals)!;
-        merged.computeBoundingSphere();
-        const s = merged.boundingSphere!;
-        const mesh = new Mesh(merged, materials.decals);
-        mesh.name = `Landmarks details ${key}`;
+        const bounds = merged.boundingSphere!;
+        const mesh = new Mesh(merged, materials[layer]);
+        mesh.name = `Landmarks ${layer} ${key}`;
+        mesh.castShadow = layer === 'surfaces';
         mesh.receiveShadow = true;
         group.add(mesh);
-        built.push({ model: mesh, x: s.center.x, z: s.center.z, maxDistSq: (1600 + s.radius) ** 2, tall: bucket.tall });
-        bucket.decals.forEach(g => g.dispose());
+        built.push({ model: mesh, x: bounds.center.x, z: bounds.center.z,
+          maxDistSq: (1600 + bounds.radius) ** 2, skylineCount });
       }
     }
     onChange();
@@ -274,18 +293,16 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
 
   return {
     group,
-    markers,
+    markers, seats, arrivals,
     physics,
     update(cameraPos: Vector3) {
       const overview = cameraPos.y > 140;
       for (const entry of built) {
-        if (overview || entry.tall) {
-          entry.model.visible = true;
-          continue;
-        }
         const dx = entry.x - cameraPos.x;
         const dz = entry.z - cameraPos.z;
-        entry.model.visible = dx * dx + dz * dz <= entry.maxDistSq;
+        const near = overview || dx * dx + dz * dz <= entry.maxDistSq;
+        entry.model.visible = near || entry.skylineCount > 0;
+        if (entry.model instanceof Mesh) entry.model.geometry.setDrawRange(0, near ? Infinity : entry.skylineCount);
       }
     },
     ready: Promise.all(jobs).then(batchChunks),

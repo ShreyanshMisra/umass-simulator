@@ -62,6 +62,8 @@ const build: LandmarkBuilder = (kit, site) => {
     kit.box([px - 0.1, lobbyTop + 0.1, pz - 0.1], [px + 0.1, glassTop, pz + 0.1], darkFrame);
   }
   // Low concrete courtyard bench walls in front of the terrace (photo 01 & 03).
+  for (const x of [-12,-9]) kit.seat(x,floor+0.65,10.35,0);
+  kit.seat(-19,floor+0.65,5.65,0);
   kit.box([-14.0, footing, 9.2], [-6.5, floor + 0.65, 10.6], roofMat);
   kit.box([-22.0, footing, 4.5], [-16.0, floor + 0.65, 5.9], roofMat);
 };

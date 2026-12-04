@@ -10,6 +10,7 @@ export interface PlayerState {
   velocity: { x: number; y: number; z: number };
   heading: number;
   mode: 'walk' | 'bike';
+  seated: boolean;
   selectedCharacter: SelectableCharacterId;
   character: CharacterId;
   onFootballField: boolean;
@@ -25,6 +26,7 @@ export function createPlayerState(): PlayerState {
     velocity: { x: 0, y: 0, z: 0 },
     heading: 0,
     mode: 'walk',
+    seated: false,
     selectedCharacter: 'sam',
     character: 'sam',
     onFootballField: false,

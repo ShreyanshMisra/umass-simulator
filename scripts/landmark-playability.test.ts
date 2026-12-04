@@ -239,3 +239,57 @@ test('all 48 landmarks have reachable clearSpot destinations without NaNs', asyn
     assert.ok(Number.isFinite(player.pos.y));
   }
 });
+
+test('stacked wall bands preserve the gap and block overlapping spawns across cell edges', () => {
+  const physics = new LandmarkPhysics({ ...zones, landmarkFootprints: [], landmarks: [] });
+  const kit = buildLandmark(k => {
+    k.wall(2, 12.1, 8, 12.1, 0, 0.2, { surface: 'plain' });
+    k.wall(2, 12.1, 8, 12.1, 3, 4, { surface: 'plain' });
+  }, createSite(zones, zones.landmarks[0]!, ground));
+  const { surfaces } = kit.geometries();
+  physics.addLandmark('stacked', new Matrix4(), surfaces);
+  surfaces?.dispose();
+  assert.equal(physics.hitWalls(5, 11, 0.62, 1.75, 0, 2, 0.6).t, 1);
+  assert.ok(physics.hitWalls(5, 11, 2, 3.75, 0, 2, 0.6).t < 1);
+  assert.equal(physics.canStand(5, 11.9, 0, 0.6), true);
+  assert.equal(physics.canStand(5, 11.9, 2, 0.6), false);
+});
+
+test('every enclosed landmark entrance can be walked into and back out on the baked terrain', async () => {
+  const { ENTRANCES } = await import('../src/world/landmarks/entrances');
+  const { SpatialHash } = await import('../src/player/collision');
+  const physics = await physicsPromise;
+  const base = new SpatialHash(buildings.map(b => b.polygon).concat((zones.parkedCars ?? []).map(([x,z,yaw]) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    return [[[-0.94,-2.3],[0.94,-2.3],[0.94,2.3],[-0.94,2.3]].map(([u,v]) => [x+u!*c+v!*s,z-u!*s+v!*c])];
+  })));
+  const failures: string[] = [];
+  for (const a of zones.landmarks) {
+    if (!ENTRANCES[a.id]) continue;
+    const site = createSite(zones,a,ground);
+    const kit = buildLandmark((await LANDMARK_MODULES[a.id]!()).default,site);
+    for (const [cx,cz,yaw] of ENTRANCES[a.id]!) {
+      const at = (v: number) => toWorld(a,[cx+Math.sin(yaw)*v,cz+Math.cos(yaw)*v]);
+      let [x,z] = at(3);
+      let y = ground(x,z);
+      const rearSeat = kit.seats.find(s => {
+        const dx = s.x-cx, dz = s.z-cz;
+        const depth = -dx*Math.sin(yaw)-dz*Math.cos(yaw);
+        return Math.abs(dx*Math.cos(yaw)-dz*Math.sin(yaw)) < 0.01 && depth >= 7 && depth < 11;
+      });
+      const inside = rearSeat ? 1.25-Math.hypot(rearSeat.x-cx,rearSeat.z-cz) : -3;
+      for (const dist of [inside, 3]) {
+        const [tx,tz] = at(dist);
+        const dx = (tx-x)/60, dz = (tz-z)/60;
+        for (let i=0; i<60; i++) {
+          y = physics.sampleFloor(x,z,y,0,ground(x,z)).y;
+          [x,z] = physics.move(x,z,y,dx,dz,0.45,base);
+        }
+        if (Math.hypot(tx-x,tz-z)>0.1) {
+          failures.push(a.id+' at '+cx+','+cz+' to '+dist);
+        }
+      }
+    }
+  }
+  assert.deepEqual(failures, []);
+});

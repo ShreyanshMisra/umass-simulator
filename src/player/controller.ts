@@ -4,7 +4,7 @@ import type { Point, Polygon } from '../world/geodata';
 import type { TerrainData } from '../world/load-terrain';
 import { createAvatar } from './avatar';
 import { SpatialHash } from './collision';
-import { LandmarkPhysics } from './landmark-physics';
+import type { LandmarkPhysics } from './landmark-physics';
 import { drunkEffects } from './drunk';
 import { createPlayerTrail } from './effects-trail';
 import { bikeAcceleration } from './bike-physics';
@@ -59,7 +59,7 @@ export function createController(
     [m.xMin, maxZ],
   ];
   const landmarkPolys = landmarkPhysics
-    ? LandmarkPhysics.solidBasePolygons(zones)
+    ? []
     : zones.landmarkFootprints.map((b) => b.polygon);
   const baseObstacles = new SpatialHash(
     [...buildings.map((b) => b.polygon), ...landmarkPolys, ...extraObstacles],
@@ -153,7 +153,24 @@ export function createController(
     stickKnob.style.transform = `translate(${cx - startX}px, ${cy - startY}px)`;
   }
 
+  let seatApproach: Point | undefined;
+  function stand() {
+    if (!seatApproach) return;
+    const [x, z] = seatApproach;
+    teleport(x, z, state.heading);
+  }
+  function sit(x: number, z: number, yaw: number, seatY: number) {
+    if (frozen || hopY > 0.05 || state.mode === 'bike') return;
+    const approach: Point = [pos.x, pos.z];
+    teleport(x, z, Math.PI - yaw);
+    seatApproach = approach;
+    state.seated = true;
+    groundY = seatY - 0.44;
+    state.position.y = pos.y = groundY;
+    reset();
+  }
   function hop() {
+    if (state.seated) { stand(); return; }
     if (frozen) return;
     if (hopY <= 0.02 && hopVy <= 0) {
       hopVy = state.mode === 'bike' ? 4.1 : 4.6;
@@ -178,6 +195,7 @@ export function createController(
     if (!state.onFootballField) triggerTransform(id);
   }
   function toggleBike() {
+    if (state.seated) stand();
     if (state.mode === 'walk') {
       state.mode = 'bike';
       speed = Math.hypot(state.velocity.x, state.velocity.z);
@@ -327,6 +345,8 @@ export function createController(
   }
   /** Drop the player on foot at (x, z), facing `heading`, with the camera snapped behind. */
   function teleport(x: number, z: number, heading: number, initialPitch = DEFAULT_PITCH, overlook?: OverlookDeck) {
+    seatApproach = undefined;
+    state.seated = false;
     state.mode = 'walk';
     Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
     speed = steer = lean = slopForward = slopSide = hopY = hopVy = airJumps = landDip = airPitch = reverseHold = 0;
@@ -364,6 +384,7 @@ export function createController(
     const fx = drunkEffects(state.drunkLevel);
     const rawForward = frozen ? 0 : MathUtils.clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + touchY, -1, 1);
     const rawSide = frozen ? 0 : MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + touchX, -1, 1);
+    if (state.seated && (rawForward || rawSide)) stand();
     const touchSprint = stick >= 0 && Math.hypot(touchX, touchY) > 0.78 && touchY > 0.15;
     const sprinting = !frozen && (held('ShiftLeft', 'ShiftRight') > 0 || (tapSprint && rawForward > 0.1) || touchSprint);
     // Drunk input slop: controls answer late.
@@ -460,7 +481,7 @@ export function createController(
       const dx = MathUtils.clamp(pos.x + v.x * dt, m.xMin + radius, maxX - radius) - pos.x;
       const dz = MathUtils.clamp(pos.z + v.z * dt, m.zMin + radius, maxZ - radius) - pos.z;
       if (landmarkPhysics) {
-        [x, z] = landmarkPhysics.move(pos.x, pos.z, groundY, dx, dz, radius, baseObstacles, pondObstacles, onElevatedDeck);
+        [x, z] = landmarkPhysics.move(pos.x, pos.z, groundY + hopY, dx, dz, radius, baseObstacles, pondObstacles, onElevatedDeck, hopY > 0);
       } else {
         [x, z] = fallbackObstacles!.move(pos.x, pos.z, dx, dz, radius);
       }
@@ -478,7 +499,7 @@ export function createController(
       airPitch = MathUtils.damp(airPitch, 0, 12, dt);
     }
 
-    const sampled = overlookDeck
+    const sampled = state.seated ? { y: groundY, elevated: onElevatedDeck } : overlookDeck
       ? { y: overlookDeck.deckY, elevated: true }
       : sampleWalkable(x, z, groundY, Math.max(0, hopY));
     const nextGroundY = sampled.y;
@@ -533,6 +554,7 @@ export function createController(
     avatar.animate({
       character: state.character,
       riding: bike,
+      seated: state.seated,
       phase,
       steer,
       lean,
@@ -564,12 +586,12 @@ export function createController(
     camera.updateProjectionMatrix();
     if (first) {
       camera.position.copy(pos);
-      camera.position.y += bike ? 1.68 : 1.52;
+      camera.position.y += state.seated ? 1.08 : bike ? 1.68 : 1.52;
       look.set(Math.sin(yaw), -Math.tan(pitch - 0.20), -Math.cos(yaw)).add(camera.position);
     } else {
       look.copy(follow);
       // Slightly higher look-at target frames the smaller student gently closer to the bottom edge.
-      look.y += 1.44;
+      look.y += state.seated ? 1.04 : 1.44;
       const boom = bike ? 5.2 : 4.2;
       const bx = -Math.sin(yaw) * boom * Math.cos(pitch),
         bz = Math.cos(yaw) * boom * Math.cos(pitch);
@@ -601,6 +623,8 @@ export function createController(
     trailMesh: trail.mesh,
     update,
     clearSpot,
+    sit,
+    stand,
     resetInput: reset,
     teleport,
     get overlook() { return overlookDeck; },

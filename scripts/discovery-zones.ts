@@ -17,7 +17,9 @@ export function bakeDiscovery(zones: ZoneDef[], heroes: LandmarkAnchor[], buildi
   const result: DiscoveryZone[] = [];
   function add(id: string, name: string, kind: DiscoveryZone['kind'], polygon?: Polygon) {
     if (!polygon?.[0]?.length) throw new Error('Missing mapped discovery outline for ' + name);
-    result.push({ id, name, kind, polygon });
+    const zone: DiscoveryZone = { id, name, kind, polygon };
+    result.push(zone);
+    return zone;
   }
   for (const [id, name, source] of districts)
     add(id, name, 'residential', zones.find(z => z.name === source)?.polygon);
@@ -39,7 +41,7 @@ export function bakeDiscovery(zones: ZoneDef[], heroes: LandmarkAnchor[], buildi
     // The library podium reaches the walkways around the tower. Venue POIs
     // use their mapped host building even when their source is an amenity node.
     const f = buildings.find(b => b.id === h.sourceId) ?? buildings.find(b => h.footprintIds.includes(b.id));
-    add(h.id, h.name, venues.has(h.id) ? 'venue' : dining.has(h.id) ? 'dining' : 'landmark',
+    const zone = add(h.id, h.name, venues.has(h.id) ? 'venue' : dining.has(h.id) ? 'dining' : 'landmark',
       h.id === 'mcguirk-stadium' ? fields.mcguirk
         : h.id === 'garber-field' ? fields.garber
         : h.id === 'baseball-field' ? fields.lorden
@@ -50,6 +52,16 @@ export function bakeDiscovery(zones: ZoneDef[], heroes: LandmarkAnchor[], buildi
         : h.id === 'campus-pond' ? roads.pond[0]
         : h.id === 'amherst-rotary' ? [[[594, 769], [621, 769], [621, 795], [594, 795]]]
         : f?.polygon);
+    if (f && zone.polygon === f.polygon) {
+      const others = buildings.filter(b => b !== f && h.footprintIds.includes(b.id));
+      if (others.length) zone.additionalPolygons = others.map(b => b.polygon);
+    }
+    if (h.id === 'amherst-town-common') {
+      // Keep the established public arrival on the Common alongside its surrounding buildings.
+      zone.travelPoint = [604, 1458];
+      const [x, z] = zone.travelPoint;
+      (zone.additionalPolygons ??= []).push([[[x - 8, z - 8], [x + 8, z - 8], [x + 8, z + 8], [x - 8, z + 8]]]);
+    }
   }
   if (!result.some(z => z.id === 'track-complex')) {
     add('track-complex', 'UMass Track & Field Complex', 'landmark', fields.track && [fields.track[0]!]);

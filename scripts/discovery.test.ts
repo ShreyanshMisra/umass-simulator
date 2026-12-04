@@ -71,3 +71,19 @@ test('nearer frontage wins over the strip, stays quiet while occupied and preser
   assert.equal(tracker.update(18, 2)?.id, 'b');
   assert.deepEqual([...tracker.discovered], ['strip', 'a', 'b']);
 });
+
+test('each downtown corridor and Town Common frontage discovers its group', () => {
+  for (const id of ['downtown-corridor', 'amherst-town-common']) {
+    const hero = data.landmarks.find(h => h.id === id)!;
+    const zone = data.discoveryZones.find(z => z.id === id)!;
+    for (const fid of hero.footprintIds) {
+      const polygon = data.landmarkFootprints.find(f => f.id === fid)!.polygon;
+      const tracker = createDiscoveryTracker(data.discoveryZones);
+      assert.ok(polygon[0]!.some(([x, z]) => {
+        tracker.update(x, z);
+        return tracker.discovered.has(id);
+      }), fid);
+    }
+    if (zone.travelPoint) assert.equal(createDiscoveryTracker(data.discoveryZones).update(...zone.travelPoint)?.id, id);
+  }
+});

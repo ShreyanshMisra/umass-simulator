@@ -4,7 +4,11 @@ import { BANKS } from '../world/pond-fires';
 import './campus-map.css';
 
 type Sheet = 'campus' | 'downtown';
-type Place = { id: string; name: string; kind: string; polygon: Polygon };
+// The downtown approach begins just north of the Triangle Street rotary.
+function sheetAt(x: number, z: number): Sheet {
+  return x > 0 && z >= 750 ? 'downtown' : 'campus';
+}
+type MapPlace = { id: string; name: string; kind: string; anchor: Point; sheet: Sheet; polygons: Polygon[]; shape: Path2D };
 type Rect = { x: number; y: number; w: number; h: number };
 
 function trace(path: Path2D, points: Point[], closed: boolean) {
@@ -41,17 +45,16 @@ function prepare(data: TerrainData) {
     const minor = ['service', 'residential', 'unclassified'].includes(road.kind);
     trace(major ? roads : minor ? lanes : walks, road.points, false);
   }
-  const places = data.zones.discoveryZones.map((place: Place) => {
+  const places = data.zones.discoveryZones.map((place): MapPlace => {
     const hero = data.zones.landmarks.find(site => site.id === place.id);
-    const anchor: Point = hero ? [hero.x, hero.z] : center(place.polygon);
-    const sheet: Sheet = place.kind === 'venue' || place.kind === 'downtown' ? 'downtown' : 'campus';
-    return { ...place, anchor, sheet, shape: outline([place.polygon]) };
+    const anchor: Point = place.travelPoint ?? (hero ? [hero.x, hero.z] : center(place.polygon));
+    const polygons = [place.polygon, ...(place.additionalPolygons ?? [])];
+    return { id: place.id, name: place.name, kind: place.kind, anchor, sheet: sheetAt(...anchor), polygons, shape: outline(polygons) };
   });
   const viewpoints: { id: string; name: string; kind: string; sheet: Sheet; anchor: Point }[] = [
     { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', kind: 'viewpoint', sheet: 'campus', anchor: [-126.4, -158] },
     { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', kind: 'viewpoint', sheet: 'campus', anchor: [554, -246] },
     { id: 'mcguirk-press-box', name: 'McGuirk Press Box', kind: 'viewpoint', sheet: 'campus', anchor: [-832, 1256] },
-    { id: 'amherst-town-common', name: 'Amherst Town Common', kind: 'downtown', sheet: 'downtown', anchor: [604, 1458] },
   ];
   for (const vp of viewpoints) {
     if (places.some(p => p.id === vp.id)) continue;
@@ -60,7 +63,7 @@ function prepare(data: TerrainData) {
       id: vp.id,
       name: vp.name,
       kind: vp.kind,
-      polygon: [[[ax - 8, az - 8], [ax + 8, az - 8], [ax + 8, az + 8], [ax - 8, az + 8]]],
+      polygons: [[[[ax - 8, az - 8], [ax + 8, az - 8], [ax + 8, az + 8], [ax - 8, az + 8]]]],
       anchor: vp.anchor,
       sheet: vp.sheet,
       shape: new Path2D(),
@@ -104,7 +107,7 @@ export function createCampusMap(
   let layers: ReturnType<typeof prepare> | undefined;
   let sheet: Sheet = 'campus', x = 0, z = 0, heading = 0, scale = 1, ox = 0, oy = 0;
   let drawnCount = -1;
-  let hitTargets: { place: Place & { anchor: Point }; px: number; py: number; rect: Rect }[] = [];
+  let hitTargets: { place: MapPlace; px: number; py: number; rect: Rect }[] = [];
   function moveArrow() {
     const px = x * scale + ox, py = z * scale + oy;
     arrow.hidden = px < 0 || px > frame.clientWidth || py < 0 || py > frame.clientHeight;
@@ -119,9 +122,9 @@ export function createCampusMap(
     canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
     const ctx = canvas.getContext('2d')!;
     const places = layers.places.filter(place => place.sheet === sheet);
-    const coords = places.flatMap(p => p.polygon[0]!);
+    const coords = places.flatMap(p => p.polygons.flatMap(polygon => polygon[0]!));
     // Include the player's position on their current sheet, even at the terrain boundary.
-    if (sheet === (x > 0 && z >= 885 ? 'downtown' : 'campus')) coords.push([x, z]);
+    if (sheet === sheetAt(x, z)) coords.push([x, z]);
     const xs = coords.map(p => p[0]), zs = coords.map(p => p[1]);
     const west = Math.min(...xs) - 45, east = Math.max(...xs) + 45;
     const north = Math.min(...zs) - 62, south = Math.max(...zs) + 62;
@@ -218,7 +221,7 @@ export function createCampusMap(
   for (const button of buttons) button.onclick = () => { sheet = button.dataset.sheet as Sheet; draw(); };
   function toggle() {
     if (dialog.open) dialog.close();
-    else { sheet = x > 0 && z >= 885 ? 'downtown' : 'campus'; dialog.showModal(); draw(); }
+    else { sheet = sheetAt(x, z); dialog.showModal(); draw(); }
   }
   dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = toggle;
   const shareBtn = dialog.querySelector<HTMLButtonElement>('[data-share]')!;

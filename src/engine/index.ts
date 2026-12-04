@@ -6,6 +6,8 @@ import type { HudStateInput } from '../ui';
 import { createDiscovery } from '../world/discovery';
 import { createController, DEFAULT_PITCH, UPWARD_SPAWN_PITCH } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
+import { createSportsInteractions } from '../player/sports';
+import { createNpcSystem } from '../world/npcs';
 import { mountDrunkOverlay } from '../ui/drunk-overlay';
 import { createSoundscape } from '../audio';
 import { createFoliage } from '../world/foliage';
@@ -114,6 +116,8 @@ export function createEngine(
 
   let player: ReturnType<typeof createController> | undefined;
   let bar: ReturnType<typeof createBarInteractions> | undefined;
+  let sports: ReturnType<typeof createSportsInteractions> | undefined;
+  let npcs: ReturnType<typeof createNpcSystem> | undefined;
   let drunkOverlay: ReturnType<typeof mountDrunkOverlay> | undefined;
   let discovery: ReturnType<typeof createDiscovery> | undefined;
   let map: ReturnType<typeof createCampusMap> | undefined;
@@ -225,7 +229,8 @@ export function createEngine(
       });
     } else {
       const [ax, az] = target.anchor;
-      const clear = player.clearSpot(ax, az, 90) ?? [ax, az];
+      const arrival = (target.id !== 'amherst-town-common' && landmarks?.arrivals.get(target.id)) || target.anchor;
+      const clear = player.clearSpot(...arrival, 90) ?? arrival;
       const [tx, tz] = clear;
       const lookTarget: Point = Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45];
       const heading = target.id === 'orchard-hill-crest'
@@ -333,22 +338,26 @@ export function createEngine(
       return;
     }
     if (mapOpen() || menuOpen()) {
-      presence?.update(now, player.state, player.animationPhase);
+      presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
       requestRender();
       return;
     }
+    sports?.update(dt);
+    npcs?.update(dt, camera.position);
     bar?.update(dt);
     player.update(dt);
-    presence?.update(now, player.state, player.animationPhase);
+    presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
     geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
     if (!bar?.blackoutActive) {
       discovery?.update(player.pos.x, player.pos.z);
       if (discovery) stats.syncDiscovered(discovery.discovered);
     }
     stats.tick(dt, player.pos, player.state.mode, player.state.character, player.overlook?.id);
-    const { drunkLevel, beers, carriedBeers, onFootballField, stadiumPulse, velocity } = player.state;
-    const motionIntensity = onFootballField ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0) : 0;
-    updateHud?.({ drunkLevel, beers, carriedBeers, onFootballField, stadiumPulse, motionIntensity, timeSec: seconds });
+    const { drunkLevel, beers, carriedBeers, onFootballField, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity } = player.state;
+    const motionIntensity = onFootballField || onPondIce || speedBoostTimer > 0
+      ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0)
+      : 0;
+    updateHud?.({ drunkLevel, beers, carriedBeers, onFootballField, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
     draw(player.pos);
   }
@@ -499,12 +508,33 @@ export function createEngine(
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
         player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
-          () => mapOpen() || menuOpen() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles);
+          () => mapOpen() || menuOpen() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles.concat(props.vehicleObstacles));
         scene.add(player.model, player.trailMesh);
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
         title = mountTitle(container, startPlay);
-        drunkOverlay = mountDrunkOverlay(container, () => bar?.promptAction());
+        drunkOverlay = mountDrunkOverlay(container, () => bar?.promptAction(), {
+          start: () => { sports?.startCharge(); return Boolean(sports?.charging); },
+          cancel: () => sports?.cancelCharge(),
+          end: () => sports?.releaseCharge(),
+        });
+        npcs = createNpcSystem(
+          player,
+          zones.landmarks,
+          world.sampler.getTerrainHeight,
+          soundscape,
+          (speaker, line) => drunkOverlay?.showDialogue(speaker, line),
+        );
+        sports = createSportsInteractions(
+          player,
+          canvas,
+          world.sampler.getTerrainHeight,
+          soundscape,
+          () => mapOpen() || menuOpen() || introActive() || Boolean(bar?.blackoutActive),
+          zones.landmarks.find(l => l.id === 'mcguirk-stadium'),
+          (x, y, z) => Boolean(npcs?.hitTarget(x, y, z) || presence?.hitPlayer(x, y, z)),
+        );
+        scene.add(sports.group, npcs.group);
         bar = createBarInteractions(
           player,
           landmarks.markers,
@@ -515,6 +545,21 @@ export function createEngine(
           zones.landmarks,
           () => {
             if (!player || introActive()) return undefined;
+            if (player.state.seated) return { action: '[E] Stand up', detail: '', availableWithBeer: true, trigger: player.stand };
+            const sportPrompt = sports?.getPrompt(drunkOverlay?.touch ?? false);
+            if (sportPrompt && (sports?.charging || sportPrompt.action.includes('Catch') || sportPrompt.action.includes('TOUCHDOWN') || sportPrompt.action.includes('GOAL!'))) {
+              return sportPrompt;
+            }
+            const npcPrompt = npcs?.getPrompt(drunkOverlay?.touch ?? false);
+            if (npcPrompt) return npcPrompt;
+            if (sportPrompt) return sportPrompt;
+            if (player.state.mode === 'walk') {
+              const nearby = (s: { x: number; y: number; z: number }) =>
+                Math.hypot(s.x-player!.pos.x,s.z-player!.pos.z) < 1.65 && Math.abs(s.y-0.44-player!.pos.y) < 1.05;
+              const seat = props?.seats.find(nearby) ?? landmarks?.seats.find(nearby);
+              if (seat) return { action: '[E] Sit down', detail: seat.name, availableWithBeer: true,
+                trigger: () => player?.sit(seat.x,seat.z,seat.yaw,seat.y) };
+            }
             if (player.overlook) {
               return {
                 action: '[E] Elevator to Ground',
@@ -596,7 +641,6 @@ export function createEngine(
             'dubois-overlook': { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', anchor: [-126.4, -158] },
             'mcguirk-press-box': { id: 'mcguirk-press-box', name: 'McGuirk Press Box', anchor: [-832, 1256] },
             'orchard-hill-crest': { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', anchor: [554, -246] },
-            'amherst-town-common': { id: 'amherst-town-common', name: 'Amherst Town Common', anchor: [604, 1458] },
             mcguirk: { id: 'mcguirk-stadium', name: 'Warren McGuirk Alumni Stadium', anchor: [-765.5, 1256.1] },
             garber: { id: 'garber-field', name: 'Richard F. Garber Field', anchor: [-213.3, 227.1] },
             dubois: { id: 'du-bois', name: 'W.E.B. Du Bois Library', anchor: [-126.4, -138.7] },
@@ -606,7 +650,7 @@ export function createEngine(
           };
           const dz = zones.discoveryZones.find(z => z.id === deepLoc);
           const lm = zones.landmarks.find(l => l.id === deepLoc);
-          const resolved = alias[deepLoc] ?? (lm ? { id: lm.id, name: lm.name, anchor: [lm.x, lm.z] as Point } : dz ? {
+          const resolved = alias[deepLoc] ?? (lm ? { id: lm.id, name: lm.name, anchor: dz?.travelPoint ?? [lm.x, lm.z] as Point } : dz ? {
             id: dz.id,
             name: dz.name,
             anchor: dz.polygon[0]![0]!,
@@ -663,6 +707,8 @@ export function createEngine(
       discovery?.dispose();
       observer.disconnect();
       bar?.dispose();
+      sports?.dispose();
+      npcs?.dispose();
       drunkOverlay?.dispose();
       player?.dispose();
       cancelAnimationFrame(frame);

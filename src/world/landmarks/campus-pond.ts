@@ -26,6 +26,7 @@ const build: LandmarkBuilder = (kit, site) => {
     const topY = floor + h;
     kit.box([x0, footing, z0], [x1, topY, z1], CONCRETE, { skip: ['bottom'] });
     for (let z = z0 + 0.6; z < z1 - 1.5; z += 4.6) {
+      kit.seat(x0 + 0.34,topY + 0.1,z+1.6,-Math.PI/2);
       kit.box([x0 + 0.08, topY, z], [x1 - 0.08, topY + 0.1, z + 3.2], TIMBER, { skip: ['bottom'] });
     }
   }

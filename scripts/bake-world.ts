@@ -1,3 +1,4 @@
+import { parkCars } from './parked-cars';
 import { bakeDiscovery } from './discovery-zones';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -24,6 +25,7 @@ const fieldWays = new Map<string, keyof AthleticFields>([
   ['way/130730344', 'garber'], ['way/40692086', 'lorden'],
 ]);
 const athleticFields: AthleticFields = {};
+const parkingLots: Polygon[] = [];
 const mappedTrees: Point[] = [], treeClearings: Polygon[] = [];
 const residential = new Set(['Southwest Residential Area', 'Central Residential Area', 'Orchard Hill Residential Area',
   'Northeast Residential Area', 'Sylvan', 'Commonwealth Honors College', 'North Apartments']);
@@ -70,6 +72,7 @@ for (const feature of features) {
     if (tower) libraryTower = { id: partId, tags, polygon };
     const field = fieldWays.get(id);
     if (field) athleticFields[field] = polygon;
+    if (tags.amenity === 'parking' && !building && !['multi-storey', 'underground', 'rooftop'].includes(tags.parking ?? '')) parkingLots.push(polygon);
     if (clearing) treeClearings.push(field === 'track' ? [polygon[0]!] : polygon);
     if (pond) roadsPaths.pond.push(polygon);
     if (woodland || district) zones.push({ id: partId, kind: woodland ? 'woodland' : 'residential',
@@ -88,7 +91,9 @@ const buildings: BuildingFootprint[] = footprints.filter(b => !reserved.has(b.id
   polygon: b.polygon, ...classify(b, zones),
 }));
 const discoveryZones = bakeDiscovery(zones, landmarks, footprints, roadsPaths, haigisMall, athleticFields);
-const zoneData: ZonesData = { athleticFields, discoveryZones, zones, landmarks, treeClearings, mappedTrees,
+const parkedCars = parkCars(parkingLots, roadsPaths.roads, footprints.map(f => f.polygon).concat(roadsPaths.pond));
+const parkingLotIndices = parkingLots.map(lot => treeClearings.indexOf(lot));
+const zoneData: ZonesData = { parkedCars, parkingLotIndices, athleticFields, discoveryZones, zones, landmarks, treeClearings, mappedTrees,
   landmarkFootprints: [...landmarkFootprints(footprints, reserved, zones, libraryTower), ...garberFootprints] };
 const outputs = [
   ['buildings.json', buildings], ['roads-paths.json', roadsPaths], ['zones.json', zoneData],

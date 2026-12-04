@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
+import { APPEARANCE_ACK, BIKE_BIT, validAppearance, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
 import { createStatsStore } from './stats.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -108,6 +108,8 @@ server.on('connection', (socket, req) => {
   let visitId = '';
   try {
     const reqUrl = new URL(req.url || '/', 'http://localhost');
+    peer.appearance = reqUrl.searchParams.get('appearance') === '1';
+    if (peer.appearance) socket.send(APPEARANCE_ACK);
     visitId = reqUrl.searchParams.get('v') || '';
   } catch {
     visitId = '';
@@ -120,7 +122,7 @@ server.on('connection', (socket, req) => {
     stats.wsDisconnect(`ws:${id}`);
   });
   socket.on('message', (data, binary) => {
-    if (!binary || data.length !== POSE_BYTES || data[8] > 1) return socket.close(1003);
+    if (!binary || data.length !== POSE_BYTES || (peer.appearance ? !validAppearance(data[8]) : data[8] > BIKE_BIT)) return socket.close(1003);
     const now = performance.now();
     if (now - peer.last < TICK_MS / 2) return;
     peer.last = now;
@@ -152,6 +154,7 @@ setInterval(() => {
       const offset = i * RECORD_BYTES;
       snapshot[offset] = nearby[i].id;
       nearby[i].pose.copy(snapshot, offset + 1);
+      if (!self.appearance) snapshot[offset + POSE_BYTES] &= BIKE_BIT;
     }
     self.socket.send(snapshot);
     self.hadPeers = count > 0;

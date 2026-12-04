@@ -19,6 +19,9 @@ export interface HudStateInput {
   beers: number;
   carriedBeers?: number;
   onFootballField?: boolean;
+  onPondIce?: boolean;
+  speedBoostTimer?: number;
+  speedBoostKind?: 'lobster' | 'pizza' | '';
   stadiumPulse?: number;
   motionIntensity?: number;
   timeSec?: number;
@@ -55,7 +58,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
     previousBeers = -1,
     previousCarried = -1,
     previousSegments = 0,
-    previousField = false;
+    previousSport: 'none' | 'football' | 'hockey' | 'food' = 'none';
 
   const motionFx = document.createElement('div');
   motionFx.className = 'motion-fx';
@@ -117,6 +120,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   touchHop.className = 'touch-hop';
   touchHop.textContent = 'Hop';
   touchHop.hidden = true;
+  hint.append(touchHop);
   touchHop.addEventListener('click', actions.hop, options);
 
   const credit = document.createElement('a');
@@ -126,10 +130,11 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   credit.target = '_blank';
   credit.rel = 'noopener noreferrer';
 
-  const recHint = document.createElement('div');
+  const recHint = document.createElement(touch ? 'button' : 'div');
   recHint.className = 'rec-hint';
-  recHint.setAttribute('role', 'status');
-  recHint.textContent = touch ? 'Tap [R] or ESC to exit' : 'ESC / R to exit · P to snap';
+  if (touch) recHint.addEventListener('click', actions.toggleRecord, options);
+  else recHint.setAttribute('role', 'status');
+  recHint.textContent = touch ? 'Exit 9:16' : 'ESC / R to exit · P to snap';
   recHint.hidden = true;
   let recTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -151,7 +156,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   lostCard.append(lostMsg, lostNote, reloadBtn);
 
   hint.hidden = credit.hidden = true;
-  container.append(motionFx, meter, hint, touchHop, credit, recHint, lostCard);
+  container.append(motionFx, meter, hint, credit, recHint, lostCard);
   return {
     setProgress(fraction: number, label?: string) {
       const pct = Math.max(4, Math.min(100, Math.round(fraction * 100)));
@@ -188,14 +193,22 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         recHint.hidden = true;
         void recHint.offsetWidth;
         recHint.hidden = false;
-        recTimer = setTimeout(() => { recHint.hidden = true; }, 1500);
+        if (!touch) recTimer = setTimeout(() => { recHint.hidden = true; }, 1500);
       } else {
         recHint.hidden = true;
       }
     },
     update(hud: HudStateInput) {
-      const onField = Boolean(hud.onFootballField);
-      if (onField) {
+      const boostTimer = hud.speedBoostTimer ?? 0;
+      const sport: 'none' | 'football' | 'hockey' | 'food' = hud.onFootballField
+        ? 'football'
+        : hud.onPondIce
+          ? 'hockey'
+          : boostTimer > 0
+            ? 'food'
+            : 'none';
+      if (sport !== 'none') {
+        motionFx.classList.toggle('hockey', sport === 'hockey');
         const motion = Math.max(0, Math.min(1, hud.motionIntensity ?? 0));
         motionFx.style.opacity = (0.14 + 0.76 * motion).toFixed(2);
         const angle = ((hud.timeSec ?? 0) * (18 + 90 * motion)) % 360;
@@ -206,34 +219,48 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         motionFx.style.opacity = '0';
       }
 
-      if (onField) {
-        const pulse = Math.round(Math.max(0, Math.min(100, hud.stadiumPulse ?? 0)));
+      if (sport !== 'none') {
+        const pulse = sport === 'food'
+          ? Math.round(Math.max(0, Math.min(100, boostTimer * 10)))
+          : Math.round(Math.max(0, Math.min(100, hud.stadiumPulse ?? 0)));
         const filled = Math.ceil(pulse / 10);
-        if (previousField && pulse === previousLevel && filled === previousSegments) return;
-        previousField = true;
+        const title = sport === 'hockey'
+          ? 'POND HOCKEY'
+          : sport === 'food'
+            ? (hud.speedBoostKind === 'pizza' ? 'PIZZA BOOST' : 'LOBSTER BOOST')
+            : 'STADIUM PULSE';
+        const sub = sport === 'hockey'
+          ? 'CAMPUS POND · 1.5× SPEED'
+          : sport === 'food'
+            ? `1.5× SPEED · ${Math.ceil(boostTimer)}s`
+            : 'MCGUIRK · 1.5× SPEED';
+        if (previousSport === sport && pulse === previousLevel && filled === previousSegments &&
+            count.textContent === title && handCount.textContent === sub) return;
+        previousSport = sport;
         previousLevel = pulse;
         meter.hidden = false;
         meter.classList.add('stadium-pulse');
-        meter.classList.toggle('unsteady', pulse > 85);
+        meter.classList.toggle('hockey', sport === 'hockey');
+        meter.classList.toggle('unsteady', sport !== 'food' && pulse > 85);
         bar.hidden = false;
-        bar.setAttribute('aria-label', 'Stadium pulse');
+        bar.setAttribute('aria-label', sport === 'hockey' ? 'Pond hockey momentum' : sport === 'food' ? 'Speed boost timer' : 'Stadium pulse');
         bar.setAttribute('aria-valuenow', String(pulse));
         if (filled !== previousSegments) {
           segments.forEach((segment, index) => segment.classList.toggle('filled', index < filled));
           previousSegments = filled;
         }
-        if (count.textContent !== 'STADIUM PULSE') count.textContent = 'STADIUM PULSE';
-        if (handCount.textContent !== 'MCGUIRK · 1.5× SPEED') handCount.textContent = 'MCGUIRK · 1.5× SPEED';
+        if (count.textContent !== title) count.textContent = title;
+        if (handCount.textContent !== sub) handCount.textContent = sub;
         handCount.hidden = false;
         return;
       }
 
       const carriedBeers = hud.carriedBeers ?? 0;
       const percent = Math.ceil(Math.max(0, Math.min(100, hud.drunkLevel)));
-      if (!previousField && percent === previousLevel && hud.beers === previousBeers && carriedBeers === previousCarried) return;
-      if (previousField) {
-        previousField = false;
-        meter.classList.remove('stadium-pulse');
+      if (previousSport === 'none' && percent === previousLevel && hud.beers === previousBeers && carriedBeers === previousCarried) return;
+      if (previousSport !== 'none') {
+        previousSport = 'none';
+        meter.classList.remove('stadium-pulse', 'hockey');
         bar.setAttribute('aria-label', 'Drunkenness');
       }
       previousLevel = percent;

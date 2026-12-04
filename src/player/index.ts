@@ -10,6 +10,13 @@ export interface PlayerState {
   velocity: { x: number; y: number; z: number };
   heading: number;
   mode: 'walk' | 'bike';
+  seated: boolean;
+  swimming: boolean;
+  onPondIce: boolean;
+  hasFootball: boolean;
+  hasLobster: boolean;
+  speedBoostTimer: number;
+  speedBoostKind: 'lobster' | 'pizza' | '';
   selectedCharacter: SelectableCharacterId;
   character: CharacterId;
   onFootballField: boolean;
@@ -25,6 +32,13 @@ export function createPlayerState(): PlayerState {
     velocity: { x: 0, y: 0, z: 0 },
     heading: 0,
     mode: 'walk',
+    seated: false,
+    swimming: false,
+    onPondIce: false,
+    hasFootball: false,
+    hasLobster: false,
+    speedBoostTimer: 0,
+    speedBoostKind: '',
     selectedCharacter: 'sam',
     character: 'sam',
     onFootballField: false,

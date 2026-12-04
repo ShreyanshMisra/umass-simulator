@@ -3,12 +3,18 @@ export interface AudioSystem {
   setMuted(muted: boolean): void;
   update(groundElevation: number, nearestFireDistance: number): void;
   playFootstep(): void;
+  playWaterSplash(): void;
   playFreewheel(): void;
   playGrabBeer(): void;
   playBottlePop(): void;
   playGulp(): void;
   playBreakerClunk(): void;
   playGooseHonk(distance: number): void;
+  playThrowWhoosh(): void;
+  playSlapshot(): void;
+  playBallSpike(): void;
+  playGoalPostClang(): void;
+  playCelebration(kind: 'football' | 'hockey'): void;
   dispose(): void;
 }
 
@@ -127,6 +133,7 @@ export function createSoundscape(): AudioSystem {
     },
     update,
     playFootstep() { effect(true, 1050 + Math.random() * 300, 180, 0.31, 0.13); },
+    playWaterSplash() { effect(true, 580 + Math.random() * 180, 190, 0.19, 0.16); },
     playFreewheel() {
       for (let i = 0; i < 4; i++) effect(true, 6300, 2500, 0.19, 0.014, i * 0.039);
     },
@@ -175,6 +182,37 @@ export function createSoundscape(): AudioSystem {
       // Classic two-syllable nasal Canada goose "ha-HONK".
       honk(0, 290, 355, 0.075, 0.11);
       honk(0.095, 420, 305, 0.16, 0.16);
+    },
+    playThrowWhoosh() {
+      effect(true, 1600, 420, 0.18, 0.14);
+    },
+    playSlapshot() {
+      effect(true, 3400, 520, 0.34, 0.09);
+      effect(false, 220, 75, 0.24, 0.08);
+    },
+    playBallSpike() {
+      effect(true, 620, 110, 0.38, 0.16);
+      effect(false, 145, 52, 0.32, 0.14);
+    },
+    playGoalPostClang() {
+      effect(false, 980, 920, 0.24, 0.26);
+      effect(false, 1470, 1420, 0.14, 0.20, 0.01);
+    },
+    playCelebration(kind: 'football' | 'hockey') {
+      if (kind === 'hockey') {
+        // Arena goal horn + triumphant chime
+        effect(false, 146.8, 145.0, 0.24, 0.55);
+        effect(false, 185.0, 184.0, 0.20, 0.55, 0.02);
+        effect(false, 523.25, 523.25, 0.12, 0.22, 0.12);
+        effect(false, 659.25, 659.25, 0.13, 0.28, 0.24);
+        effect(false, 783.99, 783.99, 0.15, 0.38, 0.36);
+      } else {
+        // Stadium crowd roar burst + touchdown triad fanfare
+        effect(true, 1400, 750, 0.22, 0.65);
+        effect(false, 440, 440, 0.12, 0.18, 0.05);
+        effect(false, 554.37, 554.37, 0.13, 0.22, 0.16);
+        effect(false, 659.25, 659.25, 0.16, 0.36, 0.28);
+      }
     },
     dispose() {
       disposed = true;

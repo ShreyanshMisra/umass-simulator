@@ -8,10 +8,20 @@ const skin = 0.002;
 /** Static footprint edges are shared across buckets. Ring winding is immaterial. */
 export class SpatialHash {
   private cells = new Map<string, Edge[]>();
+  private areas = new Map<string, Polygon[]>();
   constructor(
-    private polygons: Polygon[],
+    polygons: Polygon[],
     private boundary?: Point[],
   ) {
+    for (const polygon of polygons) {
+      const outer = polygon[0];
+      if (!outer?.length) continue;
+      const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
+      this.visit([Math.min(...xs),Math.min(...zs)], [Math.max(...xs),Math.max(...zs)], 0, key => {
+        const bucket = this.areas.get(key);
+        if (bucket) bucket.push(polygon); else this.areas.set(key,[polygon]);
+      });
+    }
     const rings = polygons.flat();
     if (boundary) rings.push(boundary);
     for (const ring of rings)
@@ -41,12 +51,13 @@ export class SpatialHash {
   }
   canStand(x: number, z: number, radius: number) {
     if (this.boundary && ringDistance(x, z, this.boundary) < radius) return false;
-    return !this.polygons.some(
-      ([outer, ...holes]) =>
-        outer &&
-        ringDistance(x, z, outer) >= -radius &&
-        !holes.some((ring) => ringDistance(x, z, ring) > radius),
-    );
+    let clear = true;
+    this.visit([x,z],[x,z],radius,key => {
+      if (!clear) return;
+      clear = !(this.areas.get(key) ?? []).some(([outer,...holes]) => outer &&
+        ringDistance(x,z,outer) >= -radius && !holes.some(ring => ringDistance(x,z,ring) > radius));
+    });
+    return clear;
   }
   hit(x: number, z: number, dx: number, dz: number, radius: number) {
     let t = 1,

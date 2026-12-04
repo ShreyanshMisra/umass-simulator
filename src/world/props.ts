@@ -6,6 +6,7 @@ import {
   Float32BufferAttribute,
   Group,
   InstancedMesh,
+  Matrix4,
   MeshLambertMaterial,
   Object3D,
   SphereGeometry,
@@ -91,6 +92,46 @@ function createBenchGeometry(): BufferGeometry {
     [new BoxGeometry(0.07, 0.38, 0.07), -0.68, 0.65, -0.20, '#27292c'],
     [new BoxGeometry(0.07, 0.38, 0.07), 0.68, 0.65, -0.20, '#27292c'],
   ]);
+}
+
+function carGeometry(style: number, distant = false) {
+  const length = [4.35, 4.55, 3.85][style]!;
+  const roof = [0.68, 0.88, 0.76][style]!;
+  const cabin = new BoxGeometry(1.76, roof, length * (style === 1 ? 0.74 : 0.58));
+  const vertices = cabin.getAttribute('position');
+  for (let i = 0; i < vertices.count; i++) if (vertices.getY(i) > 0) {
+    vertices.setX(i, vertices.getX(i) * 0.88);
+    vertices.setZ(i, vertices.getZ(i) * (style === 1 ? 0.86 : 0.72));
+  }
+  cabin.computeVertexNormals();
+  const parts: Parameters<typeof mergeColored>[0] = [
+    [new BoxGeometry(1.87, 0.68, length), 0, 0.60, 0, '#ffffff'],
+    [cabin, 0, 0.93 + roof / 2, 0.10, '#50616b'],
+    [new BoxGeometry(1.54, 0.07, length * (style === 1 ? 0.64 : 0.42)), 0, 0.94 + roof, 0.10, '#f5f5f5'],
+  ];
+  if (!distant) for (const side of [-1, 1]) {
+    for (const end of [-1, 1]) parts.push([
+      new CylinderGeometry(0.34, 0.34, 0.20, 8).rotateZ(Math.PI / 2),
+      side * 0.87, 0.34, end * length * 0.30, '#202024',
+    ]);
+    parts.push([new BoxGeometry(0.42, 0.18, 0.04), side * 0.66, 0.73, -length / 2, '#ffffdc'],
+      [new BoxGeometry(0.38, 0.16, 0.04), side * 0.68, 0.74, length / 2, '#df302d']);
+  }
+  return mergeColored(parts);
+}
+
+function lawnChairGeometry() {
+  const parts: Parameters<typeof mergeColored>[0] = [];
+  for (let i = -2; i <= 2; i++) {
+    parts.push([new BoxGeometry(0.12, 0.065, 0.59), i * 0.13, 0.43, 0.01, '#b52b36'],
+      [new BoxGeometry(0.12, 0.68 - Math.abs(i)*0.045, 0.065).rotateX(-0.21),
+        i * 0.13, 0.74, -0.34, '#c63240']);
+  }
+  for (const side of [-1, 1]) {
+    parts.push([new BoxGeometry(0.13, 0.065, 0.67), side * 0.38, 0.63, -0.01, '#d23c48']);
+    for (const end of [-1, 1]) parts.push([new BoxGeometry(0.075, 0.62, 0.075), side*0.35, 0.31, end*0.21, '#8d2530']);
+  }
+  return mergeColored(parts);
 }
 
 function createBikeRackGeometry(): BufferGeometry {
@@ -210,14 +251,78 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
     buildBatch('PVTA transit buses', createBusGeometry(), busPos, 0, true),
   ];
 
+  // Conversational pairs on Haigis Mall and the open grass bowl at Orchard Hill.
+  const chairs: [number, number, number][] = [
+    [66, 259, 2.85], [67.65, 258.8, -2.87],
+    // Pond banks, facing the water.
+    [-70,-71,1.3], [-70,-69,1.7], [62,-68,-1.4], [62,-70,-1.8],
+    [-32,2,2.6], [-30,2,2.95],
+    // Southwest Beach, in the grass between the courts and the road.
+    [-297,662,-1.6], [-297,664,-1.95], [-299,625,-1.05], [-298,627,-1.45],
+    // Lawns beside Campus Center.
+    [-98,-331,1.9], [-97,-329,2.25], [28,-318,-1.8], [28,-316.4,-2.15],
+    [617, -364, -1.1], [616.8, -362.2, -1.85],
+  ];
+  meshes.push(buildBatch('Campus lawn chairs', lawnChairGeometry(), chairs));
+  const seats = [...benchPos.map(([x,z,yaw]) => ({ x,z,yaw, y: ground(x,z)+0.47, name: 'Bench' })),
+    ...chairs.map(([x,z,yaw]) => ({ x,z,yaw, y: ground(x,z)+0.46, name: 'Lawn chair' }))];
+
+  const palette = ['#d8d7d0', '#828c93', '#64727c', '#425b72', '#a14c45', '#58675c', '#aca38e', '#464952'];
+  const vehicles = (data.zones.parkedCars ?? []).map(([x,z,yaw], i) => {
+    const hash = Math.imul(i + 1, 2654435761) >>> 0;
+    pose.position.set(x, ground(x,z) + 0.08, z);
+    pose.rotation.set(0,yaw,0);
+    pose.updateMatrix();
+    return { x,z, matrix: pose.matrix.clone(), color: new Color(palette[hash % palette.length]!),
+      style: (hash >>> 8) % 3 };
+  });
+  function carBatch(geometry: BufferGeometry, count: number) {
+    const mesh = new InstancedMesh(geometry, material, Math.max(1,count));
+    mesh.name = 'Parked cars';
+    mesh.count = 0;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    return mesh;
+  }
+  const carMeshes = [0,1,2].map(i => carBatch(carGeometry(i), vehicles.filter(v => v.style === i).length));
+  const distant = carBatch(carGeometry(0, true), vehicles.length);
+  const vehicleObstacles: Polygon[] = vehicles.map(v => {
+    const point = new Vector3();
+    const half = [4.35,4.55,3.85][v.style]! / 2;
+    return [[[-0.94,-half], [0.94,-half], [0.94,half], [-0.94,half]].map(([x,z]): Point => {
+      point.set(x!,0,z!).applyMatrix4(v.matrix);
+      return [point.x,point.z];
+    })];
+  });
+  function instance(mesh: InstancedMesh, matrix: Matrix4, color: Color) {
+    mesh.setColorAt(mesh.count, color);
+    mesh.setMatrixAt(mesh.count++, matrix);
+  }
+  let lastX = Infinity, lastZ = Infinity, lastRadius = -1;
   return {
-    group,
+    group, seats, vehicleObstacles,
     update(cameraPosition: Vector3, detailScale = 1) {
-      const show = cameraPosition.y <= 115 && detailScale >= 0.45;
-      group.visible = show;
+      const overview = cameraPosition.y > 115;
+      for (const mesh of meshes) mesh.visible = !overview;
+      const radius = overview ? 0 : 145 * detailScale;
+      if (radius === lastRadius && Math.hypot(cameraPosition.x-lastX,cameraPosition.z-lastZ) < 20) return;
+      lastX = cameraPosition.x; lastZ = cameraPosition.z; lastRadius = radius;
+      const batches = [...carMeshes, distant];
+      batches.forEach(m => { m.count = 0; });
+      for (const v of vehicles) {
+        const d2 = (v.x-lastX)**2 + (v.z-lastZ)**2;
+        if (!overview && d2 > 540**2) continue;
+        instance(d2 < radius**2 ? carMeshes[v.style]! : distant, v.matrix, v.color);
+      }
+      for (const mesh of batches) {
+        mesh.visible = mesh.count > 0;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
     },
     dispose() {
-      meshes.forEach(m => { m.geometry.dispose(); m.dispose(); });
+      [...meshes, ...carMeshes, distant].forEach(m => { m.geometry.dispose(); m.dispose(); });
       material.dispose();
       group.clear();
     },

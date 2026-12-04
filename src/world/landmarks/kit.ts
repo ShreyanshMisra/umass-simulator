@@ -180,6 +180,13 @@ export class LandmarkKit {
   readonly decals = new Layer();
   readonly markers: LandmarkMarker[] = [];
   readonly solids: Ring[] = [];
+  readonly seats: { x: number; y: number; z: number; yaw: number }[] = [];
+
+  seat(x: number, y: number, z: number, yaw: number) {
+    const p = new Vector3(x,y,z).applyMatrix4(this.matrix);
+    const dir = new Vector3(Math.sin(yaw),0,Math.cos(yaw)).transformDirection(this.matrix);
+    this.seats.push({ x:p.x, y:p.y, z:p.z, yaw:Math.atan2(dir.x,dir.z) });
+  }
   private matrix = new Matrix4();
   private normalMatrix = new Matrix3();
 

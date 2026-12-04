@@ -112,9 +112,12 @@ function createCoolerGeometry(): BufferGeometry {
 }
 
 export interface SecondaryPrompt {
+  holdToCharge?: boolean;
   action: string;
   detail: string;
   trigger: () => void;
+  availableWithBeer?: boolean;
+  progress?: number;
 }
 
 export interface BarStatsHooks {
@@ -277,14 +280,18 @@ export function createBarInteractions(
     eDrinkActive = false;
     eConsumedByGrab = false;
     eFinishedThisHold = false;
-    if (near) {
+    const extra = secondaryInteract?.();
+    if (extra?.availableWithBeer) {
+      extra.trigger();
+      eConsumedByGrab = true;
+    } else if (near) {
       // Empty hands grab right away; holding beers lets a quick tap grab more or a hold chug.
       if (state.carriedBeers === 0) {
         grabFrom(near);
         eConsumedByGrab = true;
       }
-    } else if (secondaryInteract?.() && state.carriedBeers === 0) {
-      secondaryInteract()!.trigger();
+    } else if (extra && state.carriedBeers === 0) {
+      extra.trigger();
       eConsumedByGrab = true;
     } else if (state.carriedBeers > 0) {
       eDrinkActive = true;
@@ -311,8 +318,10 @@ export function createBarInteractions(
   window.addEventListener('blur', cancelHold);
 
   function promptAction() {
-    if (near) grabFrom(near);
-    else if (secondaryInteract?.() && state.carriedBeers === 0) secondaryInteract()!.trigger();
+    const extra = secondaryInteract?.();
+    if (extra?.availableWithBeer) extra.trigger();
+    else if (near) grabFrom(near);
+    else if (extra && state.carriedBeers === 0) extra.trigger();
     else if (state.carriedBeers > 0) startDrinkNow();
   }
 
@@ -403,15 +412,17 @@ export function createBarInteractions(
     });
 
     if (blackoutClock >= 0) return;
-    const extra = !near ? secondaryInteract?.() : undefined;
+    const extra = secondaryInteract?.();
     if ((eDrinkActive || autoDrinking) && state.carriedBeers > 0) {
       overlay.showPrompt('Drinking Beer', `${state.carriedBeers} in hand`, drinkClock);
+    } else if (extra?.availableWithBeer) {
+      overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0, extra.holdToCharge ?? false);
     } else if (near) {
       const action = overlay.touch ? 'Grab Beer' : state.carriedBeers > 0 ? '[E] Grab / Hold Drink' : '[E] Grab Beer';
       const detail = state.carriedBeers > 0 ? `${near.name} (${state.carriedBeers} in hand)` : near.name;
       overlay.showPrompt(action, detail, 0);
     } else if (extra && state.carriedBeers === 0) {
-      overlay.showPrompt(extra.action, extra.detail, 0);
+      overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0, extra.holdToCharge ?? false);
     } else if (state.carriedBeers > 0) {
       const action = overlay.touch ? 'Drink Beer' : 'Hold [E] Drink Beer';
       overlay.showPrompt(action, `${state.carriedBeers} in hand`, 0);

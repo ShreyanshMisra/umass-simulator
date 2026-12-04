@@ -42,7 +42,7 @@ const CHARACTERS: {
     id: 'makar',
     name: 'Cale Makar #16',
     desc: 'White #16 MAKAR jersey, maroon helmet, stick & ice skates',
-    perk: 'Ability: Skate Glide + Ice Trail',
+    perk: 'Ability: Pond Hockey Skating + Ice Trail',
     swatches: ['#f3f2ee', '#7d161a', '#a8e6ff'],
   },
   {
@@ -61,7 +61,8 @@ const CONTROLS: [string, string][] = [
   ['Drag Mouse', 'Orbit Camera'],
   ['B', 'Bike (Hold S to Reverse Slowly)'],
   ['V', 'First / Third-Person View'],
-  ['E', 'Beer Cooler · Stadium Lights · Overlook Lift'],
+  ['E', 'Beer · NPCs / Food · Sports · Lights · Sit'],
+  ['F / Right-Click', 'Hold & Release to Throw Football / Shoot Puck'],
   ['M', 'Campus Map, Viewpoints & Share Link'],
   ['P', 'Save Postcard PNG Snapshot'],
   ['T / Q / N / R', 'Time · Quality · Audio · 9:16 Frame'],

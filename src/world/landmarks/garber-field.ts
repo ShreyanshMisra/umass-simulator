@@ -56,6 +56,7 @@ const build: LandmarkBuilder = (kit, site) => {
   // Keep the east gate opposite midfield open between the team benches.
   for (const z of [-19,19]) {
     const y = ground(30,z);
+    for (const dz of [-2.5,0,2.5]) kit.seat(29.8,y+0.61,z+dz,-Math.PI/2);
     kit.box([29.5,y+0.43,z-4],[30.2,y+0.61,z+4],silver);
     kit.box([30.1,y+0.61,z-4],[30.24,y+1.0,z+4],maroon);
     for (const foot of [-3,3]) kit.box([29.65,y-.2,z+foot],[30.1,y+.43,z+foot+.2],iron);

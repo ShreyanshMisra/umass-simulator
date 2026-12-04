@@ -18,9 +18,12 @@ interface Particle {
   color: Color;
 }
 
-const POOL_SIZE = 64;
+const POOL_SIZE = 128;
 const ICE_COLORS = ['#e6f8ff', '#a8e6ff', '#cff1ff', '#7ed4fa'];
+const POND_ICE_COLORS = ['#ddf4ff', '#b9eaff', '#eefaff', '#9edbf8'];
+const WATER_FOAM_COLORS = ['#e8f8fc', '#c7ebf5', '#b0dfee'];
 const BURST_COLORS = ['#881c1c', '#f4ebd9', '#ffde21', '#b42a2a'];
+const HOCKEY_CELEBRATE_COLORS = ['#881c1c', '#ffffff', '#a8e6ff', '#ffde21'];
 
 /**
  * Pooled world-space particle trail for Cale Makar's temporary skate ice marks
@@ -53,6 +56,8 @@ export function createPlayerTrail() {
   }));
   let cursor = 0;
   let iceTimer = 0;
+  let pondWakeTimer = 0;
+  let rippleTimer = 0;
   let sideFlip = 1;
   const pose = new Object3D();
 
@@ -108,6 +113,78 @@ export function createPlayerTrail() {
     });
   }
 
+  function emitPondIceWake(dt: number, x: number, y: number, z: number, heading: number, speed: number) {
+    if (speed < 0.45) {
+      pondWakeTimer = 0;
+      return;
+    }
+    pondWakeTimer += dt * Math.min(2.2, speed / 3.2);
+    if (pondWakeTimer < 0.09) return;
+    pondWakeTimer = 0;
+    const fx = Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const rx = Math.cos(heading);
+    const rz = Math.sin(heading);
+    const hex = POND_ICE_COLORS[cursor % POND_ICE_COLORS.length]!;
+    const side = (cursor % 2 === 0 ? 1 : -1) * (0.22 + (cursor % 3) * 0.12);
+    spawn({
+      life: 1.25,
+      x: x + rx * side - fx * 0.28,
+      y: y + 0.014,
+      z: z + rz * side - fz * 0.28,
+      vx: rx * side * 0.18 - fx * 0.08,
+      vy: 0,
+      vz: rz * side * 0.18 - fz * 0.08,
+      yaw: -heading + ((cursor % 5) - 2) * 0.42,
+      sx: 0.14 + (cursor % 3) * 0.05,
+      sy: 0.018,
+      sz: 0.36 + (cursor % 2) * 0.14,
+      color: new Color(hex),
+    });
+  }
+
+  function emitWaterRipple(dt: number, x: number, y: number, z: number, heading: number, speed: number) {
+    rippleTimer += dt * (0.7 + Math.min(2.6, speed / 1.8));
+    if (rippleTimer < 0.14) return;
+    rippleTimer = 0;
+    const rx = Math.cos(heading);
+    const rz = Math.sin(heading);
+    const fx = Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const side = (cursor % 2 === 0 ? 1 : -1) * (0.28 + (cursor % 3) * 0.08);
+    const hex = WATER_FOAM_COLORS[cursor % WATER_FOAM_COLORS.length]!;
+    spawn({
+      life: 0.65,
+      x: x + rx * side - fx * 0.15,
+      y: y + 0.02,
+      z: z + rz * side - fz * 0.15,
+      vx: rx * side * 0.75 - fx * 0.25,
+      vy: 0,
+      vz: rz * side * 0.75 - fz * 0.25,
+      yaw: -heading,
+      sx: 0.16,
+      sy: 0.022,
+      sz: 0.22,
+      color: new Color(hex),
+    });
+    if (speed > 0.6) {
+      spawn({
+        life: 0.36,
+        x: x + fx * 0.25,
+        y: y + 0.06,
+        z: z + fz * 0.25,
+        vx: rx * side * 1.1,
+        vy: 0.95,
+        vz: rz * side * 1.1,
+        yaw: heading,
+        sx: 0.055,
+        sy: 0.055,
+        sz: 0.055,
+        color: new Color('#ffffff'),
+      });
+    }
+  }
+
   function emitSuitBurst(x: number, y: number, z: number) {
     for (let i = 0; i < 20; i++) {
       const a = (i / 20) * Math.PI * 2;
@@ -125,6 +202,50 @@ export function createPlayerTrail() {
         sy: 0.09,
         sz: 0.14,
         color: new Color(BURST_COLORS[i % BURST_COLORS.length]!),
+      });
+    }
+  }
+
+  function emitCelebrationBurst(x: number, y: number, z: number, kind: 'football' | 'hockey') {
+    const palette = kind === 'hockey' ? HOCKEY_CELEBRATE_COLORS : BURST_COLORS;
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2 + (i % 3) * 0.18;
+      const spd = 2.4 + (i % 5) * 0.95;
+      spawn({
+        life: 0.95 + (i % 4) * 0.14,
+        x: x + Math.cos(a) * 0.25,
+        y: y + 0.5 + (i % 3) * 0.25,
+        z: z + Math.sin(a) * 0.25,
+        vx: Math.cos(a) * spd,
+        vy: 3.4 + (i % 4) * 1.15,
+        vz: Math.sin(a) * spd,
+        yaw: a,
+        sx: 0.11,
+        sy: 0.11,
+        sz: 0.18,
+        color: new Color(palette[i % palette.length]!),
+      });
+    }
+  }
+
+  function emitLobsterSplat(x: number, y: number, z: number) {
+    const colors = ['#d9381e', '#ec5b38', '#f4ebd9'];
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const spd = 1.4 + (i % 3) * 0.7;
+      spawn({
+        life: 0.45 + (i % 3) * 0.06,
+        x,
+        y: y + 0.08,
+        z,
+        vx: Math.cos(a) * spd,
+        vy: 1.6 + (i % 3) * 0.65,
+        vz: Math.sin(a) * spd,
+        yaw: a,
+        sx: 0.08,
+        sy: 0.08,
+        sz: 0.11,
+        color: new Color(colors[i % colors.length]!),
       });
     }
   }
@@ -159,7 +280,11 @@ export function createPlayerTrail() {
   return {
     mesh,
     emitIceStep,
+    emitPondIceWake,
+    emitWaterRipple,
     emitSuitBurst,
+    emitCelebrationBurst,
+    emitLobsterSplat,
     update,
     dispose() {
       mesh.dispose();

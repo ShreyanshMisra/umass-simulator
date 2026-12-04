@@ -29,48 +29,25 @@ interface WallSeg {
   ax: number; az: number;
   bx: number; bz: number;
   minY: number; maxY: number;
+  ay: number; by: number; cy: number; ct: number;
 }
 
-/** Footprints whose outer rings represent walkable plazas, raised decks, or road underpasses once their hero loads. */
-const WALKABLE_RELEASE_IDS = new Set([
-  'du-bois',
-  'campus-center',
-  'fine-arts-center',
-  'conte',
-  'campus-pond',
-]);
-
-/** Which footprints of a walkable-release landmark remain solid 2D interior blockers for clearSpot/canStand. */
-const SOLID_SUBSET_BY_LANDMARK: Partial<Record<string, ReadonlySet<string>>> = {
-  'du-bois': new Set(['way/40694454']), // Tower stays solid; relation/4054634 outer is walkable plaza (hole added separately).
-  'campus-center': new Set(['relation/20697676', 'relation/20697676#1', 'relation/20697676#2']), // Lobby & stair shafts; podium & lifted slab open.
-  'fine-arts-center': new Set(), // Handled by solidPolys (north concert hall clip + lobbies) so under-bridge breezeway opens.
-  'conte': new Set(), // Handled by solidPolys (west pier + ground east + rear high-bay) so road underpass opens.
-  'campus-pond': new Set(['pond-aerator-n', 'pond-aerator-s']), // Steps & wood deck walkable.
-};
-
-function pointInTriXZ(
-  px: number, pz: number,
-  ax: number, az: number,
-  bx: number, bz: number,
-  cx: number, cz: number,
-): { inside: boolean; yFactor?: never } | null {
-  const v0x = cx - ax, v0z = cz - az;
-  const v1x = bx - ax, v1z = bz - az;
-  const v2x = px - ax, v2z = pz - az;
-  const dot00 = v0x * v0x + v0z * v0z;
-  const dot01 = v0x * v1x + v0z * v1z;
-  const dot02 = v0x * v2x + v0z * v2z;
-  const dot11 = v1x * v1x + v1z * v1z;
-  const dot12 = v1x * v2x + v1z * v2z;
-  const denom = dot00 * dot11 - dot01 * dot01;
-  if (Math.abs(denom) < 1e-8) return null;
-  const inv = 1 / denom;
-  const u = (dot11 * dot02 - dot01 * dot12) * inv;
-  const v = (dot00 * dot12 - dot01 * dot02) * inv;
-  // Small barycentric slack avoids flickering on seam edges between touching steps/slabs.
-  if (u >= -0.015 && v >= -0.015 && u + v <= 1.015) return { inside: true };
-  return null;
+/** Horizontal interval actually occupied by this face at the player's height. */
+function wallAtHeight(seg: WallSeg, lo: number, hi: number) {
+  if (seg.maxY <= lo || seg.minY >= hi) return;
+  if (seg.minY >= lo && seg.maxY <= hi) return seg;
+  let left = Infinity, right = -Infinity;
+  function edge(t0: number, y0: number, t1: number, y1: number) {
+    if (y0 >= lo && y0 <= hi) { left = Math.min(left,t0); right = Math.max(right,t0); }
+    for (const y of [lo, hi]) if ((y-y0)*(y-y1) < 0) {
+      const t = t0 + (t1-t0)*(y-y0)/(y1-y0);
+      left = Math.min(left,t); right = Math.max(right,t);
+    }
+  }
+  edge(0,seg.ay,1,seg.by); edge(1,seg.by,seg.ct,seg.cy); edge(seg.ct,seg.cy,0,seg.ay);
+  if (right <= left) return;
+  const dx = seg.bx-seg.ax, dz = seg.bz-seg.az;
+  return { ax: seg.ax+left*dx, az: seg.az+left*dz, bx: seg.ax+right*dx, bz: seg.az+right*dz };
 }
 
 function evalTriY(
@@ -116,11 +93,8 @@ export class LandmarkPhysics {
   constructor(zones: ZonesData) {
     const fpById = new Map(zones.landmarkFootprints.map(f => [f.id, f]));
 
-    // While lazy landmark builders load, preserve raw reserved footprints as fallbacks.
-    // Once each walkable-release landmark builds, its fallback is dropped in favor of
-    // its true 2.5D floor triangles + wall segments + solid interior cores.
+    // Stand-ins keep their footprint collision until the corresponding model loads.
     for (const anchor of zones.landmarks) {
-      if (!WALKABLE_RELEASE_IDS.has(anchor.id)) continue;
       const polys: Polygon[] = [];
       for (const fid of anchor.footprintIds) {
         const fp = fpById.get(fid);
@@ -135,28 +109,6 @@ export class LandmarkPhysics {
       for (const hole of duboisPodium.polygon.slice(1)) this.extraSolidPolys.push([hole]);
     }
     this.extraSolid = new SpatialHash(this.extraSolidPolys);
-  }
-
-  /** Build base 2D SpatialHash polygons for static buildings + non-walkable landmark solids. */
-  static solidBasePolygons(zones: ZonesData): Polygon[] {
-    const out: Polygon[] = [];
-    const fpById = new Map(zones.landmarkFootprints.map(f => [f.id, f]));
-    const handled = new Set<string>();
-
-    for (const anchor of zones.landmarks) {
-      if (!WALKABLE_RELEASE_IDS.has(anchor.id)) continue;
-      const keep = SOLID_SUBSET_BY_LANDMARK[anchor.id]!;
-      for (const fid of anchor.footprintIds) {
-        handled.add(fid);
-        if (!keep.has(fid)) continue;
-        const fp = fpById.get(fid);
-        if (fp) out.push(fp.polygon);
-      }
-    }
-    for (const fp of zones.landmarkFootprints) {
-      if (!handled.has(fp.id)) out.push(fp.polygon);
-    }
-    return out;
   }
 
   private visitBounds(minX: number, minZ: number, maxX: number, maxZ: number, fn: (key: string) => void) {
@@ -213,26 +165,11 @@ export class LandmarkPhysics {
     const normMat = new Matrix3().getNormalMatrix(matrix);
     const v0 = new Vector3(), v1 = new Vector3(), v2 = new Vector3();
     const n0 = new Vector3(), n1 = new Vector3(), n2 = new Vector3();
-    const segMap = new Map<string, WallSeg>();
-
-    const recordWall = (p: Vector3, q: Vector3, minY: number, maxY: number) => {
-      if (maxY - minY < 0.02) return;
-      const len = Math.hypot(q.x - p.x, q.z - p.z);
-      if (len < 0.02) return;
-      const qx0 = Math.round(p.x * 20), qz0 = Math.round(p.z * 20);
-      const qx1 = Math.round(q.x * 20), qz1 = Math.round(q.z * 20);
-      if (qx0 === qx1 && qz0 === qz1) return;
-      const swap = qx0 > qx1 || (qx0 === qx1 && qz0 > qz1);
-      const ax = swap ? q.x : p.x, az = swap ? q.z : p.z;
-      const bx = swap ? p.x : q.x, bz = swap ? p.z : q.z;
-      const key = swap ? `${qx1},${qz1}|${qx0},${qz0}` : `${qx0},${qz0}|${qx1},${qz1}`;
-      const prev = segMap.get(key);
-      if (prev) {
-        if (minY < prev.minY) prev.minY = minY;
-        if (maxY > prev.maxY) prev.maxY = maxY;
-      } else {
-        segMap.set(key, { ax, az, bx, bz, minY, maxY });
-      }
+    const recordWall = (a: Vector3, b: Vector3, c: Vector3, minY: number, maxY: number) => {
+      const dx = b.x-a.x, dz = b.z-a.z, length2 = dx*dx+dz*dz;
+      if (length2 < 0.0004 || maxY-minY < 0.02) return;
+      const ct = Math.max(0, Math.min(1, ((c.x-a.x)*dx+(c.z-a.z)*dz)/length2));
+      this.insertWall({ ax: a.x, az: a.z, bx: b.x, bz: b.z, ay: a.y, by: b.y, cy: c.y, ct, minY, maxY });
     };
 
     const addWallTri = (a: Vector3, b: Vector3, c: Vector3) => {
@@ -241,9 +178,9 @@ export class LandmarkPhysics {
       const dab = Math.hypot(b.x - a.x, b.z - a.z);
       const dbc = Math.hypot(c.x - b.x, c.z - b.z);
       const dca = Math.hypot(a.x - c.x, a.z - c.z);
-      if (dab >= dbc && dab >= dca) recordWall(a, b, minY, maxY);
-      else if (dbc >= dca) recordWall(b, c, minY, maxY);
-      else recordWall(c, a, minY, maxY);
+      if (dab >= dbc && dab >= dca) recordWall(a, b, c, minY, maxY);
+      else if (dbc >= dca) recordWall(b, c, a, minY, maxY);
+      else recordWall(c, a, b, minY, maxY);
     };
 
     if (surfaces) {
@@ -263,8 +200,8 @@ export class LandmarkPhysics {
         const vi = (i / 9) * 6;
         const tile = surf ? Math.round(surf[vi]!) : -1;
 
+        if (tile === FOLIAGE_TILE) continue;
         if (ny >= 0.65) {
-          if (tile === FOLIAGE_TILE) continue;
           const e1x = v1.x - v0.x, e1z = v1.z - v0.z;
           const e2x = v2.x - v0.x, e2z = v2.z - v0.z;
           const area = 0.5 * Math.abs(e1x * e2z - e1z * e2x);
@@ -297,7 +234,7 @@ export class LandmarkPhysics {
       }
     }
 
-    for (const seg of segMap.values()) this.insertWall(seg);
+
   }
 
   /** Sample effective ground elevation at `(x, z)` considering terrain and walkable landmark floors/steps. */
@@ -348,10 +285,11 @@ export class LandmarkPhysics {
     this.visitBounds(minX, minZ, maxX, maxZ, (key) => {
       const segs = this.wallCells.get(key);
       if (!segs) return;
-      for (const seg of segs) {
-        if (seen.has(seg)) continue;
-        seen.add(seg);
-        if (seg.maxY <= yLo || seg.minY >= yHi) continue;
+      for (const face of segs) {
+        if (seen.has(face)) continue;
+        seen.add(face);
+        const seg = wallAtHeight(face,yLo,yHi);
+        if (!seg) continue;
 
         const ex = seg.bx - seg.ax, ez = seg.bz - seg.az;
         const length = Math.hypot(ex, ez);
@@ -376,7 +314,7 @@ export class LandmarkPhysics {
       }
     });
 
-    // Include any pending fallback polygon colliders for walkable-release landmarks still loading.
+    // Include any pending fallback polygon colliders for landmarks still loading.
     for (const fb of this.pendingFallbacks.values()) {
       const hit = fb.hit(x, z, dx, dz, radius);
       record(hit.t, hit.nx, hit.nz);
@@ -394,20 +332,24 @@ export class LandmarkPhysics {
       if (!fb.canStand(x, z, radius)) return false;
     }
     const yLo = footY + LANDMARK_STEP_UP, yHi = footY + PLAYER_HEAD_HEIGHT;
-    const key = `${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`;
-    const segs = this.wallCells.get(key);
-    if (segs) {
-      const r2 = radius * radius;
-      for (const seg of segs) {
-        if (seg.maxY <= yLo || seg.minY >= yHi) continue;
+    const r2 = radius * radius;
+    let clear = true;
+    this.visitBounds(x - radius, z - radius, x + radius, z + radius, key => {
+      if (!clear) return;
+      for (const face of this.wallCells.get(key) ?? []) {
+        const seg = wallAtHeight(face,yLo,yHi);
+        if (!seg) continue;
         const ex = seg.bx - seg.ax, ez = seg.bz - seg.az;
         const len2 = ex * ex + ez * ez;
         const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - seg.ax) * ex + (z - seg.az) * ez) / len2)) : 0;
         const dx = x - seg.ax - t * ex, dz = z - seg.az - t * ez;
-        if (dx * dx + dz * dz < r2) return false;
+        if (dx * dx + dz * dz < r2) {
+          clear = false;
+          return;
+        }
       }
-    }
-    return true;
+    });
+    return clear;
   }
 
   /** Combined slide resolver against static base obstacles, pond (unless elevated over water), and landmark walls. */
@@ -421,8 +363,9 @@ export class LandmarkPhysics {
     baseObstacles: SpatialHash,
     pondObstacles?: SpatialHash,
     onElevatedDeck = false,
+    airborne = false,
   ): Point {
-    const yLo = footY + LANDMARK_STEP_UP;
+    const yLo = footY + (airborne ? 0 : LANDMARK_STEP_UP);
     const yHi = footY + PLAYER_HEAD_HEIGHT;
 
     for (let i = 0; i < 4 && Math.hypot(dx, dz) > 1e-7; i++) {
@@ -445,5 +388,3 @@ export class LandmarkPhysics {
     return [x, z];
   }
 }
-
-void pointInTriXZ;

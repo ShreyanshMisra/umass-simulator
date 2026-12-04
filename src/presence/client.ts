@@ -103,6 +103,14 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
       }
       avatars?.end();
     },
+    hitPlayer(x: number, y: number, z: number) {
+      for (const { current } of tracks.values()) {
+        if (y >= current.y && y <= current.y + 2.1 && (x - current.x) ** 2 + (z - current.z) ** 2 < 0.72 ** 2) {
+          return true;
+        }
+      }
+      return false;
+    },
     dispose,
   };
 }

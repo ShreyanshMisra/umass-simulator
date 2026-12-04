@@ -18,11 +18,12 @@ interface Particle {
   color: Color;
 }
 
-const POOL_SIZE = 96;
+const POOL_SIZE = 128;
 const ICE_COLORS = ['#e6f8ff', '#a8e6ff', '#cff1ff', '#7ed4fa'];
 const POND_ICE_COLORS = ['#ddf4ff', '#b9eaff', '#eefaff', '#9edbf8'];
 const WATER_FOAM_COLORS = ['#e8f8fc', '#c7ebf5', '#b0dfee'];
 const BURST_COLORS = ['#881c1c', '#f4ebd9', '#ffde21', '#b42a2a'];
+const HOCKEY_CELEBRATE_COLORS = ['#881c1c', '#ffffff', '#a8e6ff', '#ffde21'];
 
 /**
  * Pooled world-space particle trail for Cale Makar's temporary skate ice marks
@@ -205,6 +206,50 @@ export function createPlayerTrail() {
     }
   }
 
+  function emitCelebrationBurst(x: number, y: number, z: number, kind: 'football' | 'hockey') {
+    const palette = kind === 'hockey' ? HOCKEY_CELEBRATE_COLORS : BURST_COLORS;
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2 + (i % 3) * 0.18;
+      const spd = 2.4 + (i % 5) * 0.95;
+      spawn({
+        life: 0.95 + (i % 4) * 0.14,
+        x: x + Math.cos(a) * 0.25,
+        y: y + 0.5 + (i % 3) * 0.25,
+        z: z + Math.sin(a) * 0.25,
+        vx: Math.cos(a) * spd,
+        vy: 3.4 + (i % 4) * 1.15,
+        vz: Math.sin(a) * spd,
+        yaw: a,
+        sx: 0.11,
+        sy: 0.11,
+        sz: 0.18,
+        color: new Color(palette[i % palette.length]!),
+      });
+    }
+  }
+
+  function emitLobsterSplat(x: number, y: number, z: number) {
+    const colors = ['#d9381e', '#ec5b38', '#f4ebd9'];
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      const spd = 1.4 + (i % 3) * 0.7;
+      spawn({
+        life: 0.45 + (i % 3) * 0.06,
+        x,
+        y: y + 0.08,
+        z,
+        vx: Math.cos(a) * spd,
+        vy: 1.6 + (i % 3) * 0.65,
+        vz: Math.sin(a) * spd,
+        yaw: a,
+        sx: 0.08,
+        sy: 0.08,
+        sz: 0.11,
+        color: new Color(colors[i % colors.length]!),
+      });
+    }
+  }
+
   function update(dt: number) {
     let n = 0;
     for (const p of pool) {
@@ -238,6 +283,8 @@ export function createPlayerTrail() {
     emitPondIceWake,
     emitWaterRipple,
     emitSuitBurst,
+    emitCelebrationBurst,
+    emitLobsterSplat,
     update,
     dispose() {
       mesh.dispose();

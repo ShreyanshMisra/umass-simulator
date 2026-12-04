@@ -47,9 +47,17 @@ export interface AvatarPoseInput {
   grabAnim?: number;
   drinkAnim?: number;
   drinkFinish?: number;
+  hasFootball?: boolean;
+  hasLobster?: boolean;
+  throwCharge?: number;
+  throwRelease?: number;
+  spikeAnim?: number;
+  shotCharge?: number;
+  shotRelease?: number;
+  hasPuck?: boolean;
 }
 
-type PartBucket = CharacterId | 'bike' | 'beer' | 'stick' | 'puck';
+type PartBucket = CharacterId | 'bike' | 'beer' | 'stick' | 'puck' | 'footballBall' | 'lobsterItem';
 
 /**
  * Playable UMass characters (Sam the Minuteman, Cale Makar #16, Cady Coleman EMU,
@@ -72,12 +80,14 @@ export function createAvatar() {
   const forearms = [new Group(), new Group()];
   const beerPivot = new Group();
   const stickPivot = new Group();
+  const ballPivot = new Group();
+  const lobsterPivot = new Group();
 
   root.add(body, bike);
   body.add(torso, ...legs);
   torso.add(headGroup, ...arms);
   arms.forEach((a, i) => a.add(forearms[i]!));
-  forearms[1]!.add(beerPivot, stickPivot);
+  forearms[1]!.add(beerPivot, stickPivot, ballPivot, lobsterPivot);
   legs.forEach((l, i) => l.add(shins[i]!));
 
   bike.add(bars, wheels[0]!);
@@ -490,7 +500,7 @@ export function createAvatar() {
   }
 
   // =========================================================================
-  // 5) SHARED BEER BOTTLE & COMMUTER BICYCLE
+  // 5) SHARED BEER BOTTLE, HELD FOOTBALL & COMMUTER BICYCLE
   // =========================================================================
   {
     const { piece } = addBuilder('beer');
@@ -501,6 +511,26 @@ export function createAvatar() {
     piece(beerPivot, 0, '#8c4814', 0, 0.062, 0, 0.032, 0.038, 0.032);
     piece(beerPivot, 1, '#9e541a', 0, 0.102, 0, 0.013, 0.072, 0.013);
     piece(beerPivot, 1, '#d4a240', 0, 0.141, 0, 0.0155, 0.012, 0.0155);
+  }
+  {
+    const { piece } = addBuilder('footballBall');
+    ballPivot.position.set(0, -forearmLen - 0.04, -0.035);
+    piece(ballPivot, 0, '#7c3f1c', 0, 0, -0.05, 0.095, 0.095, 0.165);
+    piece(ballPivot, 3, '#f3eee4', 0, 0.078, -0.05, 0.018, 0.024, 0.095); // white laces spine
+    for (const lz of [-0.08, -0.05, -0.02]) {
+      piece(ballPivot, 3, '#f3eee4', 0, 0.082, lz, 0.044, 0.014, 0.010);
+    }
+  }
+  {
+    const { piece } = addBuilder('lobsterItem');
+    lobsterPivot.position.set(0, -forearmLen - 0.04, -0.035);
+    // Bright boiled New England lobster body, tail fan, two claws & eyes
+    piece(lobsterPivot, 0, '#d9381e', 0, 0, -0.05, 0.065, 0.052, 0.145);
+    piece(lobsterPivot, 3, '#c42c16', 0, -0.005, 0.095, 0.105, 0.024, 0.065); // tail fan
+    piece(lobsterPivot, 0, '#eb4c2a', -0.068, 0.01, -0.17, 0.036, 0.028, 0.075).rotation.y = 0.25;
+    piece(lobsterPivot, 0, '#eb4c2a', 0.068, 0.01, -0.17, 0.036, 0.028, 0.075).rotation.y = -0.25;
+    piece(lobsterPivot, 0, '#18181a', -0.024, 0.035, -0.15, 0.012, 0.012, 0.012);
+    piece(lobsterPivot, 0, '#18181a', 0.024, 0.035, -0.15, 0.012, 0.012, 0.012);
   }
 
   const crank = new Group();
@@ -636,6 +666,8 @@ export function createAvatar() {
   let previousMode: boolean | undefined;
   let previousBeer: boolean | undefined;
   let previousPuck: boolean | undefined;
+  let previousBall: boolean | undefined;
+  let previousLobster: boolean | undefined;
   let previousChar: CharacterId | undefined;
   let colorDirty = true;
   let iceBlend = 0;
@@ -685,9 +717,18 @@ export function createAvatar() {
     const grab = Math.max(0, Math.min(1, input.grabAnim ?? 0));
     const drink = Math.max(0, Math.min(1, input.drinkAnim ?? 0));
     const finish = Math.max(0, Math.min(1, input.drinkFinish ?? 0));
-    const showBeer = !swimming && (hasBeer || (grab > 0.22 && grab < 1) || drink > 0);
-    const showStick = character === 'makar' && !riding && !showBeer && !swimming;
-    const showPuck = onPondIce && showStick;
+    const throwCharge = Math.max(0, Math.min(1, input.throwCharge ?? 0));
+    const throwRelease = Math.max(0, Math.min(1, input.throwRelease ?? 0));
+    const spikeAnim = Math.max(0, Math.min(1, input.spikeAnim ?? 0));
+    const shotCharge = Math.max(0, Math.min(1, input.shotCharge ?? 0));
+    const shotRelease = Math.max(0, Math.min(1, input.shotRelease ?? 0));
+    const hasFootball = Boolean(input.hasFootball);
+    const hasLobster = Boolean(input.hasLobster);
+    const showBall = !swimming && !riding && !input.seated && (hasFootball || (spikeAnim > 0 && spikeAnim < 0.72));
+    const showLobster = !swimming && !riding && !input.seated && !showBall && hasLobster;
+    const showBeer = !swimming && !showBall && !showLobster && (hasBeer || (grab > 0.22 && grab < 1) || drink > 0);
+    const showStick = character === 'makar' && !riding && !showBeer && !showBall && !showLobster && !swimming;
+    const showPuck = onPondIce && showStick && (input.hasPuck ?? true);
     const airborne = airHeight > 0.02;
 
     root.scale.setScalar(0.91 * (1 + 0.16 * transformPop));
@@ -810,6 +851,17 @@ export function createAvatar() {
       root.rotation.set(0, 0, 0);
 
       const deke = onPondIce ? Math.sin(skateFreq * 1.45 + 0.4) * (0.35 + 0.65 * Math.min(1, strideAmp + 0.3)) : 0;
+      const chargeT = smoothstep(shotCharge);
+      const relT = smoothstep(shotRelease);
+      if (onPondIce && showStick) {
+        if (shotCharge > 0) {
+          torso.rotation.y -= 0.62 * chargeT;
+          headGroup.rotation.y += 0.48 * chargeT;
+        } else if (shotRelease > 0) {
+          torso.rotation.y += lerp(-0.62, 0.55, relT);
+          headGroup.rotation.y += lerp(0.48, -0.36, relT);
+        }
+      }
       for (const [i, leg] of legs.entries()) {
         const opp = i === 0 ? 0 : Math.PI;
         const side = i === 0 ? -1 : 1;
@@ -818,8 +870,26 @@ export function createAvatar() {
         const reachFwd = Math.max(0, -stroke) * strideAmp;
         leg.rotation.set(reachFwd * 0.52 - pushOut * 0.45 + landDip * 0.4, side * 0.18 * strideAmp, side * pushOut * 0.46);
         shins[i]!.rotation.set(-(0.18 * strideAmp + reachFwd * 0.42 + landDip * 0.8), 0, 0);
-        if (onPondIce && !showBeer) {
-          if (i === 1) {
+        if (onPondIce && showStick) {
+          if (shotCharge > 0) {
+            if (i === 1) {
+              arms[i]!.rotation.set(lerp(0.22, -0.82, chargeT), lerp(0.14, -0.45, chargeT), lerp(0.05, 0.32, chargeT));
+              forearms[i]!.rotation.set(lerp(0.44, 0.62, chargeT), 0, 0);
+              stickPivot.rotation.set(0.32 * chargeT, -0.68 * chargeT, -0.34 * chargeT);
+            } else {
+              arms[i]!.rotation.set(lerp(0.42, -0.18, chargeT), 0.08, lerp(0.42, 0.52, chargeT));
+              forearms[i]!.rotation.set(lerp(0.26, 0.52, chargeT), 0, 0);
+            }
+          } else if (shotRelease > 0) {
+            if (i === 1) {
+              arms[i]!.rotation.set(lerp(-0.82, 1.05, relT), lerp(-0.45, 0.42, relT), lerp(0.32, -0.18, relT));
+              forearms[i]!.rotation.set(lerp(0.62, 0.34, relT), 0, 0);
+              stickPivot.rotation.set(lerp(0.32, -0.15, relT), lerp(-0.68, 0.78, relT), lerp(-0.34, 0.24, relT));
+            } else {
+              arms[i]!.rotation.set(lerp(-0.18, 0.85, relT), 0.12, lerp(0.52, 0.24, relT));
+              forearms[i]!.rotation.set(lerp(0.52, 0.32, relT), 0, 0);
+            }
+          } else if (i === 1) {
             // Right hand drops stick blade cleanly onto the pond ice and stickhandles the puck.
             arms[i]!.rotation.set(0.22 - glideSide * 0.06, 0.14 + deke * 0.14, 0.05);
             forearms[i]!.rotation.set(0.44, 0, 0);
@@ -871,7 +941,41 @@ export function createAvatar() {
       }
     }
 
-    if (!swimming && (showBeer || drinkBlend > 0 || grabBell > 0)) {
+    if (!swimming && !riding && !input.seated && (showBall || showLobster || throwRelease > 0 || spikeAnim > 0)) {
+      if (spikeAnim > 0) {
+        const up = spikeAnim < 0.36 ? smoothstep(spikeAnim / 0.36) : 1;
+        const slam = spikeAnim >= 0.36 ? smoothstep((spikeAnim - 0.36) / 0.64) : 0;
+        torso.rotation.x += lerp(0.16 * up, -0.46, slam);
+        headGroup.rotation.x -= lerp(0.12 * up, -0.32, slam);
+        arms[1]!.rotation.set(lerp(lerp(0.8, 2.85, up), 0.25, slam), 0.12, lerp(0.24, 0.05, slam));
+        forearms[1]!.rotation.set(lerp(lerp(0.9, 0.35, up), 0.22, slam), 0, 0);
+        arms[0]!.rotation.set(lerp(0.5, 1.45, up) * (1 - slam * 0.5), 0, -0.25);
+        ballPivot.rotation.set(0.35, 0, 0);
+      } else if (throwRelease > 0) {
+        const rel = smoothstep(throwRelease);
+        torso.rotation.y += lerp(-0.56, 0.44, rel);
+        headGroup.rotation.y += lerp(0.42, -0.32, rel);
+        arms[1]!.rotation.set(lerp(2.55, 0.52, rel), lerp(-0.32, 0.22, rel), lerp(0.38, -0.08, rel));
+        forearms[1]!.rotation.set(lerp(1.28, 0.28, rel), 0, 0);
+        arms[0]!.rotation.set(lerp(1.12, 0.22, rel), 0, 0.18);
+      } else if (hasFootball || hasLobster) {
+        if (throwCharge > 0) {
+          const c = smoothstep(throwCharge);
+          torso.rotation.y -= 0.56 * c;
+          headGroup.rotation.y += 0.44 * c;
+          arms[1]!.rotation.set(lerp(0.58, 2.55, c), lerp(0.22, -0.32, c), lerp(-0.08, 0.38, c));
+          forearms[1]!.rotation.set(lerp(1.18, 1.28, c), 0, 0);
+          arms[0]!.rotation.set(lerp(arms[0]!.rotation.x, 1.12, c), 0, 0.18 * c);
+          ballPivot.rotation.set(-0.25 * c, 0, 0);
+          lobsterPivot.rotation.set(-0.25 * c, 0, 0);
+        } else {
+          arms[1]!.rotation.set(0.56 - torso.rotation.x * 0.45 + Math.sin(phase + Math.PI) * 0.10, 0.24, -0.10);
+          forearms[1]!.rotation.set(1.20, 0, 0);
+          ballPivot.rotation.set(0.15, 0.15, 0);
+          lobsterPivot.rotation.set(0.10, 0, 0);
+        }
+      }
+    } else if (!swimming && (showBeer || drinkBlend > 0 || grabBell > 0)) {
       const baseRx = arms[1]!.rotation.x;
       const baseRy = arms[1]!.rotation.y;
       const baseRz = arms[1]!.rotation.z;
@@ -950,6 +1054,8 @@ export function createAvatar() {
       riding !== previousMode ||
       showBeer !== previousBeer ||
       showPuck !== previousPuck ||
+      showBall !== previousBall ||
+      showLobster !== previousLobster ||
       character !== previousChar;
     parts.forEach((items, i) => {
       const mesh = meshes[i]!;
@@ -960,7 +1066,9 @@ export function createAvatar() {
           (part.bucket === 'bike' && riding) ||
           (part.bucket === 'beer' && showBeer) ||
           (part.bucket === 'stick' && showStick) ||
-          (part.bucket === 'puck' && showPuck);
+          (part.bucket === 'puck' && showPuck) ||
+          (part.bucket === 'footballBall' && showBall) ||
+          (part.bucket === 'lobsterItem' && showLobster);
         if (visible) {
           mesh.setMatrixAt(n, part.pose.matrixWorld);
           if (updateColors) mesh.setColorAt(n, part.color);
@@ -978,6 +1086,8 @@ export function createAvatar() {
     previousMode = riding;
     previousBeer = showBeer;
     previousPuck = showPuck;
+    previousBall = showBall;
+    previousLobster = showLobster;
     previousChar = character;
   }
 

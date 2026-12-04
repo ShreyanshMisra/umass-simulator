@@ -83,8 +83,27 @@ canvas:focus-visible { outline: 1px solid #f4ebd9; outline-offset: -2px; }
 .drunk-meter.stadium-pulse .drunk-segments .filled { background-color: #b8252a; }
 .drunk-meter.stadium-pulse .drunk-segments .filled:nth-child(n+5) { background-color: #df4d28; }
 .drunk-meter.stadium-pulse .drunk-segments .filled:nth-child(n+8) { background-color: #ffde21; }
+.drunk-meter.stadium-pulse.hockey {
+  background: #102433;
+  border-color: #8fdcff #07121b #07121b #8fdcff;
+}
+.drunk-meter.stadium-pulse.hockey strong { color: #b9ecff; }
+.drunk-meter.stadium-pulse.hockey .drunk-segments .filled { background-color: #4aa8d8; }
+.drunk-meter.stadium-pulse.hockey .drunk-segments .filled:nth-child(n+5) { background-color: #8ad8ff; }
+.drunk-meter.stadium-pulse.hockey .drunk-segments .filled:nth-child(n+8) { background-color: #e6f8ff; }
 
-/* McGuirk Field 1.5x football speed-lines & gameday edge glow */
+/* McGuirk Field 1.5x football & Campus Pond hockey speed-lines */
+.motion-fx.hockey {
+  background:
+    radial-gradient(ellipse at center, transparent 48%, rgb(58 148 205 / 26%) 86%, rgb(176 234 255 / 24%) 100%),
+    repeating-conic-gradient(
+      from var(--motion-angle, 0deg) at 50% 50%,
+      rgb(230 248 255 / 26%) 0deg 0.8deg,
+      transparent 0.8deg 6.8deg,
+      rgb(138 216 255 / 20%) 6.8deg 7.4deg,
+      transparent 7.4deg 14deg
+    );
+}
 .motion-fx {
   position: absolute;
   inset: -12%;
@@ -241,6 +260,29 @@ body.recording .motion-fx { display: none; }
   width: 0;
   background: #e9b452;
 }
+.npc-dialogue {
+  position: absolute;
+  bottom: max(108px, calc(100px + env(safe-area-inset-bottom)));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  max-width: min(440px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 11px;
+  font: 12px/1.35 Tahoma, Verdana, sans-serif;
+  color: #f4ebd9;
+  background: rgb(36 28 24 / 94%);
+  border: 2px solid;
+  border-color: #c9b593 #151813 #151813 #c9b593;
+  outline: 1px solid #881c1c;
+  text-align: center;
+  pointer-events: none;
+}
+.npc-dialogue[hidden] { display: none; }
+.npc-dialogue strong { color: #ffde6b; font-size: 11px; letter-spacing: 0.4px; }
+body.recording .npc-dialogue { display: none; }
 
 /* 9:16 recording mode (Task 6.1) */
 body.recording #app {

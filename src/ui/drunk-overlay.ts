@@ -2,7 +2,11 @@
  * Screen layers for the beer and drunk loop: the contextual grab/drink
  * prompt, the warm drunk vignette and the blackout card.
  */
-export function mountDrunkOverlay(container: HTMLElement, onPromptAction: () => void) {
+export function mountDrunkOverlay(
+  container: HTMLElement,
+  onPromptAction: () => void,
+  onPromptHold?: { start: () => void; end: () => void },
+) {
   const touch = matchMedia('(pointer: coarse)').matches;
 
   const vignette = document.createElement('div');
@@ -24,6 +28,13 @@ export function mountDrunkOverlay(container: HTMLElement, onPromptAction: () => 
   progressBar.append(progressFill);
   prompt.append(action, place, progressBar);
   prompt.addEventListener('click', onPromptAction);
+  const onDown = () => onPromptHold?.start();
+  const onUp = () => onPromptHold?.end();
+  if (onPromptHold) {
+    prompt.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
 
   const blackout = document.createElement('div');
   blackout.className = 'blackout';
@@ -37,7 +48,16 @@ export function mountDrunkOverlay(container: HTMLElement, onPromptAction: () => 
   card.append(headline, subline);
   blackout.append(card);
 
-  container.append(vignette, blackout, prompt);
+  const dialogue = document.createElement('div');
+  dialogue.className = 'npc-dialogue';
+  dialogue.setAttribute('role', 'status');
+  dialogue.hidden = true;
+  const dialogueSpeaker = document.createElement('strong');
+  const dialogueLine = document.createElement('span');
+  dialogue.append(dialogueSpeaker, dialogueLine);
+  let dialogueTimer: ReturnType<typeof setTimeout> | undefined;
+
+  container.append(vignette, blackout, dialogue, prompt);
   let vignetteOpacity = '0',
     lastAction = '',
     lastDetail = '',
@@ -77,10 +97,28 @@ export function mountDrunkOverlay(container: HTMLElement, onPromptAction: () => 
       card.hidden = !lines;
       if (lines) [headline.textContent, subline.textContent] = lines;
     },
+    showDialogue(speaker: string, text: string, durationMs = 4500) {
+      clearTimeout(dialogueTimer);
+      dialogueSpeaker.textContent = speaker;
+      dialogueLine.textContent = text;
+      dialogue.hidden = false;
+      dialogueTimer = setTimeout(() => { dialogue.hidden = true; }, durationMs);
+    },
+    hideDialogue() {
+      clearTimeout(dialogueTimer);
+      dialogue.hidden = true;
+    },
     dispose() {
+      clearTimeout(dialogueTimer);
       prompt.removeEventListener('click', onPromptAction);
+      if (onPromptHold) {
+        prompt.removeEventListener('pointerdown', onDown);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+      }
       vignette.remove();
       blackout.remove();
+      dialogue.remove();
       prompt.remove();
     },
   };

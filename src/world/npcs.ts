@@ -1,0 +1,531 @@
+import {
+  BoxGeometry,
+  BufferGeometry,
+  Color,
+  CylinderGeometry,
+  Float32BufferAttribute,
+  Group,
+  Mesh,
+  MeshLambertMaterial,
+  SphereGeometry,
+  Vector3,
+} from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { AudioSystem } from '../audio';
+import { patchHorizonFog } from '../engine/horizon-fog';
+import type { createController } from '../player/controller';
+import type { LandmarkAnchor } from './geodata';
+import { toWorld } from './landmarks';
+import { ENTRANCES } from './landmarks/entrances';
+
+type Controller = ReturnType<typeof createController>;
+
+export interface NpcPrompt {
+  action: string;
+  detail: string;
+  availableWithBeer?: boolean;
+  trigger: () => void;
+}
+
+export interface NpcDescriptor {
+  id: string;
+  kind: 'lobster' | 'pizza' | 'reindeer';
+  name: string;
+  landmarkId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  tableX?: number;
+  tableZ?: number;
+}
+
+interface NpcInstance extends NpcDescriptor {
+  root: Group;
+  rightArm?: Group;
+  head?: Group;
+  waveTimer: number;
+  nodTimer: number;
+}
+
+const INTERACT_REACH = 3.4;
+const CULL_DIST_SQ = 180 * 180;
+const REINDEER_LINE = 'Hi, I’m UMass Reindeer! Welcome to the Mullins Center. Go UMass!';
+
+const DINING_HALLS: { id: string; label: string }[] = [
+  { id: 'worcester-dining', label: 'Worcester Dining Chef' },
+  { id: 'franklin-dining', label: 'Franklin Dining Chef' },
+  { id: 'hampshire-dining', label: 'Hampshire Dining Chef' },
+  { id: 'berkshire-dining', label: 'Berkshire Dining Chef' },
+];
+
+function paintPart(
+  raw: BufferGeometry,
+  hex: string,
+  x = 0,
+  y = 0,
+  z = 0,
+  sx = 1,
+  sy = 1,
+  sz = 1,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+): BufferGeometry {
+  const g = raw.index ? raw.toNonIndexed() : raw.clone();
+  if (sx !== 1 || sy !== 1 || sz !== 1) g.scale(sx, sy, sz);
+  if (rx) g.rotateX(rx);
+  if (ry) g.rotateY(ry);
+  if (rz) g.rotateZ(rz);
+  if (x || y || z) g.translate(x, y, z);
+  const { r, g: gr, b } = new Color(hex);
+  const count = g.getAttribute('position').count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = r;
+    colors[i * 3 + 1] = gr;
+    colors[i * 3 + 2] = b;
+  }
+  g.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  raw.dispose();
+  return g;
+}
+
+function mergeParts(parts: BufferGeometry[]): BufferGeometry {
+  const merged = mergeGeometries(parts)!;
+  parts.forEach(p => p.dispose());
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+function createTableGeometry(kind: 'lobster' | 'pizza'): BufferGeometry {
+  const parts: BufferGeometry[] = [
+    // Banquet legs
+    paintPart(new CylinderGeometry(0.03, 0.03, 0.74, 6), '#4c525a', -0.68, 0.37, -0.34),
+    paintPart(new CylinderGeometry(0.03, 0.03, 0.74, 6), '#4c525a', 0.68, 0.37, -0.34),
+    paintPart(new CylinderGeometry(0.03, 0.03, 0.74, 6), '#4c525a', -0.68, 0.37, 0.34),
+    paintPart(new CylinderGeometry(0.03, 0.03, 0.74, 6), '#4c525a', 0.68, 0.37, 0.34),
+    // Tablecloth top & festive trim skirt
+    paintPart(new BoxGeometry(1.56, 0.06, 0.86), '#f5f0e4', 0, 0.77, 0),
+    paintPart(new BoxGeometry(1.58, 0.16, 0.88), kind === 'lobster' ? '#881c1c' : '#b8241e', 0, 0.68, 0),
+  ];
+
+  if (kind === 'lobster') {
+    // Silver catering tray + 3 boiled red lobsters
+    parts.push(paintPart(new BoxGeometry(1.08, 0.03, 0.56), '#c4cad2', 0, 0.815, 0));
+    for (const [lx, lz, ry] of [[-0.32, 0.02, 0.2], [0.02, -0.04, -0.15], [0.34, 0.04, 0.35]] as const) {
+      parts.push(paintPart(new SphereGeometry(1, 8, 6), '#d9381e', lx, 0.86, lz, 0.065, 0.045, 0.145, 0, ry));
+      parts.push(paintPart(new BoxGeometry(0.11, 0.022, 0.06), '#c22914', lx, 0.855, lz + 0.14, 1, 1, 1, 0, ry));
+      parts.push(paintPart(new SphereGeometry(1, 6, 6), '#ec4b2a', lx - 0.06, 0.865, lz - 0.13, 0.035, 0.024, 0.07, 0, ry + 0.3));
+      parts.push(paintPart(new SphereGeometry(1, 6, 6), '#ec4b2a', lx + 0.06, 0.865, lz - 0.13, 0.035, 0.024, 0.07, 0, ry - 0.3));
+    }
+  } else {
+    // Open pizza box + hot cheese & pepperoni pizza
+    parts.push(paintPart(new BoxGeometry(0.68, 0.04, 0.68), '#d6b484', 0, 0.82, 0.04));
+    parts.push(paintPart(new BoxGeometry(0.68, 0.42, 0.03), '#d6b484', 0, 1.03, -0.29, 1, 1, 1, -0.22));
+    parts.push(paintPart(new CylinderGeometry(0.28, 0.28, 0.025, 14), '#df9d42', 0, 0.848, 0.04));
+    parts.push(paintPart(new CylinderGeometry(0.25, 0.25, 0.028, 14), '#f4cd56', 0, 0.852, 0.04));
+    for (const [px, pz] of [[-0.1, -0.04], [0.09, -0.05], [-0.05, 0.11], [0.11, 0.09], [0, 0.02]] as const) {
+      parts.push(paintPart(new CylinderGeometry(0.036, 0.036, 0.032, 8), '#c72e1e', px, 0.858, 0.04 + pz));
+    }
+  }
+  return mergeParts(parts);
+}
+
+function createVendorNpc(kind: 'chef' | 'pizza', material: MeshLambertMaterial): { root: Group; rightArm: Group; head: Group } {
+  const root = new Group();
+  const SKIN = '#d6a07b';
+  const PANTS = '#23262c';
+  const COAT = kind === 'chef' ? '#f6f5f0' : '#961e1e';
+  const ACCENT = kind === 'chef' ? '#881c1c' : '#f5f2ea';
+
+  const bodyParts: BufferGeometry[] = [
+    // Legs + shoes
+    paintPart(new CylinderGeometry(0.075, 0.068, 0.78, 8), PANTS, -0.105, 0.46, 0),
+    paintPart(new CylinderGeometry(0.075, 0.068, 0.78, 8), PANTS, 0.105, 0.46, 0),
+    paintPart(new BoxGeometry(0.11, 0.08, 0.22), '#1a1b1d', -0.105, 0.04, 0.04),
+    paintPart(new BoxGeometry(0.11, 0.08, 0.22), '#1a1b1d', 0.105, 0.04, 0.04),
+    // Torso
+    paintPart(new BoxGeometry(0.38, 0.52, 0.24), COAT, 0, 1.12, 0),
+    // Apron / double-breasted front panel + kerchief
+    paintPart(new BoxGeometry(0.30, 0.48, 0.03), '#f6f5f0', 0, 1.00, 0.125),
+    paintPart(new BoxGeometry(0.14, 0.06, 0.06), ACCENT, 0, 1.37, 0.11),
+    // Left arm resting by side
+    paintPart(new CylinderGeometry(0.052, 0.046, 0.48, 8), COAT, -0.245, 1.12, 0.04, 1, 1, 1, -0.2),
+    paintPart(new SphereGeometry(1, 8, 6), SKIN, -0.245, 0.87, 0.09, 0.048, 0.052, 0.045),
+  ];
+  const bodyMesh = new Mesh(mergeParts(bodyParts), material);
+  bodyMesh.castShadow = bodyMesh.receiveShadow = false;
+
+  const rightArm = new Group();
+  rightArm.position.set(0.245, 1.34, 0);
+  const armGeo = mergeParts([
+    paintPart(new CylinderGeometry(0.052, 0.046, 0.48, 8), COAT, 0, -0.22, 0.04, 1, 1, 1, -0.25),
+    paintPart(new SphereGeometry(1, 8, 6), SKIN, 0, -0.46, 0.10, 0.048, 0.052, 0.045),
+  ]);
+  const armMesh = new Mesh(armGeo, material);
+  armMesh.castShadow = armMesh.receiveShadow = false;
+  rightArm.add(armMesh);
+
+  const head = new Group();
+  head.position.set(0, 1.44, 0);
+  const headParts: BufferGeometry[] = [
+    paintPart(new CylinderGeometry(0.06, 0.06, 0.10, 8), SKIN, 0, 0.02, 0),
+    paintPart(new SphereGeometry(1, 10, 8), SKIN, 0, 0.16, 0, 0.135, 0.155, 0.14),
+    paintPart(new SphereGeometry(1, 6, 6), '#221d1a', -0.045, 0.175, 0.13, 0.015, 0.018, 0.012),
+    paintPart(new SphereGeometry(1, 6, 6), '#221d1a', 0.045, 0.175, 0.13, 0.015, 0.018, 0.012),
+    paintPart(new BoxGeometry(0.052, 0.014, 0.012), '#8b4d3e', 0, 0.105, 0.132),
+  ];
+  if (kind === 'chef') {
+    // Tall pleated white chef toque
+    headParts.push(paintPart(new CylinderGeometry(0.14, 0.135, 0.09, 10), '#f7f7f2', 0, 0.27, 0));
+    headParts.push(paintPart(new CylinderGeometry(0.165, 0.145, 0.17, 10), '#ffffff', 0, 0.39, 0));
+  } else {
+    // Pizzeria cap
+    headParts.push(paintPart(new SphereGeometry(1, 10, 8), '#f5f2ea', 0, 0.23, 0, 0.142, 0.085, 0.145));
+    headParts.push(paintPart(new BoxGeometry(0.17, 0.02, 0.13), '#b8241e', 0, 0.21, 0.14, 1, 1, 1, -0.1));
+  }
+  const headMesh = new Mesh(mergeParts(headParts), material);
+  headMesh.castShadow = headMesh.receiveShadow = false;
+  head.add(headMesh);
+
+  root.add(bodyMesh, rightArm, head);
+  return { root, rightArm, head };
+}
+
+function createReindeerNpc(material: MeshLambertMaterial): { root: Group; rightArm: Group; head: Group } {
+  // Tall white guy in jeans and UMass maroon hoodie, clean-shaven (no beard), wearing a reindeer winter cap.
+  const root = new Group();
+  root.scale.setScalar(1.07);
+  const SKIN = '#eac0a4';
+  const JEANS = '#2c3d55';
+  const HOODIE = '#881c1c';
+  const CREAM = '#f4ebd9';
+  const HAIR = '#4a3525';
+
+  const bodyParts: BufferGeometry[] = [
+    // Tall jeans legs + sneakers
+    paintPart(new CylinderGeometry(0.080, 0.068, 0.84, 8), JEANS, -0.11, 0.48, 0),
+    paintPart(new CylinderGeometry(0.080, 0.068, 0.84, 8), JEANS, 0.11, 0.48, 0),
+    paintPart(new BoxGeometry(0.115, 0.08, 0.23), HOODIE, -0.11, 0.05, 0.04),
+    paintPart(new BoxGeometry(0.115, 0.08, 0.23), HOODIE, 0.11, 0.05, 0.04),
+    paintPart(new BoxGeometry(0.12, 0.025, 0.24), CREAM, -0.11, 0.012, 0.04),
+    paintPart(new BoxGeometry(0.12, 0.025, 0.24), CREAM, 0.11, 0.012, 0.04),
+    // UMass maroon hoodie torso + kangaroo pocket + drawstrings + hood
+    paintPart(new BoxGeometry(0.39, 0.54, 0.25), HOODIE, 0, 1.17, 0),
+    paintPart(new BoxGeometry(0.22, 0.13, 0.03), '#6e1414', 0, 1.03, 0.13),
+    paintPart(new CylinderGeometry(0.01, 0.01, 0.15, 6), CREAM, -0.045, 1.29, 0.135),
+    paintPart(new CylinderGeometry(0.01, 0.01, 0.15, 6), CREAM, 0.045, 1.29, 0.135),
+    paintPart(new BoxGeometry(0.22, 0.04, 0.015), CREAM, 0, 1.23, 0.136), // UMass chest stripe
+    paintPart(new SphereGeometry(1, 8, 6), '#721616', 0, 1.40, -0.08, 0.15, 0.08, 0.13),
+    // Left arm
+    paintPart(new CylinderGeometry(0.058, 0.048, 0.52, 8), HOODIE, -0.255, 1.15, 0, 1, 1, 1, 0, 0, -0.06),
+    paintPart(new SphereGeometry(1, 8, 6), SKIN, -0.27, 0.87, 0.01, 0.046, 0.056, 0.040),
+  ];
+  const bodyMesh = new Mesh(mergeParts(bodyParts), material);
+  bodyMesh.castShadow = bodyMesh.receiveShadow = false;
+
+  // Articulated right arm (pivots at shoulder to wave at player!)
+  const rightArm = new Group();
+  rightArm.position.set(0.255, 1.38, 0);
+  const armMesh = new Mesh(mergeParts([
+    paintPart(new CylinderGeometry(0.058, 0.048, 0.52, 8), HOODIE, 0, -0.23, 0),
+    paintPart(new BoxGeometry(0.09, 0.025, 0.09), CREAM, 0, -0.47, 0),
+    paintPart(new SphereGeometry(1, 8, 6), SKIN, 0, -0.53, 0, 0.048, 0.058, 0.042),
+  ]), material);
+  armMesh.castShadow = armMesh.receiveShadow = false;
+  rightArm.add(armMesh);
+
+  // Clean-shaven white face (no beard) + Reindeer winter knit cap with antlers & red Rudolph pom-pom!
+  const head = new Group();
+  head.position.set(0, 1.50, 0);
+  const headParts: BufferGeometry[] = [
+    paintPart(new CylinderGeometry(0.062, 0.062, 0.11, 8), SKIN, 0, 0.02, 0),
+    paintPart(new SphereGeometry(1, 12, 10), SKIN, 0, 0.16, 0, 0.135, 0.155, 0.14),
+    paintPart(new SphereGeometry(1, 8, 6), HAIR, 0, 0.18, -0.04, 0.138, 0.10, 0.115),
+    paintPart(new SphereGeometry(1, 6, 6), '#1e1b18', -0.046, 0.17, 0.132, 0.016, 0.019, 0.012),
+    paintPart(new SphereGeometry(1, 6, 6), '#1e1b18', 0.046, 0.17, 0.132, 0.016, 0.019, 0.012),
+    paintPart(new SphereGeometry(1, 6, 6), '#d9a484', 0, 0.145, 0.142, 0.017, 0.020, 0.018),
+    paintPart(new BoxGeometry(0.050, 0.012, 0.012), '#a56256', 0, 0.098, 0.132), // friendly clean-shaven smile
+    // Knit winter beanie + earflaps + cuff
+    paintPart(new SphereGeometry(1, 12, 8), '#7a4526', 0, 0.24, 0, 0.148, 0.11, 0.148),
+    paintPart(new CylinderGeometry(0.152, 0.152, 0.065, 12), '#881c1c', 0, 0.225, 0),
+    paintPart(new BoxGeometry(0.04, 0.12, 0.08), '#7a4526', -0.142, 0.16, 0),
+    paintPart(new BoxGeometry(0.04, 0.12, 0.08), '#7a4526', 0.142, 0.16, 0),
+    // Red reindeer nose pom-pom on front of cap
+    paintPart(new SphereGeometry(1, 8, 6), '#dc2626', 0, 0.235, 0.155, 0.036, 0.036, 0.036),
+  ];
+  // Reindeer antlers branching out from the winter cap
+  for (const side of [-1, 1] as const) {
+    headParts.push(paintPart(new CylinderGeometry(0.016, 0.022, 0.22, 6), '#b88b5a', side * 0.11, 0.39, 0.01, 1, 1, 1, 0, 0, -side * 0.35));
+    headParts.push(paintPart(new CylinderGeometry(0.012, 0.015, 0.11, 6), '#b88b5a', side * 0.16, 0.43, 0.03, 1, 1, 1, 0.2, 0, -side * 0.85));
+    headParts.push(paintPart(new CylinderGeometry(0.012, 0.015, 0.10, 6), '#b88b5a', side * 0.09, 0.44, 0.02, 1, 1, 1, 0.1, 0, side * 0.32));
+  }
+  const headMesh = new Mesh(mergeParts(headParts), material);
+  headMesh.castShadow = headMesh.receiveShadow = false;
+  head.add(headMesh);
+
+  root.add(bodyMesh, rightArm, head);
+  return { root, rightArm, head };
+}
+
+function entranceSpot(anchor: LandmarkAnchor, distOut: number, sideOffset: number): { x: number; z: number; yaw: number } {
+  const ent = ENTRANCES[anchor.id];
+  const nearest = ent?.reduce((a, b) => (Math.hypot(a[0], a[1]) < Math.hypot(b[0], b[1]) ? a : b));
+  if (!nearest) return { x: anchor.x, z: anchor.z, yaw: anchor.rotY };
+  const [lx, lz, lyaw] = nearest;
+  const c = Math.cos(lyaw);
+  const s = Math.sin(lyaw);
+  const [x, z] = toWorld(anchor, [lx + distOut * s + sideOffset * c, lz + distOut * c - sideOffset * s]);
+  return { x, z, yaw: anchor.rotY + lyaw };
+}
+
+export function createNpcSystem(
+  player: Controller,
+  anchors: readonly LandmarkAnchor[],
+  ground: (x: number, z: number) => number,
+  audio: AudioSystem,
+  onDialogue: (speaker: string, line: string) => void,
+) {
+  const group = new Group();
+  group.name = 'Campus NPCs';
+  const material = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
+  const lobsterTableGeo = createTableGeometry('lobster');
+  const pizzaTableGeo = createTableGeometry('pizza');
+  const npcs: NpcInstance[] = [];
+
+  function addTableVendor(id: string, name: string, kind: 'lobster' | 'pizza', anchor: LandmarkAnchor) {
+    const spot = entranceSpot(anchor, 4.2, 2.4);
+    const fx = Math.sin(spot.yaw);
+    const fz = Math.cos(spot.yaw);
+    const tableX = spot.x;
+    const tableZ = spot.z;
+    const npcX = spot.x - fx * 0.78;
+    const npcZ = spot.z - fz * 0.78;
+    const y = ground(tableX, tableZ);
+
+    const root = new Group();
+    root.position.set(tableX, y, tableZ);
+    root.rotation.y = spot.yaw;
+
+    const tableMesh = new Mesh(kind === 'lobster' ? lobsterTableGeo : pizzaTableGeo, material);
+    tableMesh.castShadow = tableMesh.receiveShadow = false;
+    const vendor = createVendorNpc(kind === 'lobster' ? 'chef' : 'pizza', material);
+    vendor.root.position.set(0, 0, -0.78);
+    root.add(tableMesh, vendor.root);
+    group.add(root);
+
+    npcs.push({
+      id,
+      kind,
+      name,
+      landmarkId: anchor.id,
+      x: npcX,
+      y,
+      z: npcZ,
+      yaw: spot.yaw,
+      tableX,
+      tableZ,
+      root,
+      rightArm: vendor.rightArm,
+      head: vendor.head,
+      waveTimer: 0,
+      nodTimer: 0,
+    });
+  }
+
+  for (const hall of DINING_HALLS) {
+    const anchor = anchors.find(a => a.id === hall.id);
+    if (anchor) addTableVendor(hall.id, hall.label, 'lobster', anchor);
+  }
+
+  const antonios = anchors.find(a => a.id === 'antonios');
+  if (antonios) addTableVendor('antonios-pizza', "Antonio's Pizza Man", 'pizza', antonios);
+
+  const mullins = anchors.find(a => a.id === 'mullins-center');
+  if (mullins) {
+    const spot = entranceSpot(mullins, 4.0, 2.4);
+    const y = ground(spot.x, spot.z);
+    const reindeer = createReindeerNpc(material);
+    reindeer.root.position.set(spot.x, y, spot.z);
+    reindeer.root.rotation.y = spot.yaw;
+    group.add(reindeer.root);
+    npcs.push({
+      id: 'umass-reindeer',
+      kind: 'reindeer',
+      name: 'UMass Reindeer',
+      landmarkId: 'mullins-center',
+      x: spot.x,
+      y,
+      z: spot.z,
+      yaw: spot.yaw,
+      root: reindeer.root,
+      rightArm: reindeer.rightArm,
+      head: reindeer.head,
+      waveTimer: 0,
+      nodTimer: 0,
+    });
+  }
+
+  let clock = 0;
+  let nearest: NpcInstance | undefined;
+
+  function nearestNpc(): NpcInstance | undefined {
+    const { x, y, z } = player.pos;
+    let best = INTERACT_REACH * INTERACT_REACH;
+    let found: NpcInstance | undefined;
+    for (const npc of npcs) {
+      const tx = npc.tableX ?? npc.x;
+      const tz = npc.tableZ ?? npc.z;
+      const d = (tx - x) ** 2 + (tz - z) ** 2;
+      if (d < best && Math.abs(npc.y - y) < 3.0) {
+        best = d;
+        found = npc;
+      }
+    }
+    return found;
+  }
+
+  function interactNpc(npc: NpcInstance) {
+    if (npc.kind === 'lobster') {
+      if (player.state.mode === 'bike' || player.state.swimming) return;
+      if (player.state.hasLobster) {
+        player.state.hasLobster = false;
+        player.grantSpeedBoost('lobster', 10);
+        audio.playGulp();
+        player.celebrate(player.pos.x, player.pos.y, player.pos.z, 'football');
+      } else {
+        player.state.hasFootball = false;
+        player.state.hasLobster = true;
+        npc.nodTimer = 0.7;
+        audio.playGrabBeer();
+      }
+    } else if (npc.kind === 'pizza') {
+      player.grantSpeedBoost('pizza', 10);
+      npc.nodTimer = 0.7;
+      audio.playGulp();
+      player.celebrate(player.pos.x, player.pos.y, player.pos.z, 'football');
+    } else if (npc.kind === 'reindeer') {
+      npc.waveTimer = 2.4;
+      audio.playGrabBeer();
+      onDialogue('UMass Reindeer', REINDEER_LINE);
+    }
+  }
+
+  function getPrompt(touch: boolean): NpcPrompt | undefined {
+    if (!nearest) return undefined;
+    if (nearest.kind === 'lobster') {
+      if (player.state.hasLobster) {
+        return {
+          action: touch ? 'Eat Lobster (1.5×)' : '[E] Eat Lobster · Hold [F] Throw',
+          detail: '1.5× Speed for 10s (or throw at someone!)',
+          availableWithBeer: true,
+          trigger: () => interactNpc(nearest!),
+        };
+      }
+      return {
+        action: touch ? 'Grab Lobster' : '[E] Grab Lobster',
+        detail: `${nearest.name} · Eat or Throw`,
+        availableWithBeer: true,
+        trigger: () => interactNpc(nearest!),
+      };
+    }
+    if (nearest.kind === 'pizza') {
+      return {
+        action: touch ? 'Eat Pizza' : '[E] Eat Pizza',
+        detail: "Antonio's Pizza · 1.5× Speed (10s)",
+        availableWithBeer: true,
+        trigger: () => interactNpc(nearest!),
+      };
+    }
+    return {
+      action: touch ? 'Talk to UMass Reindeer' : '[E] Talk to UMass Reindeer',
+      detail: 'Mullins Center',
+      availableWithBeer: true,
+      trigger: () => interactNpc(nearest!),
+    };
+  }
+
+  function hitTarget(x: number, y: number, z: number): boolean {
+    for (const npc of npcs) {
+      if (y < npc.y || y > npc.y + 2.2) continue;
+      const dNpc = (x - npc.x) ** 2 + (z - npc.z) ** 2;
+      if (dNpc < 0.75 * 0.75) return true;
+      if (npc.tableX !== undefined && npc.tableZ !== undefined && y <= npc.y + 1.05) {
+        const dTable = (x - npc.tableX) ** 2 + (z - npc.tableZ) ** 2;
+        if (dTable < 0.95 * 0.95) return true;
+      }
+    }
+    return false;
+  }
+
+  function update(dt: number, cameraPos: Vector3) {
+    clock += dt;
+    nearest = nearestNpc();
+    for (const npc of npcs) {
+      const dx = npc.x - cameraPos.x;
+      const dz = npc.z - cameraPos.z;
+      npc.root.visible = dx * dx + dz * dz <= CULL_DIST_SQ;
+      if (!npc.root.visible) continue;
+
+      if (npc.waveTimer > 0) {
+        npc.waveTimer = Math.max(0, npc.waveTimer - dt);
+        const toPlayer = Math.atan2(player.pos.x - npc.x, player.pos.z - npc.z);
+        const diff = Math.atan2(Math.sin(toPlayer - npc.root.rotation.y), Math.cos(toPlayer - npc.root.rotation.y));
+        npc.root.rotation.y += diff * (1 - Math.exp(-8 * dt));
+        if (npc.rightArm) {
+          npc.rightArm.rotation.z = 2.45 + Math.sin(clock * 11) * 0.42;
+          npc.rightArm.rotation.x = -0.25;
+        }
+        if (npc.head) npc.head.rotation.x = Math.sin(clock * 4) * 0.06;
+      } else {
+        const diff = Math.atan2(Math.sin(npc.yaw - npc.root.rotation.y), Math.cos(npc.yaw - npc.root.rotation.y));
+        npc.root.rotation.y += diff * (1 - Math.exp(-4 * dt));
+        if (npc.rightArm) {
+          npc.rightArm.rotation.z = Math.sin(clock * 1.8) * 0.04;
+          npc.rightArm.rotation.x = 0;
+        }
+        if (npc.nodTimer > 0) {
+          npc.nodTimer = Math.max(0, npc.nodTimer - dt);
+          if (npc.head) npc.head.rotation.x = Math.sin(npc.nodTimer * Math.PI * 3) * 0.18;
+        } else if (npc.head) {
+          npc.head.rotation.x = Math.sin(clock * 1.4) * 0.03;
+        }
+      }
+    }
+  }
+
+  return {
+    group,
+    npcs: (): NpcDescriptor[] => npcs.map(({ id, kind, name, landmarkId, x, y, z, yaw, tableX, tableZ }) => ({
+      id,
+      kind,
+      name,
+      landmarkId,
+      x,
+      y,
+      z,
+      yaw,
+      ...(tableX !== undefined ? { tableX } : {}),
+      ...(tableZ !== undefined ? { tableZ } : {}),
+    })),
+    getPrompt,
+    interactNearby: () => {
+      const target = nearestNpc();
+      if (!target) return false;
+      interactNpc(target);
+      return true;
+    },
+    hitTarget,
+    update,
+    dispose() {
+      lobsterTableGeo.dispose();
+      pizzaTableGeo.dispose();
+      group.traverse(o => {
+        if (o instanceof Mesh) o.geometry.dispose();
+      });
+      material.dispose();
+      group.clear();
+    },
+  };
+}

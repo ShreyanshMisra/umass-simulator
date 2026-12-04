@@ -6,6 +6,8 @@ import type { HudStateInput } from '../ui';
 import { createDiscovery } from '../world/discovery';
 import { createController, DEFAULT_PITCH, UPWARD_SPAWN_PITCH } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
+import { createSportsInteractions } from '../player/sports';
+import { createNpcSystem } from '../world/npcs';
 import { mountDrunkOverlay } from '../ui/drunk-overlay';
 import { createSoundscape } from '../audio';
 import { createFoliage } from '../world/foliage';
@@ -114,6 +116,8 @@ export function createEngine(
 
   let player: ReturnType<typeof createController> | undefined;
   let bar: ReturnType<typeof createBarInteractions> | undefined;
+  let sports: ReturnType<typeof createSportsInteractions> | undefined;
+  let npcs: ReturnType<typeof createNpcSystem> | undefined;
   let drunkOverlay: ReturnType<typeof mountDrunkOverlay> | undefined;
   let discovery: ReturnType<typeof createDiscovery> | undefined;
   let map: ReturnType<typeof createCampusMap> | undefined;
@@ -338,6 +342,8 @@ export function createEngine(
       requestRender();
       return;
     }
+    sports?.update(dt);
+    npcs?.update(dt, camera.position);
     bar?.update(dt);
     player.update(dt);
     presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
@@ -347,9 +353,11 @@ export function createEngine(
       if (discovery) stats.syncDiscovered(discovery.discovered);
     }
     stats.tick(dt, player.pos, player.state.mode, player.state.character, player.overlook?.id);
-    const { drunkLevel, beers, carriedBeers, onFootballField, stadiumPulse, velocity } = player.state;
-    const motionIntensity = onFootballField ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0) : 0;
-    updateHud?.({ drunkLevel, beers, carriedBeers, onFootballField, stadiumPulse, motionIntensity, timeSec: seconds });
+    const { drunkLevel, beers, carriedBeers, onFootballField, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity } = player.state;
+    const motionIntensity = onFootballField || onPondIce || speedBoostTimer > 0
+      ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0)
+      : 0;
+    updateHud?.({ drunkLevel, beers, carriedBeers, onFootballField, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
     draw(player.pos);
   }
@@ -505,7 +513,27 @@ export function createEngine(
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
         title = mountTitle(container, startPlay);
-        drunkOverlay = mountDrunkOverlay(container, () => bar?.promptAction());
+        drunkOverlay = mountDrunkOverlay(container, () => bar?.promptAction(), {
+          start: () => sports?.startCharge(),
+          end: () => sports?.releaseCharge(),
+        });
+        npcs = createNpcSystem(
+          player,
+          zones.landmarks,
+          world.sampler.getTerrainHeight,
+          soundscape,
+          (speaker, line) => drunkOverlay?.showDialogue(speaker, line),
+        );
+        sports = createSportsInteractions(
+          player,
+          canvas,
+          world.sampler.getTerrainHeight,
+          soundscape,
+          () => mapOpen() || menuOpen() || introActive() || Boolean(bar?.blackoutActive),
+          zones.landmarks.find(l => l.id === 'mcguirk-stadium'),
+          (x, y, z) => Boolean(npcs?.hitTarget(x, y, z) || presence?.hitPlayer(x, y, z)),
+        );
+        scene.add(sports.group, npcs.group);
         bar = createBarInteractions(
           player,
           landmarks.markers,
@@ -517,6 +545,13 @@ export function createEngine(
           () => {
             if (!player || introActive()) return undefined;
             if (player.state.seated) return { action: '[E] Stand up', detail: '', availableWithBeer: true, trigger: player.stand };
+            const sportPrompt = sports?.getPrompt(drunkOverlay?.touch ?? false);
+            if (sportPrompt && (sports?.charging || sportPrompt.action.includes('Catch') || sportPrompt.action.includes('TOUCHDOWN') || sportPrompt.action.includes('GOAL!'))) {
+              return sportPrompt;
+            }
+            const npcPrompt = npcs?.getPrompt(drunkOverlay?.touch ?? false);
+            if (npcPrompt) return npcPrompt;
+            if (sportPrompt) return sportPrompt;
             if (player.state.mode === 'walk') {
               const nearby = (s: { x: number; y: number; z: number }) =>
                 Math.hypot(s.x-player!.pos.x,s.z-player!.pos.z) < 1.65 && Math.abs(s.y-0.44-player!.pos.y) < 1.05;
@@ -671,6 +706,8 @@ export function createEngine(
       discovery?.dispose();
       observer.disconnect();
       bar?.dispose();
+      sports?.dispose();
+      npcs?.dispose();
       drunkOverlay?.dispose();
       player?.dispose();
       cancelAnimationFrame(frame);

@@ -116,6 +116,7 @@ export interface SecondaryPrompt {
   detail: string;
   trigger: () => void;
   availableWithBeer?: boolean;
+  progress?: number;
 }
 
 export interface BarStatsHooks {
@@ -414,13 +415,13 @@ export function createBarInteractions(
     if ((eDrinkActive || autoDrinking) && state.carriedBeers > 0) {
       overlay.showPrompt('Drinking Beer', `${state.carriedBeers} in hand`, drinkClock);
     } else if (extra?.availableWithBeer) {
-      overlay.showPrompt(extra.action, extra.detail, 0);
+      overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0);
     } else if (near) {
       const action = overlay.touch ? 'Grab Beer' : state.carriedBeers > 0 ? '[E] Grab / Hold Drink' : '[E] Grab Beer';
       const detail = state.carriedBeers > 0 ? `${near.name} (${state.carriedBeers} in hand)` : near.name;
       overlay.showPrompt(action, detail, 0);
     } else if (extra && state.carriedBeers === 0) {
-      overlay.showPrompt(extra.action, extra.detail, 0);
+      overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0);
     } else if (state.carriedBeers > 0) {
       const action = overlay.touch ? 'Drink Beer' : 'Hold [E] Drink Beer';
       overlay.showPrompt(action, `${state.carriedBeers} in hand`, 0);

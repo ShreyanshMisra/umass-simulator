@@ -38,7 +38,7 @@ canvas:focus-visible { outline: 1px solid #f4ebd9; outline-offset: -2px; }
   border-color: #918673 #302e26 #302e26 #918673;
 }
 .view-hint[hidden], .drunk-meter[hidden] { display: none; }
-.view-hint button {
+.view-hint button:not(.touch-hop) {
   font: inherit;
   color: inherit;
   background: transparent;
@@ -119,7 +119,7 @@ body.recording .motion-fx { display: none; }
   display: none;
   position: absolute;
   right: max(12px, env(safe-area-inset-right));
-  bottom: max(76px, calc(66px + env(safe-area-inset-bottom)));
+  bottom: calc(100% + 9px);
   z-index: 2;
   min-width: 56px;
   min-height: 44px;
@@ -131,7 +131,7 @@ body.recording .motion-fx { display: none; }
   cursor: pointer;
 }
 @media (pointer: coarse) {
-  .view-hint button { min-width: 44px; min-height: 38px; padding: 4px 7px; }
+  .view-hint button:not(.touch-hop) { min-width: 44px; min-height: 38px; padding: 4px 7px; }
   .beer-prompt { min-height: 44px; min-width: 112px; bottom: max(76px, calc(66px + env(safe-area-inset-bottom))); }
   .touch-hop { display: block; }
 }

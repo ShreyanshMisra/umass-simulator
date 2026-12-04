@@ -254,6 +254,13 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
   // Conversational pairs on Haigis Mall and the open grass bowl at Orchard Hill.
   const chairs: [number, number, number][] = [
     [66, 259, 2.85], [67.65, 258.8, -2.87],
+    // Pond banks, facing the water.
+    [-70,-71,1.3], [-70,-69,1.7], [62,-68,-1.4], [62,-70,-1.8],
+    [-32,2,2.6], [-30,2,2.95],
+    // Southwest Beach, in the grass between the courts and the road.
+    [-297,662,-1.6], [-297,664,-1.95], [-299,625,-1.05], [-298,627,-1.45],
+    // Lawns beside Campus Center.
+    [-98,-331,1.9], [-97,-329,2.25], [28,-318,-1.8], [28,-316.4,-2.15],
     [617, -364, -1.1], [616.8, -362.2, -1.85],
   ];
   meshes.push(buildBatch('Campus lawn chairs', lawnChairGeometry(), chairs));

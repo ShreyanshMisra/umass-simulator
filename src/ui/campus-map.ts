@@ -106,6 +106,7 @@ export function createCampusMap(
   const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-sheet]'));
   let layers: ReturnType<typeof prepare> | undefined;
   let sheet: Sheet = 'campus', x = 0, z = 0, heading = 0, scale = 1, ox = 0, oy = 0;
+  let zoom = 1, shiftX = 0, shiftY = 0, wheelFrame = 0;
   let drawnCount = -1;
   let hitTargets: { place: MapPlace; px: number; py: number; rect: Rect }[] = [];
   function moveArrow() {
@@ -129,7 +130,8 @@ export function createCampusMap(
     const west = Math.min(...xs) - 45, east = Math.max(...xs) + 45;
     const north = Math.min(...zs) - 62, south = Math.max(...zs) + 62;
     scale = Math.min((width - 18) / (east - west), (height - 24) / (south - north));
-    ox = (width - (east + west) * scale) / 2; oy = (height - (south + north) * scale) / 2;
+    scale *= zoom;
+    ox = shiftX + (width - (east + west) * scale) / 2; oy = shiftY + (height - (south + north) * scale) / 2;
     ctx.setTransform(scale * ratio, 0, 0, scale * ratio, ox * ratio, oy * ratio);
     function fill(path: Path2D, color: string) { ctx.fillStyle = color; ctx.fill(path, 'evenodd'); }
     function stroke(path: Path2D, color: string, thickness: number) {
@@ -156,7 +158,7 @@ export function createCampusMap(
     const labels = places.map(place => {
       const [ax, az] = place.anchor;
       return { place, px: ax * scale + ox, py: az * scale + oy };
-    }).sort((a, b) => a.py - b.py);
+    }).filter(({px, py}) => px >= 0 && px <= width && py >= 0 && py <= height).sort((a, b) => a.py - b.py);
     const markers = labels.map(({ px, py }) => ({ x: px - 4, y: py - 4, w: 8, h: 8 }));
     const captions = labels.map(({ place, px, py }) => {
       const name = place.name.replace(/ Residential Area$/i, '').replace('Commonwealth Honors College', 'Honors College').replace(/ Dining Commons$/, ' Dining');
@@ -218,10 +220,27 @@ export function createCampusMap(
     const hit = pickTarget(event.clientX, event.clientY);
     if (hit) onTravel({ id: hit.id, name: hit.name, anchor: hit.anchor });
   });
-  for (const button of buttons) button.onclick = () => { sheet = button.dataset.sheet as Sheet; draw(); };
+  canvas.addEventListener('wheel', event => {
+    if (event.ctrlKey || !event.deltaY) return;
+    event.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
+    const next = Math.max(1, Math.min(6, zoom * Math.exp(-event.deltaY * unit * 0.002)));
+    const ratio = next / zoom;
+    const offset = (shift: number, cursor: number, size: number) => {
+      const limit = size * (next - 1) / 2;
+      return Math.max(-limit, Math.min(limit, shift * ratio + (cursor - size / 2) * (1 - ratio)));
+    };
+    shiftX = offset(shiftX, event.clientX - rect.left, rect.width);
+    shiftY = offset(shiftY, event.clientY - rect.top, rect.height);
+    zoom = next;
+    if (!wheelFrame) wheelFrame = requestAnimationFrame(() => { wheelFrame = 0; draw(); });
+  }, { passive: false });
+  function resetZoom() { zoom = 1; shiftX = shiftY = 0; }
+  for (const button of buttons) button.onclick = () => { sheet = button.dataset.sheet as Sheet; resetZoom(); draw(); };
   function toggle() {
     if (dialog.open) dialog.close();
-    else { sheet = sheetAt(x, z); dialog.showModal(); draw(); }
+    else { resetZoom(); sheet = sheetAt(x, z); dialog.showModal(); draw(); }
   }
   dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = toggle;
   const shareBtn = dialog.querySelector<HTMLButtonElement>('[data-share]')!;
@@ -254,6 +273,6 @@ export function createCampusMap(
       if (drawnCount !== discovered.size) draw();
       else if (moved) moveArrow();
     },
-    dispose() { clearTimeout(shareTimer); resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
+    dispose() { cancelAnimationFrame(wheelFrame); clearTimeout(shareTimer); resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
   };
 }

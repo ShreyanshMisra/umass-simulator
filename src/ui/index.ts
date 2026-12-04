@@ -117,6 +117,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   touchHop.className = 'touch-hop';
   touchHop.textContent = 'Hop';
   touchHop.hidden = true;
+  hint.append(touchHop);
   touchHop.addEventListener('click', actions.hop, options);
 
   const credit = document.createElement('a');
@@ -151,7 +152,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   lostCard.append(lostMsg, lostNote, reloadBtn);
 
   hint.hidden = credit.hidden = true;
-  container.append(motionFx, meter, hint, touchHop, credit, recHint, lostCard);
+  container.append(motionFx, meter, hint, credit, recHint, lostCard);
   return {
     setProgress(fraction: number, label?: string) {
       const pct = Math.max(4, Math.min(100, Math.round(fraction * 100)));

@@ -22,6 +22,7 @@ import type { createController } from './controller';
 type Controller = ReturnType<typeof createController>;
 
 export interface SportsPrompt {
+  holdToCharge?: boolean;
   action: string;
   detail: string;
   availableWithBeer?: boolean;
@@ -932,7 +933,8 @@ export function createSportsInteractions(
     }
     if (player.state.hasLobster) {
       return {
-        action: touch ? 'Eat Lobster (1.5×)' : '[E] Eat Lobster · Hold [F] Throw',
+        holdToCharge: true,
+        action: touch ? 'Tap to eat · Hold to throw' : '[E] Eat Lobster · Hold [F] Throw',
         detail: '1.5× Speed for 10s (or throw it!)',
         availableWithBeer: true,
         trigger: eatHeldLobster,
@@ -940,6 +942,7 @@ export function createSportsInteractions(
     }
     if (player.state.hasFootball) {
       return {
+        holdToCharge: true,
         action: touch ? 'Hold to Throw Football' : 'Hold [F] / RMB Throw',
         detail: 'Aim with camera, release to throw',
         availableWithBeer: false,
@@ -948,6 +951,7 @@ export function createSportsInteractions(
     }
     if (player.state.onPondIce && puckReload <= 0) {
       return {
+        holdToCharge: true,
         action: touch ? 'Hold to Shoot Puck' : 'Hold [F] / RMB Shoot',
         detail: 'Aim across pond at hockey goals',
         availableWithBeer: false,
@@ -969,6 +973,7 @@ export function createSportsInteractions(
     get celebration() { return celebrateBanner?.text; },
     startCharge,
     releaseCharge,
+    cancelCharge,
     grabFootball,
     catchNearby: () => {
       const b = nearestCatchableBall();

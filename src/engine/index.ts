@@ -514,7 +514,8 @@ export function createEngine(
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
         title = mountTitle(container, startPlay);
         drunkOverlay = mountDrunkOverlay(container, () => bar?.promptAction(), {
-          start: () => sports?.startCharge(),
+          start: () => { sports?.startCharge(); return Boolean(sports?.charging); },
+          cancel: () => sports?.cancelCharge(),
           end: () => sports?.releaseCharge(),
         });
         npcs = createNpcSystem(

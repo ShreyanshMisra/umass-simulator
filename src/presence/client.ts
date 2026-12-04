@@ -1,7 +1,7 @@
 import type { Scene } from 'three';
 import type { PlayerState } from '../player';
 import { createAvatars, type Pose } from './avatars';
-import { BIKE_BIT, ICE_BIT, SEATED_BIT, SKIN_IDS, SWIM_BIT, skinIndex, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from './protocol.js';
+import { APPEARANCE_ACK, BIKE_BIT, ICE_BIT, SEATED_BIT, SKIN_IDS, SWIM_BIT, skinIndex, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from './protocol.js';
 
 const turn = 2 * Math.PI;
 const angleByte = (radians: number) => Math.round(radians * 256 / turn) & 255;
@@ -39,6 +39,7 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
   let avatars: ReturnType<typeof createAvatars> | undefined;
   let lastSend = -Infinity;
   let closed = false;
+  let appearanceConfirmed = false;
   function dispose() {
     if (closed) return;
     closed = true;
@@ -51,6 +52,7 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
   socket.onerror = socket.onclose = dispose;
   window.addEventListener('pagehide', dispose);
   socket.onmessage = ({ data }) => {
+    if (data === APPEARANCE_ACK) { appearanceConfirmed = true; return; }
     if (!(data instanceof ArrayBuffer) || data.byteLength % RECORD_BYTES || data.byteLength > MAX_VISIBLE * RECORD_BYTES) return;
     const view = new DataView(data);
     const now = performance.now();
@@ -90,6 +92,7 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
           (state.seated ? SEATED_BIT : 0) |
           (state.swimming ? SWIM_BIT : 0) |
           (state.onPondIce ? ICE_BIT : 0));
+        if (!appearanceConfirmed) outbound.setUint8(8, outbound.getUint8(8) & BIKE_BIT);
         socket.send(outbound);
         lastSend = now;
       }

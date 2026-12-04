@@ -21,6 +21,7 @@ import { ENTRANCES } from './landmarks/entrances';
 type Controller = ReturnType<typeof createController>;
 
 export interface NpcPrompt {
+  holdToCharge?: boolean;
   action: string;
   detail: string;
   availableWithBeer?: boolean;
@@ -417,7 +418,8 @@ export function createNpcSystem(
     if (nearest.kind === 'lobster') {
       if (player.state.hasLobster) {
         return {
-          action: touch ? 'Eat Lobster (1.5×)' : '[E] Eat Lobster · Hold [F] Throw',
+          holdToCharge: true,
+        action: touch ? 'Tap to eat · Hold to throw' : '[E] Eat Lobster · Hold [F] Throw',
           detail: '1.5× Speed for 10s (or throw at someone!)',
           availableWithBeer: true,
           trigger: () => interactNpc(nearest!),

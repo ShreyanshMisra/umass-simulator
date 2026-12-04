@@ -5,7 +5,7 @@
 export function mountDrunkOverlay(
   container: HTMLElement,
   onPromptAction: () => void,
-  onPromptHold?: { start: () => void; end: () => void },
+  onPromptHold?: { start: () => boolean; end: () => void; cancel: () => void },
 ) {
   const touch = matchMedia('(pointer: coarse)').matches;
 
@@ -27,14 +27,40 @@ export function mountDrunkOverlay(
   const progressFill = document.createElement('i');
   progressBar.append(progressFill);
   prompt.append(action, place, progressBar);
-  prompt.addEventListener('click', onPromptAction);
-  const onDown = () => onPromptHold?.start();
-  const onUp = () => onPromptHold?.end();
-  if (onPromptHold) {
-    prompt.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+  let chargeable = false;
+  let pointer: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let holding = false, suppressClick = false;
+  const events = new AbortController();
+  const options = { signal: events.signal };
+  function finish(cancel: boolean) {
+    clearTimeout(timer);
+    pointer = undefined;
+    if (holding) {
+      if (cancel) onPromptHold?.cancel();
+      else onPromptHold?.end();
+    }
+    suppressClick = cancel || holding;
+    holding = false;
   }
+  prompt.addEventListener('pointerdown', event => {
+    if (pointer !== undefined || event.button !== 0) return;
+    suppressClick = false;
+    if (!chargeable || !onPromptHold) return;
+    pointer = event.pointerId;
+    prompt.setPointerCapture(pointer);
+    timer = setTimeout(() => { holding = chargeable && onPromptHold.start(); }, 300);
+  }, options);
+  prompt.addEventListener('pointerup', event => {
+    if (event.pointerId === pointer) finish(false);
+  }, options);
+  for (const type of ['pointercancel', 'lostpointercapture'] as const) {
+    prompt.addEventListener(type, event => { if (event.pointerId === pointer) finish(true); }, options);
+  }
+  window.addEventListener('blur', () => { if (pointer !== undefined) finish(true); }, options);
+  prompt.addEventListener('click', event => {
+    if (pointer === undefined && (!suppressClick || event.detail === 0)) onPromptAction();
+  }, options);
 
   const blackout = document.createElement('div');
   blackout.className = 'blackout';
@@ -65,7 +91,8 @@ export function mountDrunkOverlay(
 
   return {
     touch,
-    showPrompt(actionLabel: string, detail = '', drinkProgress = 0) {
+    showPrompt(actionLabel: string, detail = '', drinkProgress = 0, holdToCharge = false) {
+      chargeable = holdToCharge;
       if (prompt.hidden) prompt.hidden = false;
       if (actionLabel !== lastAction) action.textContent = lastAction = actionLabel;
       if (detail !== lastDetail) {
@@ -81,6 +108,8 @@ export function mountDrunkOverlay(
       }
     },
     hidePrompt() {
+      chargeable = false;
+      if (pointer !== undefined) finish(true);
       if (!prompt.hidden) prompt.hidden = true;
       lastProgress = -1;
       progressBar.hidden = true;
@@ -110,12 +139,8 @@ export function mountDrunkOverlay(
     },
     dispose() {
       clearTimeout(dialogueTimer);
-      prompt.removeEventListener('click', onPromptAction);
-      if (onPromptHold) {
-        prompt.removeEventListener('pointerdown', onDown);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', onUp);
-      }
+      finish(true);
+      events.abort();
       vignette.remove();
       blackout.remove();
       dialogue.remove();

@@ -314,6 +314,8 @@ body.recording .perf-hud {
   white-space: nowrap;
   animation: rec-hint-fade 1.5s linear forwards;
 }
+button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; bottom: max(10px, env(safe-area-inset-bottom)); }
+.beer-prompt { touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
 .rec-hint[hidden] { display: none; }
 @keyframes rec-hint-fade {
   0%, 65% { opacity: 1; }

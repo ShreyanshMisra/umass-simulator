@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { BIKE_BIT, validAppearance, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
+import { APPEARANCE_ACK, BIKE_BIT, validAppearance, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
 import { createStatsStore } from './stats.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -109,6 +109,7 @@ server.on('connection', (socket, req) => {
   try {
     const reqUrl = new URL(req.url || '/', 'http://localhost');
     peer.appearance = reqUrl.searchParams.get('appearance') === '1';
+    if (peer.appearance) socket.send(APPEARANCE_ACK);
     visitId = reqUrl.searchParams.get('v') || '';
   } catch {
     visitId = '';

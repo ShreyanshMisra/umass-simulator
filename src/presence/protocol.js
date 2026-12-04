@@ -15,3 +15,5 @@ export const ICE_BIT = 64;
 export const SKIN_IDS = /** @type {const} */ (['sam', 'minuteman', 'makar', 'cady', 'football']);
 export const skinIndex = flags => (flags >> 1) & 7;
 export const validAppearance = flags => (flags & ~(31 | SWIM_BIT | ICE_BIT)) === 0 && skinIndex(flags) < SKIN_IDS.length;
+
+export const APPEARANCE_ACK = 'appearance-v1';

@@ -130,10 +130,11 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   credit.target = '_blank';
   credit.rel = 'noopener noreferrer';
 
-  const recHint = document.createElement('div');
+  const recHint = document.createElement(touch ? 'button' : 'div');
   recHint.className = 'rec-hint';
-  recHint.setAttribute('role', 'status');
-  recHint.textContent = touch ? 'Tap [R] or ESC to exit' : 'ESC / R to exit · P to snap';
+  if (touch) recHint.addEventListener('click', actions.toggleRecord, options);
+  else recHint.setAttribute('role', 'status');
+  recHint.textContent = touch ? 'Exit 9:16' : 'ESC / R to exit · P to snap';
   recHint.hidden = true;
   let recTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -192,7 +193,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         recHint.hidden = true;
         void recHint.offsetWidth;
         recHint.hidden = false;
-        recTimer = setTimeout(() => { recHint.hidden = true; }, 1500);
+        if (!touch) recTimer = setTimeout(() => { recHint.hidden = true; }, 1500);
       } else {
         recHint.hidden = true;
       }

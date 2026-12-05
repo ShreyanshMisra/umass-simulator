@@ -2,6 +2,7 @@
 *.[mM][dD]
 !/README.md
 !/CONTRIBUTING.md
+!/docs/presence.md
 !/.github/**/*.md
 
 # Private reference packs and grading screenshots, including future formats

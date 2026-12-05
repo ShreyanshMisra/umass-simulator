@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ground, makeSetup } from './sports-fixture';
 import { createRoomSports } from '../server/sports.js';
 import { createLiveSports, type SportSnapshot } from '../src/presence/live-sports';
 import {
   CLAIM_SPORT, FOOTBALL, ICE_BIT, SKIN_IDS, LAUNCH_SPORT, POSE_BYTES, PUCK, QB_PASS, RECORD_BYTES,
-  SPORT_GOAL, SPORT_HELD, SPORT_HOME, SPORT_MOVING, SPORT_TOUCHDOWN,
+  SPORT_GOAL, SPORT_HELD, SPORT_HOME, SPORT_LOOSE, SPORT_MOVING, SPORT_QB_CATCH,
   decodeSportAction, decodeSportState, encodeSportAction, encodeSportState,
 } from '../src/presence/protocol.js';
 
@@ -95,7 +96,9 @@ test('a shared McGuirk pass can be intercepted in the end zone', () => {
   assert.ok(caught);
   step();
   assert.equal(frames.at(-1)?.state.owner, other.id);
-  assert.equal(frames.at(-1)?.state.event, SPORT_TOUCHDOWN);
+  assert.equal(frames.at(-1)?.state.event, SPORT_QB_CATCH);
+  step(10);
+  assert.equal(frames.at(-1)?.state.phase, SPORT_HOME);
 });
 
 test('puck goals publish once and stop sending after the idle reset', () => {
@@ -151,4 +154,92 @@ test('a skater can intercept a moving puck and take the next shot', () => {
   assert.ok(send(receiver, PUCK, LAUNCH_SPORT, frames.at(-1)!.state.seq, Math.PI / 2, 0.5));
   step(20);
   assert.ok(frames.some(frame => frame.state.kind === PUCK && frame.state.event === SPORT_GOAL));
+});
+
+test('live QB cancels a contested countdown and suppresses a failed throw', t => {
+  let throws = 0;
+  const live = createLiveSports(frame => {
+    if (decodeSportAction(new DataView(frame))?.action === QB_PASS) throws++;
+    return false;
+  });
+  live.connect(1);
+  const { sports, player, cleanup } = makeSetup(t, ground, live);
+  try {
+    const qb = sports.group.getObjectByName('McGuirk Quarterback #5')!;
+    player.teleport(qb.position.x + 1, qb.position.z, 0);
+    sports.update(0);
+    sports.getPrompt(false)!.trigger();
+    assert.equal(sports.quarterbackCue, 5);
+    const ball = { kind: FOOTBALL, phase: SPORT_HELD, owner: 2, seq: 1, event: 0,
+      x: qb.position.x, y: qb.position.y, z: qb.position.z, vx: 0, vy: 0, vz: 0 };
+    live.receive(ball, performance.now());
+    sports.update(5);
+    assert.equal(sports.quarterbackCue, undefined);
+    assert.equal(throws, 0);
+    live.receive({ ...ball, phase: SPORT_HOME, seq: 2 }, performance.now());
+    sports.update(0);
+    sports.getPrompt(false)!.trigger();
+    sports.update(5);
+    assert.equal(throws, 1);
+    assert.equal(sports.quarterbackCue, undefined);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a live Makar skater automatically claims a home puck at most once per 600ms', t => {
+  let now = 1000, claims = 0;
+  t.mock.method(performance, 'now', () => now);
+  const live = createLiveSports(frame => {
+    const action = decodeSportAction(new DataView(frame));
+    if (action?.kind === PUCK && action.action === CLAIM_SPORT) claims++;
+    return true;
+  });
+  live.connect(1);
+  const { sports, player, cleanup } = makeSetup(t, ground, live);
+  try {
+    player.setCharacter('makar');
+    player.teleport(14, -115, 0);
+    player.update(1 / 60);
+    assert.ok(player.state.onPondIce);
+    sports.update(0);
+    assert.equal(claims, 1);
+    now += 599;
+    sports.update(0);
+    assert.equal(claims, 1);
+    now++;
+    sports.update(0);
+    assert.equal(claims, 2);
+    live.receive({ kind: PUCK, phase: SPORT_HELD, owner: 1, seq: 1, event: 0,
+      x: 13, y: 0, z: -115, vx: 0, vy: 0, vz: 0 }, now);
+    now += 600;
+    sports.update(0);
+    assert.equal(claims, 2);
+  } finally {
+    cleanup();
+  }
+});
+
+test('an acknowledged midfield QB catch plays the celebration and spikes once', t => {
+  const live = createLiveSports(() => true);
+  live.connect(1);
+  const { sports, player, cleanup } = makeSetup(t, ground, live);
+  try {
+    const qb = sports.group.getObjectByName('McGuirk Quarterback #5')!;
+    player.teleport(qb.position.x + 1, qb.position.z, 0);
+    const catchFrame = { kind: FOOTBALL, phase: SPORT_LOOSE, owner: 1, seq: 2, event: SPORT_QB_CATCH,
+      x: player.pos.x, y: player.pos.y, z: player.pos.z, vx: 0, vy: 0, vz: 0 };
+    live.receive(catchFrame, performance.now());
+    live.receive(catchFrame, performance.now());
+    sports.update(1 / 60);
+    assert.equal(sports.celebration, 'PASS CAUGHT!');
+    player.update(1 / 60);
+    assert.ok(player.trailMesh.count > 0);
+    for (let i = 0; i < 30; i++) sports.update(1 / 60);
+    assert.equal(sports.activeBalls().filter(ball => ball.spiked).length, 1);
+    assert.equal(sports.celebration, 'TOUCHDOWN SPIKE!');
+    assert.equal(player.state.hasFootball, false);
+  } finally {
+    cleanup();
+  }
 });

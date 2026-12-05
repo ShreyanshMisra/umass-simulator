@@ -41,6 +41,7 @@ import { mountTitle } from '../ui/title';
 import { createStatsTracker } from '../stats/tracker';
 
 export interface EngineMenuSync {
+  onEnterGame?: (canvas: HTMLCanvasElement) => void;
   cycleTime: () => string | undefined;
   toggleMute: () => boolean;
   syncTimeLabel?: (label: string) => void;
@@ -49,14 +50,24 @@ export interface EngineMenuSync {
   isMuted: () => boolean;
 }
 
+export function createRenderer(): WebGLRenderer {
+  const antialias = !isMobileClient();
+  try {
+    return new WebGLRenderer({ antialias });
+  } catch (error) {
+    if (!antialias) throw error;
+    return new WebGLRenderer({ antialias: false, powerPreference: 'default' });
+  }
+}
+
 export function createEngine(
+  renderer: WebGLRenderer,
   container: HTMLElement,
   updateHud?: (hud: HudStateInput) => void,
   onRecordChange?: (recording: boolean) => void,
   onContextLost?: (lost: boolean) => void,
   menuSync?: EngineMenuSync,
 ) {
-  const renderer = new WebGLRenderer({ antialias: !isMobileClient() });
   const canvas = renderer.domElement;
   canvas.setAttribute('aria-label', 'UMass Amherst terrain. Use WASD to move and drag to look.');
   canvas.tabIndex = 0;
@@ -429,13 +440,13 @@ export function createEngine(
       if (discovery) stats.syncDiscovered(discovery.discovered);
     }
     stats.tick(dt, player.pos, player.state.mode, player.state.character, player.overlook?.id, player.state.ridingBus);
-    const { drunkLevel, beers, carriedBeers, onFootballField, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity, character } = player.state;
+    const { drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity, character } = player.state;
     const onHockeyIce = onPondIce && character === 'makar';
-    const motionIntensity = onFootballField || onPondIce || speedBoostTimer > 0
+    const motionIntensity = onFootballField || onBasketballCourt || onPondIce || speedBoostTimer > 0
       ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0)
       : 0;
-    updateHud?.({ ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
-      sportCharge: sports?.charging ? sports.chargeAmount : undefined, drunkLevel, beers, carriedBeers, onFootballField, onPondIce: onHockeyIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
+    updateHud?.({ timeTrialActive: Boolean(lecture?.active), ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
+      sportCharge: sports?.charging ? sports.chargeAmount : undefined, drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce: onHockeyIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
     draw(player.pos);
   }
@@ -514,6 +525,7 @@ export function createEngine(
     active.model.visible = true;
     active.resetInput();
     intro.play(gameplayPose(active), () => active.resetInput());
+    menuSync?.onEnterGame?.(canvas);
     requestRender();
   }
 
@@ -546,7 +558,7 @@ export function createEngine(
     thankDriver,
     react,
     hasPresence: () => Boolean(presence),
-    toggleBike: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
+    toggleBike: () => { if (!lecture?.active && !mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
     toggleView: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleView(); },
     sportPress(action: NonNullable<HudStateInput['sportAction']>) {
       if (sports?.touchAction() !== action) return;
@@ -848,6 +860,7 @@ export function createEngine(
           getSelectedCharacter: () => player?.state.selectedCharacter ?? 'sam',
           getSeason: () => season,
           onSetSeason: setSeason,
+          isOnBasketballCourt: () => player?.state.onBasketballCourt ?? false,
           isOnFootballField: () => player?.state.onFootballField ?? false,
           onSelectCharacter: (id) => {
             if (player && player.state.selectedCharacter !== id) stats.recordCharacterSwitch(id);

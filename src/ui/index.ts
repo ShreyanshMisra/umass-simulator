@@ -33,6 +33,8 @@ export interface HudStateInput {
   ridingBus?: boolean;
   beers: number;
   carriedBeers?: number;
+  timeTrialActive?: boolean;
+  onBasketballCourt?: boolean;
   onFootballField?: boolean;
   onPondIce?: boolean;
   speedBoostTimer?: number;
@@ -74,7 +76,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
     previousHaze = false,
     previousCarried = -1,
     previousSegments = 0,
-    previousSport: 'none' | 'football' | 'hockey' | 'food' = 'none';
+    previousSport: 'none' | 'football' | 'basketball' | 'hockey' | 'food' = 'none';
 
   const motionFx = document.createElement('div');
   motionFx.className = 'motion-fx';
@@ -193,14 +195,20 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
 
   const touchHint = document.createElement('div');
   touchHint.className = 'touch-hint';
-  touchHint.textContent = 'Left: Move · Right: Look';
+  touchHint.textContent = 'Drag Left: Move · Drag Right: Look';
   touchHint.hidden = true;
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
+  let hintCanvas: HTMLCanvasElement | undefined;
+  function dismissCanvasHint(event: PointerEvent) {
+    if (event.pointerType !== 'mouse') hideTouchHint();
+  }
   function hideTouchHint() {
+    hintCanvas?.removeEventListener('pointerdown', dismissCanvasHint);
     clearTimeout(hintTimer);
     touchHint.hidden = true;
   }
-  function showTouchHint() {
+  function onEnterGame(canvas: HTMLCanvasElement) {
+    if (!touch) return;
     try {
       if (localStorage.getItem('umass-touch-hint')) return;
       localStorage.setItem('umass-touch-hint', '1');
@@ -208,8 +216,9 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       /* storage blocked: still show once per load */
     }
     touchHint.hidden = false;
-    hintTimer = setTimeout(hideTouchHint, 2500);
-    window.addEventListener('pointerdown', hideTouchHint, { once: true, signal: listeners.signal });
+    hintTimer = setTimeout(hideTouchHint, 3200);
+    hintCanvas = canvas;
+    canvas.addEventListener('pointerdown', dismissCanvasHint, { signal: listeners.signal });
   }
 
   const credit = document.createElement('a');
@@ -271,6 +280,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       return muted;
     },
     toggleMute,
+    onEnterGame,
     ready() {
       clearTimeout(slowTimer);
       if (bootFill) bootFill.style.width = '100%';
@@ -279,7 +289,6 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       credit.hidden = touch;
       if (touch) {
         touchPad.hidden = false;
-        showTouchHint();
       }
     },
     setContextLost(lost: boolean) {
@@ -306,8 +315,8 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
           passCue.textContent = cue === 'goal' ? 'GOAL!' : cue === 'touchdown' ? 'TOUCHDOWN!' : cue === 'air' ? 'BALL IN THE AIR!' : `GO LONG! TURN IN ${cue}…`;
           passCue.classList.toggle('urgent', cue === 1 || cue === 2 || cue === 'air');
           if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            passCue.getAnimations().forEach(animation => animation.cancel());
-            passCue.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 220 });
+            passCue.getAnimations?.().forEach(animation => animation.cancel());
+            passCue.animate?.([{ opacity: 0.65 }, { opacity: 1 }], { duration: 220 });
           }
         }
       }
@@ -326,12 +335,14 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         multiplayer ||= Boolean(actions.hasPresence?.());
         const riding = hud.ridingBus ?? false;
         reactWrap.hidden = !multiplayer || riding;
-        bikeButton.hidden = jumpButton.hidden = riding;
+        bikeButton.hidden = riding || Boolean(hud.timeTrialActive);
+        jumpButton.hidden = riding;
         thankButton.hidden = busView.hidden = !riding;
       }
       const boostTimer = hud.speedBoostTimer ?? 0;
-      const sport: 'none' | 'football' | 'hockey' | 'food' = hud.onFootballField
+      const sport: 'none' | 'football' | 'basketball' | 'hockey' | 'food' = hud.onFootballField
         ? 'football'
+        : hud.onBasketballCourt ? 'basketball'
         : hud.onPondIce
           ? 'hockey'
           : boostTimer > 0
@@ -358,12 +369,12 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
           ? 'POND HOCKEY'
           : sport === 'food'
             ? (hud.speedBoostKind === 'pizza' ? 'PIZZA BOOST' : 'LOBSTER BOOST')
-            : 'STADIUM PULSE';
+            : sport === 'basketball' ? 'COURT PULSE' : 'STADIUM PULSE';
         const sub = sport === 'hockey'
           ? 'CAMPUS POND · 1.5× SPEED'
           : sport === 'food'
             ? `1.5× SPEED · ${Math.ceil(boostTimer)}s`
-            : 'MCGUIRK · 1.5× SPEED';
+            : sport === 'basketball' ? 'SOUTHWEST · 1.5× SPEED & JUMP' : 'MCGUIRK · 1.5× SPEED';
         if (previousSport === sport && pulse === previousLevel && filled === previousSegments &&
             count.textContent === title && handCount.textContent === sub) return;
         previousSport = sport;

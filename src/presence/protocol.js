@@ -47,6 +47,7 @@ export const SPORT_MOVING = 2;
 export const SPORT_LOOSE = 3;
 export const SPORT_GOAL = 1;
 export const SPORT_TOUCHDOWN = 2;
+export const SPORT_QB_CATCH = 3;
 export const SPORT_ZONES = [
   { x: -765.5, z: 1256.1, radius: 160 },
   { x: 19, z: -110.4, radius: 150 },

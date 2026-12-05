@@ -62,6 +62,7 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
   const events = new AbortController();
   const options = { signal: events.signal };
   let stick = -1,
+    lastStickMoveAt = 0,
     startX = 0,
     startY = 0,
     rawX = 0,
@@ -75,7 +76,6 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
   if (typeof document !== 'undefined' && canvas.parentElement) {
     stickEl = document.createElement('div');
     stickEl.className = 'touch-stick';
-    stickEl.hidden = true;
     stickKnob = document.createElement('i');
     stickEl.append(stickKnob);
     canvas.parentElement.append(stickEl);
@@ -83,11 +83,16 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
   const sprinting = () => stick >= 0 && Math.hypot(rawX, rawY) > STICK_SPRINT && rawY > 0.15;
   function updateStickVisual(cx = startX, cy = startY) {
     if (!stickEl || !stickKnob) return;
-    stickEl.hidden = stick < 0;
-    if (stick < 0) return;
-    stickEl.style.left = `${startX}px`;
-    stickEl.style.top = `${startY}px`;
+    stickEl.classList.toggle('active', stick >= 0);
     stickEl.classList.toggle('sprint', sprinting());
+    if (stick < 0) {
+      stickEl.style.removeProperty('left');
+      stickEl.style.removeProperty('top');
+      stickKnob.style.removeProperty('transform');
+      return;
+    }
+    stickEl.style.left = `${startX - 48}px`;
+    stickEl.style.top = `${startY - 48}px`;
     stickKnob.style.transform = `translate(${cx - startX}px, ${cy - startY}px)`;
   }
   function pinchSpan() {
@@ -106,7 +111,7 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
   canvas.addEventListener(
     'pointerdown',
     (e) => {
-      if (opts.inputPaused() || e.button !== 0) return;
+      if (opts.inputPaused() || (e.pointerType === 'mouse' && e.button !== 0)) return;
       canvas.focus({ preventScroll: true });
       try {
         canvas.setPointerCapture(e.pointerId);
@@ -114,7 +119,14 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
         /* pointer already gone */
       }
       const rect = canvas.getBoundingClientRect();
-      if (e.pointerType === 'touch' && stick < 0 && e.clientX - rect.left < rect.width / 2) {
+      const leftTouch = e.pointerType !== 'mouse' && e.clientX - rect.left < rect.width / 2 && !stickEl?.hidden;
+      const now = performance.now();
+      if (leftTouch && stick >= 0 && (e.isPrimary || now - lastStickMoveAt > 2500)) {
+        if (stick !== e.pointerId && canvas.hasPointerCapture(stick)) canvas.releasePointerCapture(stick);
+        release(stick);
+      }
+      if (leftTouch && stick < 0) {
+        lastStickMoveAt = now;
         stick = e.pointerId;
         startX = e.clientX - rect.left;
         startY = e.clientY - rect.top;
@@ -130,6 +142,7 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
     'pointermove',
     (e) => {
       if (e.pointerId === stick) {
+        lastStickMoveAt = performance.now();
         const rect = canvas.getBoundingClientRect();
         const dx = e.clientX - rect.left - startX;
         const dy = e.clientY - rect.top - startY;
@@ -159,6 +172,18 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
     canvas.addEventListener(type, (e) => release(e.pointerId), options);
 
+  function reset() {
+    stick = -1;
+    rawX = rawY = 0;
+    orbiters.clear();
+    pinchDist = 0;
+    updateStickVisual();
+  }
+  if (typeof window !== 'undefined') window.addEventListener('blur', reset, options);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+    if (document.hidden) reset();
+  }, options);
+
   return {
     /** Shaped stick axes: x = strafe, y = forward. */
     get axes(): [number, number] {
@@ -174,12 +199,9 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
     get boom() {
       return boom;
     },
-    reset() {
-      stick = -1;
-      rawX = rawY = 0;
-      orbiters.clear();
-      pinchDist = 0;
-      updateStickVisual();
+    reset,
+    setRidingBus(riding: boolean) {
+      if (stickEl) stickEl.hidden = riding;
     },
     dispose() {
       events.abort();

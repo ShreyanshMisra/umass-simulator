@@ -197,7 +197,7 @@ export function createController(
     state.selectedCharacter = id;
     if (!state.onFootballField && !state.onBasketballCourt) triggerTransform(id);
   }
-  let bikeRaceMultiplier = 1;
+  let bikeRaceActive = false;
   function toggleBike() {
     if (state.ridingBus) return;
     if (state.seated) stand();
@@ -252,7 +252,7 @@ export function createController(
       e.preventDefault();
       keys.add(e.code);
       if (!e.repeat) {
-        if (e.code === 'KeyB') toggleBike();
+        if (e.code === 'KeyB' && !bikeRaceActive) toggleBike();
         if (e.code === 'KeyV') toggleView();
         if (e.code === 'KeyW' || e.code === 'ArrowUp') {
           if (clock - lastForwardTap <= 0.34) tapSprint = true;
@@ -300,6 +300,7 @@ export function createController(
     seatApproach = undefined;
     if (state.ridingBus) {
       state.ridingBus = false;
+      touch.setRidingBus(false);
       avatar.model.visible = !first;
     }
     state.seated = false;
@@ -370,6 +371,7 @@ export function createController(
     teleport(position.x, position.z, heading);
     reset();
     state.ridingBus = state.seated = true;
+    touch.setRidingBus(true);
     state.hasFootball = state.hasBasketball = state.hasLobster = false;
     avatar.model.visible = false;
     previousBusHeading = heading;
@@ -393,6 +395,7 @@ export function createController(
   }
 
   function update(dt: number) {
+    const bikeRaceMultiplier = bikeRaceActive ? 1.5 : 1;
     clock += dt;
     if (state.speedBoostTimer > 0) {
       state.speedBoostTimer = Math.max(0, state.speedBoostTimer - dt);
@@ -616,7 +619,7 @@ export function createController(
       trail.emitWaterRipple(dt, pos.x, waterY, pos.z, state.heading, horizSpeed);
     }
 
-    if (state.onFootballField || state.onPondIce || state.speedBoostTimer > 0) {
+    if (state.onFootballField || state.onBasketballCourt || state.onPondIce || state.speedBoostTimer > 0) {
       const ratio = Math.min(1, horizSpeed / 12.3);
       pulsePhase += dt * (4 + 8 * ratio);
       const targetPulse = Math.min(100, 34 + 52 * ratio + 14 * (0.5 + 0.5 * Math.sin(pulsePhase)));
@@ -782,7 +785,7 @@ export function createController(
     },
     randomizeBikeColor: avatar.randomizeBikeColor,
     toggleBike,
-    setBikeRaceActive(active: boolean) { bikeRaceMultiplier = active ? 1.5 : 1; },
+    setBikeRaceActive(active: boolean) { bikeRaceActive = active; },
     toggleView,
     hop,
     dispose() {

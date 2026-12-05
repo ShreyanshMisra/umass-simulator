@@ -49,6 +49,14 @@ export async function createStatsDb(connectionString) {
         client.release();
       }
     },
+    async loadKey(key) {
+      const { rows } = await pool.query('SELECT data FROM stats_state WHERE key = $1', [key]);
+      return rows[0]?.data ?? null;
+    },
+    async saveKey(key, json) {
+      await pool.query(`INSERT INTO stats_state (key, data) VALUES ($1, $2::jsonb)
+        ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`, [key, json]);
+    },
     async close() {
       await pool.end();
     },

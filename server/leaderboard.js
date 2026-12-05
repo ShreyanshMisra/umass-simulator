@@ -16,13 +16,17 @@ function validEntry(entry) {
     Number.isInteger(entry.timeMs) && entry.timeMs >= 25_000 && entry.timeMs < 60_000;
 }
 
+/** @param {{file?: string, clock?: () => number, db?: {loadKey(key: string): Promise<any>, saveKey(key: string, json: string): Promise<void>}}} [options] */
 export async function createLectureLeaderboard({
   file = process.env.STATS_FILE ? join(dirname(process.env.STATS_FILE), 'lecture-leaderboard.json') : defaultFile,
   clock = Date.now,
+  db = undefined,
 } = {}) {
+  const key = 'lecture-leaderboard';
   let saved;
+  const stored = await db?.loadKey(key);
   try {
-    const data = JSON.parse(await readFile(file, 'utf8'));
+    const data = stored ?? JSON.parse(await readFile(file, 'utf8'));
     if (typeof data?.day === 'string' && Array.isArray(data.entries)) {
       saved = { day: data.day, entries: data.entries.filter(entry => validEntry(entry) && Number.isFinite(entry.at))
         .sort((a, b) => a.timeMs - b.timeMs || a.at - b.at).slice(0, 5) };
@@ -72,9 +76,16 @@ export async function createLectureLeaderboard({
         const entries = [...board.entries, { runId: data.runId, tag: data.tag, timeMs: data.timeMs, at }]
           .sort((a, b) => a.timeMs - b.timeMs || a.at - b.at).slice(0, 5);
         const next = { day: board.day, entries };
-        await mkdir(dirname(file), { recursive: true });
-        await writeFile(`${file}.tmp`, JSON.stringify(next));
-        await rename(`${file}.tmp`, file);
+        const json = JSON.stringify(next);
+        if (db) await db.saveKey(key, json);
+        try {
+          await mkdir(dirname(file), { recursive: true });
+          await writeFile(`${file}.tmp`, json);
+          await rename(`${file}.tmp`, file);
+        } catch (error) {
+          if (!db) throw error;
+          console.error('[lecture] Could not save local leaderboard backup:', error);
+        }
         saved = next;
         return { status: 201, body: publicBoard(next) };
       });

@@ -189,8 +189,10 @@ test('mystery machine puffs require separate holds and share the greenout respaw
   let headline = '', green = false;
   overlay.showMessage = lines => { if (lines) headline = lines[0]; };
   overlay.setBlackout = (opacity, tint) => { if (opacity > 0) green = tint ?? false; };
+  let nearbyNpc = false, talks = 0;
   let recoveries = 0;
-  const bar = createBarInteractions(player, [], () => 0, audio, overlay, () => false, [], undefined, {
+  const bar = createBarInteractions(player, [], () => 0, audio, overlay, () => false, [], () => nearbyNpc
+    ? { action: 'Talk', detail: '', availableWithBeer: true, trigger: () => { talks++; } } : undefined, {
     onDowntownRecovery: () => { recoveries++; },
   }, () => true);
   const key = (type: 'keydown' | 'keyup') => keyboard.dispatchEvent(Object.assign(new Event(type), { code: 'KeyE' }));
@@ -208,6 +210,15 @@ test('mystery machine puffs require separate holds and share the greenout respaw
     assert.equal(player.state.puffsRemaining, 3);
     assert.ok(player.trailMesh.count > 0, 'held joint emits pooled smoke');
     key('keyup');
+    nearbyNpc = true;
+    step(1);
+    assert.equal(overlay.lastAction, 'Talk');
+    bar.promptAction();
+    bar.beginInteraction();
+    bar.endInteraction();
+    assert.equal(talks, 2);
+    assert.equal(player.state.puffsRemaining, 3);
+    nearbyNpc = false;
 
     bar.beginInteraction();
     step(30);
@@ -222,7 +233,7 @@ test('mystery machine puffs require separate holds and share the greenout respaw
       assert.equal(player.state.puffsRemaining, remaining, 'holding longer does not repeat');
       key('keyup');
     }
-    assert.ok(player.state.drunkLevel > 29 && player.state.drunkLevel <= 32);
+    assert.ok(player.state.drunkLevel > 66 && player.state.drunkLevel <= 70);
     assert.equal(player.state.beers, 0);
     key('keydown');
     step(54);

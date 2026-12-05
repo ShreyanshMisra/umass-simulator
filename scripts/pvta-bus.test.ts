@@ -10,6 +10,16 @@ import { createPvtaBusLoop, createPvtaGeometry } from '../src/world/pvta-bus';
 import { createPvtaRoute } from '../src/world/pvta-route';
 import { PVTA_CENTERLINE } from '../src/world/pvta-route-data';
 
+test('PVTA route initializes on browsers without Array.prototype.at', () => {
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, 'at');
+  Reflect.deleteProperty(Array.prototype, 'at');
+  try {
+    assert.ok(createPvtaRoute().length > 0);
+  } finally {
+    if (original) Object.defineProperty(Array.prototype, 'at', original);
+  }
+});
+
 test('PVTA follows baked roads, pauses at all six stops, and starts half a loop apart', () => {
   const data: RoadsPathsData = JSON.parse(readFileSync(new URL('../public/world/roads-paths.json', import.meta.url), 'utf8'));
   const edges = new Set<string>();
@@ -57,7 +67,8 @@ test('both buses fit the triangle budget and boarding keeps the player with the 
   } as unknown as TerrainData;
   const player = createController(new EventTarget() as HTMLCanvasElement, camera, data, ground, audio);
   let thanks = 0, line = '';
-  const loop = createPvtaBusLoop(ground, audio, () => { thanks++; }, (_, reply) => { line = reply; });
+  let clock = 0;
+  const loop = createPvtaBusLoop(ground, audio, () => { thanks++; }, (_, reply) => { line = reply; }, () => clock);
   try {
     const route = createPvtaRoute();
     const { x, z, fx, fz } = route.positionAt(route.stops[0]!.distance);
@@ -71,7 +82,9 @@ test('both buses fit the triangle budget and boarding keeps the player with the 
     assert.equal(thanks, 1);
     assert.equal(line, 'Have a great day, Minuteman!');
 
-    loop.update(10, player);
+    clock = route.cycle + 10;
+    loop.update(0.1, player);
+    assert.equal(loop.thankDriver(), false);
     loop.carryPlayer(player, 1 / 60);
     assert.ok(Math.hypot(player.pos.x - x, player.pos.z - z) > 10);
     const third = camera.position.clone();

@@ -3,63 +3,10 @@ import { BASKETBALL_RACK, COURT_HOOPS, COURT_ID } from '../src/world/landmarks/b
 import { toWorld } from '../src/world/landmarks';
 import { SKIN_IDS, skinIndex, validAppearance } from '../src/presence/protocol.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { InstancedMesh, PerspectiveCamera } from 'three';
-import { createSoundscape } from '../src/audio';
-import { createController } from '../src/player/controller';
-import { createSportsInteractions } from '../src/player/sports';
-import type { BuildingFootprint, HeightmapMetadata, RoadsPathsData, ZonesData } from '../src/world/geodata';
-import type { TerrainData } from '../src/world/load-terrain';
-import { createTerrainSampler } from '../src/world/terrain-sampler';
+import { InstancedMesh } from 'three';
 
-function asset<T>(name: string): T {
-  return JSON.parse(readFileSync(new URL('../public/world/' + name + '.json', import.meta.url), 'utf8'));
-}
-
-const buildings = asset<BuildingFootprint[]>('buildings');
-const zones = asset<ZonesData>('zones');
-const roadsPaths = asset<RoadsPathsData>('roads-paths');
-const meta = asset<HeightmapMetadata>('heightmap');
-const bin = readFileSync(new URL('../public/world/heightmap.bin', import.meta.url));
-const samples = Float32Array.from({ length: bin.length / 4 }, (_, i) => bin.readFloatLE(i * 4));
-const sampler = createTerrainSampler(samples, meta, roadsPaths.pond);
-const ground = sampler.getTerrainHeight;
-
-function makeSetup(t: test.TestContext, surface = ground) {
-  const keyboard = new EventTarget();
-  Object.defineProperty(globalThis, 'window', { value: keyboard, configurable: true });
-  Object.defineProperty(globalThis, 'HTMLInputElement', { value: class {}, configurable: true });
-  Object.defineProperty(globalThis, 'HTMLButtonElement', { value: class {}, configurable: true });
-  t.after(() => {
-    for (const key of ['window', 'HTMLInputElement', 'HTMLButtonElement']) {
-      Reflect.deleteProperty(globalThis, key);
-    }
-  });
-  const data = {
-    buildings,
-    zones,
-    roadsPaths,
-    campus: { metadata: meta, samples },
-  } as unknown as TerrainData;
-  const audio = createSoundscape();
-  const camera = new PerspectiveCamera(58, 1, 0.5, 1000);
-  const canvas = new EventTarget() as HTMLCanvasElement;
-  const player = createController(canvas, camera, data, surface, audio);
-  const mcguirk = zones.landmarks.find(l => l.id === 'mcguirk-stadium');
-  const court = zones.landmarks.find(l => l.id === COURT_ID);
-  const sports = createSportsInteractions(player, canvas, surface, audio, () => false, mcguirk, undefined, undefined, undefined, court);
-  return {
-    player,
-    sports,
-    keyboard,
-    cleanup() {
-      sports.dispose();
-      player.dispose();
-      audio.dispose();
-    },
-  };
-}
+import { makeSetup, zones } from './sports-fixture';
 
 test('McGuirk football carts allow picking up, charging, throwing, catching, spiking, and celebrating', (t) => {
   const { player, sports, keyboard, cleanup } = makeSetup(t);
@@ -245,6 +192,43 @@ test('Southwest basketball transforms, charges through sports input, and scores 
   cleanup();
 });
 
+test('an idle visible basketball rack uploads matrices only when its contents change', () => {
+  const court = zones.landmarks.find(l => l.id === COURT_ID)!;
+  const basketball = createBasketball(court, () => 0, () => {});
+  try {
+    const update = (holding: boolean) => basketball.update(1 / 60, court.x, court.z, holding);
+    update(false);
+    const version = basketball.mesh.instanceMatrix.version;
+    const count = basketball.mesh.count;
+    update(false);
+    assert.equal(basketball.mesh.instanceMatrix.version, version);
+    update(true);
+    assert.equal(basketball.mesh.count, count - 1);
+    assert.equal(basketball.mesh.instanceMatrix.version, version + 1);
+    update(true);
+    assert.equal(basketball.mesh.instanceMatrix.version, version + 1);
+  } finally {
+    basketball.dispose();
+  }
+});
+
+test('keyboard dismount resumes after the lecture race ends', t => {
+  const { player, keyboard, cleanup } = makeSetup(t);
+  const pressB = () => keyboard.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyB' }));
+  try {
+    player.teleport(0, 10, 0);
+    player.toggleBike();
+    player.setBikeRaceActive(true);
+    pressB();
+    assert.equal(player.state.mode, 'bike');
+    player.setBikeRaceActive(false);
+    pressB();
+    assert.equal(player.state.mode, 'walk');
+  } finally {
+    cleanup();
+  }
+});
+
 test('basketballs rebound from the backboard and asphalt without scoring a miss', () => {
   const court = zones.landmarks.find(l => l.id === COURT_ID)!;
   let scores = 0;
@@ -324,15 +308,20 @@ test('McGuirk quarterback counts down, leads a moving receiver, and awards an en
     assert.equal(sports.touchAction(), 'CATCH');
     assert.equal(sports.getPrompt(false)?.accent, 'catch');
     assert.ok(sports.catchNearby());
-    assert.equal(player.state.hasFootball, true);
+    assert.equal(player.state.hasFootball, false);
     assert.equal(sports.activeBalls().length, 0);
     assert.equal(sports.quarterbackCue, 'touchdown');
+    player.update(1 / 60);
+    assert.ok(player.trailMesh.count > 0, 'catch emits celebration particles');
+    runSeconds(0.5);
+    assert.equal(sports.activeBalls().filter(ball => ball.spiked).length, 1);
+    assert.equal(sports.celebration, 'TOUCHDOWN SPIKE!');
 
     player.teleport(npc.position.x + 1, npc.position.z, 0);
     sports.getPrompt(true)!.trigger();
     player.teleport(0, 0, 0);
     runSeconds(6);
-    assert.equal(sports.activeBalls().length, 0);
+    assert.ok(sports.activeBalls().every(ball => ball.spiked));
     assert.equal(sports.quarterbackCue, undefined);
   } finally {
     cleanup();

@@ -32,3 +32,25 @@ test('lecture scores validate, persist in sorted order, and reset at midnight in
   assert.deepEqual(board.snapshot(), { day: '2026-12-06', entries: [] });
   assert.equal((await board.submit({ day: '2026-12-05', runId: 'b'.repeat(32), tag: 'AAA', timeMs: 40_000 })).status, 409);
 });
+
+test('accepted scores survive a restart through the dedicated Postgres key', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'lecture-db-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'lecture.json');
+  const rows = new Map<string, string>();
+  const db = {
+    async loadKey(key: string) { return JSON.parse(rows.get(key) ?? 'null'); },
+    async saveKey(key: string, json: string) { rows.set(key, json); },
+  };
+  const clock = () => Date.UTC(2026, 11, 5, 16);
+  const local = await createLectureLeaderboard({ file, clock });
+  await local.submit({ runId: 'a'.repeat(32), tag: 'AAA', timeMs: 45000 });
+  const board = await createLectureLeaderboard({ file, clock, db });
+  assert.deepEqual(board.snapshot(), local.snapshot());
+  await Promise.all([35000, 40000].map((timeMs, i) =>
+    board.submit({ runId: String(i).repeat(32), tag: 'BBB', timeMs })));
+  assert.deepEqual([...rows.keys()], ['lecture-leaderboard']);
+  assert.deepEqual((await createLectureLeaderboard({ file, clock })).snapshot(), board.snapshot());
+  await rm(file);
+  assert.deepEqual((await createLectureLeaderboard({ file, clock, db })).snapshot(), board.snapshot());
+});

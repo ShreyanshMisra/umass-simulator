@@ -40,7 +40,7 @@ export function createQuarterback(
   ground: (x: number, z: number) => number,
   player: ReturnType<typeof createController>,
   audio: AudioSystem,
-  launch: (origin: Position) => void,
+  launch: (origin: Position) => boolean,
 ) {
   const [x, z] = toWorld(anchor, [-19, -37]);
   const y = ground(x, z);
@@ -83,14 +83,16 @@ export function createQuarterback(
         const remaining = 5 - elapsed;
         if (remaining <= 1e-8) {
           elapsed = tick = undefined;
-          air = 0.72;
-          followThrough = 0.32;
-          launch({
+          const launched = launch({
             x: x + Math.sin(yaw) * 0.43 + Math.cos(yaw) * 0.23,
             y: y + 1.65,
             z: z - Math.cos(yaw) * 0.43 + Math.sin(yaw) * 0.23,
           });
-          audio.playThrowWhoosh();
+          if (launched) {
+            air = 0.72;
+            followThrough = 0.32;
+            audio.playThrowWhoosh();
+          }
         } else {
           const nextTick = Math.ceil(remaining - 1e-8) as PassTick;
           if (nextTick !== tick) {

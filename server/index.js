@@ -19,7 +19,7 @@ if (process.env.DATABASE_URL) {
 }
 const stats = createStatsStore({ db: statsDb });
 await stats.init();
-const lecture = await createLectureLeaderboard();
+const lecture = await createLectureLeaderboard({ db: statsDb });
 
 function extractCountry(headers) {
   return (

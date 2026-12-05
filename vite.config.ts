@@ -5,7 +5,7 @@ import { landmarkRegions } from './src/world/landmarks/regions';
 export default defineConfig({
   base: './',
   build: {
-    target: 'es2022',
+    target: 'es2020',
     rollupOptions: {
       output: {
         onlyExplicitManualChunks: true,

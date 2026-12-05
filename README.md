@@ -14,8 +14,8 @@ Not affiliated with or endorsed by UMass. Just a cool project.
 - You can walk, sprint, jump, swim, or hop on a bike to get around.
 - The Campus Pond has bonfires along the shore, swimming, and pond hockey.
 - Change between characters like Sam, Cale Makar, Cady Coleman. amd Sam the Minuteman. 
-- Throw a football at McGuirk, skate and shoot pucks at the pond, grab pizza from Antonio's, or lobster from UMass Dining. 
-- Grab beer from the coolers around campus or from the in front of the bars. Don't drink too many or you black out.
+- Throw a football at McGuirk, skate and shoot pucks at the pond, or get lobster from UMass Dining. 
+- Grab beer from the coolers around campus or from the bars. Don't drink too many or you black out.
 
 ## Controls
 

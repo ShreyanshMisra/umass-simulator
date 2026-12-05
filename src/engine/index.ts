@@ -679,7 +679,8 @@ export function createEngine(
           cancel: () => bar?.cancelHold(),
         });
         const ground = world.sampler.getTerrainHeight;
-        lecture = createLectureTrial(container, scene, player, ground, () => stats.markTeleport(), ms => {
+        const isbOutline = zones.discoveryZones?.find(zone => zone.id === 'isb')?.polygon[0];
+        lecture = createLectureTrial(container, scene, player, ground, isbOutline, () => stats.markTeleport(), ms => {
           passport.recordLectureFinish(ms);
           soundscape.playCelebration('hockey');
         }, () => drunkOverlay?.showDialogue('Calc Student', 'Bold strategy. See you next semester.'));

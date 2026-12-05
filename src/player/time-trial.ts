@@ -2,10 +2,13 @@ import { BoxGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial,
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { createController } from './controller';
 import { resolveStatsBaseUrl } from '../stats/config';
+import type { Point } from '../world/geodata';
+import { ringDistance } from '../world/terrain-sampler';
 import './time-trial.css';
 
 export const LECTURE_START = [-215, 480] as const;
 const FINISH = [140, -405] as const;
+const FINISH_MARGIN = 10; // Metres beyond the ISB footprint, matching landmark discovery.
 const LIMIT = 60_000;
 const timeLabel = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
 type Board = { day: string; entries: { tag: string; timeMs: number; at: number }[] };
@@ -37,6 +40,7 @@ function createFinishArch(ground: (x: number, z: number) => number) {
 export function createLectureTrial(
   container: HTMLElement, scene: Scene, player: ReturnType<typeof createController>,
   ground: (x: number, z: number) => number,
+  isbOutline: Point[] | undefined,
   onStart: () => void, onFinish: (ms: number) => void, onDecline: () => void,
 ) {
   const arch = createFinishArch(ground);
@@ -198,7 +202,8 @@ export function createLectureTrial(
         return;
       }
       const dx = FINISH[0] - player.pos.x, dz = FINISH[1] - player.pos.z;
-      if (canFinish && dx * dx + dz * dz <= 4 ** 2 && Math.abs(player.pos.y - arch.position.y) <= 4) {
+      if (canFinish && (dx * dx + dz * dz <= 4 ** 2 ||
+          (isbOutline && ringDistance(player.pos.x, player.pos.z, isbOutline) >= -FINISH_MARGIN))) {
         const finishMs = Math.max(1, Math.floor(elapsed));
         stop();
         onFinish(finishMs);

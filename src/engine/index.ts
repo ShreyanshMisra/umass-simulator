@@ -39,6 +39,7 @@ import { createPerfMonitor } from './perf';
 import { isMobileClient, computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode } from './quality';
 import { mountTitle } from '../ui/title';
 import { createStatsTracker } from '../stats/tracker';
+import { OVERLOOKS } from '../world/overlooks.js';
 
 export interface EngineMenuSync {
   onEnterGame?: (canvas: HTMLCanvasElement) => void;
@@ -247,25 +248,15 @@ export function createEngine(
     busLoop?.clearRide();
     sports?.cancelQuarterback();
     if (!fromDeepLink) stats.recordFastTravel();
-    if (target.id === 'du-bois-overlook') {
-      const groundBase = world.sampler.getTerrainHeight(-126.4, -138.7);
-      player.teleport(-110.5, -127.0, 2.24, UPWARD_SPAWN_PITCH * 0.35, {
-        id: 'du-bois-overlook',
-        name: 'Du Bois 26F Overlook',
-        x: -126.4,
-        z: -138.7,
-        radius: 17.5,
-        deckY: groundBase + 89.2,
-      });
-    } else if (target.id === 'mcguirk-press-box') {
-      const pGround = world.sampler.getTerrainHeight(-832, 1256);
-      player.teleport(-832, 1256, Math.PI / 2, 0.28, {
-        id: 'mcguirk-press-box',
-        name: 'McGuirk Press Box',
-        x: -832,
-        z: 1256,
-        radius: 6,
-        deckY: pGround + 20.8,
+    if (target.id === 'du-bois-overlook' || target.id === 'mcguirk-press-box') {
+      const { heightAboveTerrain, arrivalX, arrivalZ, ...deck } = OVERLOOKS[target.id];
+      const [heading, pitch] = target.id === 'du-bois-overlook'
+        ? [2.24, UPWARD_SPAWN_PITCH * 0.35]
+        : [Math.PI / 2, 0.28];
+      player.teleport(arrivalX, arrivalZ, heading, pitch, {
+        ...deck,
+        id: target.id,
+        deckY: world.sampler.getTerrainHeight(deck.x, deck.z) + heightAboveTerrain,
       });
     } else {
       const [ax, az] = target.anchor;

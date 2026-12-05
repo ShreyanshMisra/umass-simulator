@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { terrainHeight as floor } from './terrain.js';
 import {
   CLAIM_SPORT, FOOTBALL, LAUNCH_SPORT, NO_SPORT_OWNER, POND_GOALS, PUCK, QB_PASS,
   SPORT_GOAL, SPORT_HELD, SPORT_HOME, SPORT_LOOSE, SPORT_MOVING, SPORT_QB_CATCH, SPORT_TOUCHDOWN,
@@ -8,8 +9,6 @@ import {
 const readWorld = file => readFileSync(new URL(`../public/world/${file}`, import.meta.url));
 const zones = JSON.parse(readWorld('zones.json'));
 const { pond } = JSON.parse(readWorld('roads-paths.json'));
-const heightmap = readWorld('heightmap.bin');
-const { xMin, zMin, width, height, stepX, stepZ } = JSON.parse(readWorld('heightmap.json'));
 const field = zones.athleticFields.mcguirk[0];
 const stadium = zones.landmarks.find(anchor => anchor.id === 'mcguirk-stadium');
 const cos = Math.cos(stadium.rotY), sin = Math.sin(stadium.rotY);
@@ -26,15 +25,6 @@ function inside(x, z, ring) {
   return result;
 }
 const lerp = (a, b, t) => a + (b - a) * t;
-function floor(x, z) {
-  const gx = Math.max(0, Math.min(width - 1.001, (x - xMin) / stepX));
-  const gz = Math.max(0, Math.min(height - 1.001, (z - zMin) / stepZ));
-  const col = Math.floor(gx), row = Math.floor(gz);
-  const offset = (row * width + col) * 4;
-  const a = lerp(heightmap.readFloatLE(offset), heightmap.readFloatLE(offset + 4), gx - col);
-  const b = lerp(heightmap.readFloatLE(offset + 4 * width), heightmap.readFloatLE(offset + 4 * width + 4), gx - col);
-  return lerp(a, b, gz - row);
-}
 
 const pools = pond.map(([outer, ...holes]) => {
   const heights = outer.map(([x, z]) => floor(x, z)).sort((a, b) => a - b);

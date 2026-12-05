@@ -65,6 +65,7 @@ if (isStatsRoute()) {
     clearChunkReload();
   }).catch(recoverChunk);
 } else {
+  console.log('Curious how UMass Simulator works? Come build with us! Open a PR at https://github.com/ShreyanshMisra/umass-simulator');
   void import('./game').then(({ bootGame }) => {
     if (disposed || recovering) return;
     cleanup = bootGame(container);

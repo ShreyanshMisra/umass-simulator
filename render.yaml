@@ -1,0 +1,19 @@
+# Render Blueprint for the silent multiplayer relay + /stats endpoint.
+# The static game itself deploys separately (Vercel, see vercel.json).
+# After deploy, build the site with VITE_MP_URL=wss://<service>.onrender.com
+services:
+  - type: web
+    name: umass-presence
+    runtime: node
+    plan: starter            # $7/mo: 0.5 CPU, 512 MB. Relay keeps ~64 sockets per room in memory.
+    rootDir: server
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health # also returns the live player count in X-Online
+    envVars:
+      - key: NODE_VERSION
+        value: 20.11.0
+      # Stats totals live in Postgres (Neon), not on Render's disk, which is wiped on every deploy.
+      # Set the value in the Render dashboard; it is a secret and must not be committed.
+      - key: DATABASE_URL
+        sync: false

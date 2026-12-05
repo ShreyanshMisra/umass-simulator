@@ -81,3 +81,25 @@
   .campus-map .map-frame { margin: 0 4px; height: clamp(400px, 65dvh, 620px); }
   .campus-map footer { gap: 5px 9px; font-size: 11px; }
 }
+.campus-map .map-frame canvas { touch-action: none; }
+.map-quick { display: flex; gap: 4px; padding: 0 9px 7px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.map-quick::-webkit-scrollbar { display: none; }
+.map-quick[hidden] { display: none; }
+.campus-map .map-quick button { flex: none; padding: 4px 8px; font-weight: bold; color: #f8f0dd; background: #881c1c; border-color: #c25a4c #3f0a0a #3f0a0a #c25a4c; white-space: nowrap; }
+.campus-map small a { color: inherit; }
+@media (max-width: 480px) {
+  .map-quick { padding: 0 4px 6px; }
+  .campus-map .map-frame { height: clamp(300px, 54dvh, 560px); }
+}
+.campus-map nav [data-tab="passport"] { margin-left: auto; }
+.campus-map nav [data-tab="passport"][aria-pressed=true] { color: #fff5df; background: #881c1c; border-color: #3f0a0a #c25a4c #c25a4c #3f0a0a; }
+.map-passport { margin: 0 8px 8px; padding: 10px; background: #eae5d3; border: 1px solid; border-color: #8e816b #fff4df #fff4df #8e816b; }
+.map-passport[hidden] { display: none; }
+.map-passport h3 { margin: 0 0 9px; font: bold 16px/1.1 Georgia, serif; color: #782525; letter-spacing: 1px; }
+.passport-stamps { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.stamp { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 74px; padding: 6px 4px; text-align: center; font-size: 11px; color: #7d7462; background: #f4ebd9; border: 2px dashed #b9ad94; }
+.stamp b { font: bold 18px Georgia, serif; color: #b9ad94; }
+.stamp.got { color: #5a1414; border: 2px double #881c1c; background: #f6e6d6; transform: rotate(-2deg); }
+.stamp.got:nth-child(2n) { transform: rotate(1.5deg); }
+.stamp.got b { font-size: 13px; letter-spacing: 2px; color: #881c1c; border: 1px solid #881c1c; padding: 1px 4px; }
+.campus-map .map-frame[hidden], .campus-map footer[hidden] { display: none; }

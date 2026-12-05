@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { promises as fs, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -7,6 +7,8 @@ const ZONES_FILE = fileURLToPath(new URL('../public/world/zones.json', import.me
 const DEFAULT_TZ = 'America/New_York';
 const ACTIVE_TTL_MS = 60_000;
 const MAX_HOUR_BUCKETS = 72;
+const DB_WRITE_INTERVAL_MS = 60_000;
+const DB_LOAD_ATTEMPTS = 5;
 const MAX_ACTIVE_DELTA_SEC = 90;
 const MAX_DIST_DELTA_M = 2500;
 const VALID_MODES = new Set(['play', 'explore']);
@@ -138,7 +140,7 @@ export function createStatsStore(options = {}) {
   const nowFn = options.now ?? (() => Date.now());
   const { getParts, formatPeak } = makeTimeHelpers(timeZone);
 
-  const state = {
+  const freshState = () => ({
     since: new Date(nowFn()).toISOString(),
     totalVisits: 0,
     totalActiveSec: 0,
@@ -168,7 +170,12 @@ export function createStatsStore(options = {}) {
     days: new Map(), // YYYY-MM-DD -> { people: Set, newPeople: number, visits: number, activeSec: number, peakOnline: number }
     hours: new Map(), // YYYY-MM-DD HH:00 -> { people: Set, peakOnline: number }
     hourOfDayVisits: Array(24).fill(0),
-  };
+  });
+  let state = freshState();
+  const db = options.db;
+  let dbReady = false;
+  let dbDirty = false;
+  let lastDbWrite = -Infinity;
 
   // Live session tracking (not persisted across restarts).
   const wsPeers = new Map(); // peerKey -> { visitId }
@@ -176,10 +183,43 @@ export function createStatsStore(options = {}) {
   const visitStates = new Map(); // visitId -> { visitorId, activeSec, seenZones: Set, started: boolean, lastSeenMs }
   let dirty = false;
 
+  const peopleCount = bucket => bucket.people?.size ?? bucket.peopleCount;
+  function loadPeople(bucket) {
+    return Array.isArray(bucket.people)
+      ? { people: new Set(bucket.people) }
+      : { peopleCount: Number(bucket.peopleCount) || 0 };
+  }
+
+  let lastPeriod;
+  function compact(now = nowFn()) {
+    const { day, hourKey } = getParts(now);
+    if (hourKey === lastPeriod) return;
+    lastPeriod = hourKey;
+    for (const [buckets, current] of [[state.days, day], [state.hours, hourKey]]) {
+      for (const [key, bucket] of buckets) {
+        if (key >= current || !bucket.people) continue;
+        bucket.peopleCount = bucket.people.size;
+        delete bucket.people;
+        dirty = true;
+      }
+    }
+  }
+
   function load() {
     if (!filePath || !existsSync(filePath)) return;
     try {
-      const raw = JSON.parse(readFileSync(filePath, 'utf8'));
+      applyRaw(JSON.parse(readFileSync(filePath, 'utf8')));
+    } catch (err) {
+      console.error('[stats] Failed to load existing stats file, starting fresh:', err);
+      // Keep the unreadable file so the next save cannot silently destroy it.
+      try { renameSync(filePath, `${filePath}.corrupt-${Date.now()}`); } catch { /* best effort */ }
+      state = freshState();
+    }
+  }
+
+  /** Applies a parsed snapshot to `state`. Throws on malformed input. */
+  function applyRaw(raw) {
+    {
       if (typeof raw.since === 'string') state.since = raw.since;
       state.totalVisits = Number(raw.totalVisits) || 0;
       state.totalActiveSec = Number(raw.totalActiveSec) || 0;
@@ -246,7 +286,7 @@ export function createStatsStore(options = {}) {
         for (const [day, d] of Object.entries(raw.days)) {
           if (d && typeof d === 'object') {
             state.days.set(day, {
-              people: new Set(Array.isArray(d.people) ? d.people : []),
+              ...loadPeople(d),
               newPeople: Number(d.newPeople) || 0,
               visits: Number(d.visits) || 0,
               activeSec: Number(d.activeSec) || 0,
@@ -259,7 +299,7 @@ export function createStatsStore(options = {}) {
         for (const [hr, h] of Object.entries(raw.hours)) {
           if (h && typeof h === 'object') {
             state.hours.set(hr, {
-              people: new Set(Array.isArray(h.people) ? h.people : []),
+              ...loadPeople(h),
               peakOnline: Number(h.peakOnline) || 0,
             });
           }
@@ -268,8 +308,6 @@ export function createStatsStore(options = {}) {
       if (Array.isArray(raw.hourOfDayVisits) && raw.hourOfDayVisits.length === 24) {
         state.hourOfDayVisits = raw.hourOfDayVisits.map(n => Number(n) || 0);
       }
-    } catch (err) {
-      console.error('[stats] Failed to load existing stats file, starting fresh:', err);
     }
   }
 
@@ -282,7 +320,7 @@ export function createStatsStore(options = {}) {
     const days = {};
     for (const [day, d] of state.days) {
       days[day] = {
-        people: [...d.people],
+        ...(d.people ? { people: [...d.people] } : { peopleCount: d.peopleCount }),
         newPeople: d.newPeople,
         visits: d.visits,
         activeSec: Number(d.activeSec.toFixed(2)),
@@ -292,7 +330,7 @@ export function createStatsStore(options = {}) {
     const hours = {};
     for (const [hr, h] of state.hours) {
       hours[hr] = {
-        people: [...h.people],
+        ...(h.people ? { people: [...h.people] } : { peopleCount: h.peopleCount }),
         peakOnline: h.peakOnline,
       };
     }
@@ -325,7 +363,76 @@ export function createStatsStore(options = {}) {
     };
   }
 
+  let pending;
+  /** `force` bypasses the database write throttle (used on shutdown). */
+  function flush(force = false) {
+    compact();
+    if (pending) return pending;
+    if (dirty) dbDirty = true;
+    const toFile = dirty && filePath;
+    const toDb = db && dbReady && dbDirty && (force || nowFn() - lastDbWrite >= DB_WRITE_INTERVAL_MS);
+    if (!toFile && !toDb) return pending;
+    const data = JSON.stringify(serialize());
+    dirty = false;
+    if (toDb) {
+      dbDirty = false;
+      lastDbWrite = nowFn();
+    }
+    pending = (async () => {
+      if (toFile) {
+        try {
+          await fs.mkdir(dirname(filePath), { recursive: true });
+          await fs.writeFile(`${filePath}.tmp`, data);
+          await fs.rename(`${filePath}.tmp`, filePath);
+        } catch (err) {
+          dirty = true;
+          console.error('[stats] Failed to save stats:', err);
+        }
+      }
+      if (toDb) {
+        try {
+          await db.save(data);
+        } catch (err) {
+          dbDirty = true;
+          console.error('[stats] Failed to save stats to database:', err);
+        }
+      }
+    })().finally(() => { pending = undefined; });
+    return pending;
+  }
+
+  /**
+   * Loads the persisted totals from the database. The database wins over the local file.
+   * If it cannot be read we keep running on the file and never write the database,
+   * so an outage can't overwrite good totals with an empty state.
+   */
+  async function init() {
+    if (!db) return;
+    for (let attempt = 1; attempt <= DB_LOAD_ATTEMPTS; attempt++) {
+      try {
+        const raw = await db.load();
+        if (raw) {
+          state = freshState();
+          applyRaw(raw);
+          console.log(`[stats] Loaded ${state.totalVisits} visits from database (since ${state.since}).`);
+        } else {
+          console.log('[stats] Database is empty, seeding it from the current state.');
+        }
+        dbReady = true;
+        dirty = true;
+        return;
+      } catch (err) {
+        console.error(`[stats] Database load failed (attempt ${attempt}/${DB_LOAD_ATTEMPTS}):`, err);
+        state = freshState();
+        load();
+        if (attempt < DB_LOAD_ATTEMPTS) await new Promise(resolve => setTimeout(resolve, attempt * 1500));
+      }
+    }
+    console.error('[stats] Database unavailable. Running on the local file only; database writes are disabled until restart.');
+  }
+
   function flushSync() {
+    compact();
     if (!dirty || !filePath) return;
     try {
       mkdirSync(dirname(filePath), { recursive: true });
@@ -464,6 +571,7 @@ export function createStatsStore(options = {}) {
       dirty = true;
     }
 
+    if (!dayEntry.people.has(visitorId) || !hourEntry.people.has(visitorId)) dirty = true;
     dayEntry.people.add(visitorId);
     hourEntry.people.add(visitorId);
 
@@ -570,8 +678,8 @@ export function createStatsStore(options = {}) {
 
     let busiestDay = null;
     for (const [day, d] of state.days) {
-      if (!busiestDay || d.people.size > busiestDay.people || (d.people.size === busiestDay.people && d.visits > busiestDay.visits)) {
-        busiestDay = { day, people: d.people.size, visits: d.visits };
+      if (!busiestDay || peopleCount(d) > busiestDay.people || (peopleCount(d) === busiestDay.people && d.visits > busiestDay.visits)) {
+        busiestDay = { day, people: peopleCount(d), visits: d.visits };
       }
     }
 
@@ -619,7 +727,7 @@ export function createStatsStore(options = {}) {
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([day, d]) => ({
         day,
-        people: d.people.size,
+        people: peopleCount(d),
         newPeople: d.newPeople,
         visits: d.visits,
         hours: Number((d.activeSec / 3600).toFixed(1)),
@@ -631,7 +739,7 @@ export function createStatsStore(options = {}) {
       .slice(-48)
       .map(([hour, h]) => ({
         hour,
-        people: h.people.size,
+        people: peopleCount(h),
         peakOnline: h.peakOnline,
       }));
 
@@ -681,8 +789,10 @@ export function createStatsStore(options = {}) {
   }
 
   load();
+  compact();
 
   return {
+    init,
     recordPing,
     wsConnect,
     wsDisconnect,
@@ -690,6 +800,7 @@ export function createStatsStore(options = {}) {
     updatePeaks,
     getSnapshot,
     flushSync,
+    flush,
     get isDirty() { return dirty; },
   };
 }

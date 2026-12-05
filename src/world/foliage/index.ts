@@ -215,9 +215,10 @@ export function createFoliage(
   group.add(tufts.mesh, detailedTrees.group);
   return {
     group,
-    ready: detailedTrees.ready,
+    get ready() { return detailedTrees.ready; },
     setDetail(scale: number) {
       detail = scale;
+      detailedTrees.setDetail(scale);
       tufts.setDetail(scale);
     },
     update(seconds: number, target: Vector3, cameraPosition?: Vector3) {
@@ -244,10 +245,10 @@ export function createFoliage(
     },
     dispose() {
       disposed = true;
+      detailedTrees.dispose();
       for (const geometry of geometries) geometry.dispose();
       for (const mesh of meshes) mesh.dispose();
       tufts.dispose();
-      detailedTrees.dispose();
       leaves.geometry.dispose();
       leaves.dispose();
       material.dispose();

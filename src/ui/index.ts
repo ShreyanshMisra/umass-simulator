@@ -12,6 +12,8 @@ export interface TerrainUIActions {
   cycleTime: () => string | undefined;
   cycleQuality: () => string | undefined;
   hop: () => void;
+  react?: (id: 'bell' | 'wave' | 'cheers') => boolean;
+  hasPresence?: () => boolean;
 }
 
 export interface HudStateInput {
@@ -115,13 +117,68 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
     }
   }, options);
 
-  const touchHop = document.createElement('button');
-  touchHop.type = 'button';
-  touchHop.className = 'touch-hop';
-  touchHop.textContent = 'Hop';
-  touchHop.hidden = true;
-  hint.append(touchHop);
-  touchHop.addEventListener('click', actions.hop, options);
+  // Touch: only [Map] [Menu] stay up top; secondary toggles live in the Menu.
+  if (touch) {
+    hint.classList.add('touch-top');
+    for (const button of [...hint.children]) if (!['Map', 'Menu'].includes(button.textContent ?? '')) button.remove();
+  }
+  const touchPad = document.createElement('div');
+  touchPad.className = 'touch-pad';
+  touchPad.hidden = true;
+  function padButton(label: string, className: string, action: () => void) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.textContent = label;
+    button.addEventListener('click', action, options);
+    touchPad.append(button);
+    return button;
+  }
+  // Silent reactions (Play mode only): [React] opens a tiny 3-button tray above it.
+  const reactWrap = document.createElement('div');
+  reactWrap.className = 'touch-react';
+  reactWrap.hidden = true;
+  const tray = document.createElement('div');
+  tray.className = 'react-tray';
+  tray.hidden = true;
+  for (const [id, label] of [['bell', 'Bell'], ['wave', 'Wave'], ['cheers', 'Cheers']] as const) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', () => { actions.react?.(id); tray.hidden = true; }, options);
+    tray.append(button);
+  }
+  const reactBtn = document.createElement('button');
+  reactBtn.type = 'button';
+  reactBtn.className = 'touch-react-toggle';
+  reactBtn.textContent = 'React';
+  reactBtn.addEventListener('click', () => { tray.hidden = !tray.hidden; }, options);
+  reactWrap.append(tray, reactBtn);
+  touchPad.append(reactWrap);
+  let multiplayer = false;
+  padButton('Bike', 'touch-bike', actions.toggleBike);
+  padButton('Jump', 'touch-hop', actions.hop);
+
+  const touchHint = document.createElement('div');
+  touchHint.className = 'touch-hint';
+  touchHint.textContent = 'Left: Move · Right: Look';
+  touchHint.hidden = true;
+  let hintTimer: ReturnType<typeof setTimeout> | undefined;
+  function hideTouchHint() {
+    clearTimeout(hintTimer);
+    touchHint.hidden = true;
+  }
+  function showTouchHint() {
+    try {
+      if (localStorage.getItem('umass-touch-hint')) return;
+      localStorage.setItem('umass-touch-hint', '1');
+    } catch {
+      /* storage blocked: still show once per load */
+    }
+    touchHint.hidden = false;
+    hintTimer = setTimeout(hideTouchHint, 2500);
+    window.addEventListener('pointerdown', hideTouchHint, { once: true, signal: listeners.signal });
+  }
 
   const credit = document.createElement('a');
   credit.className = 'map-credit';
@@ -156,7 +213,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   lostCard.append(lostMsg, lostNote, reloadBtn);
 
   hint.hidden = credit.hidden = true;
-  container.append(motionFx, meter, hint, credit, recHint, lostCard);
+  container.append(motionFx, meter, hint, touchPad, touchHint, credit, recHint, lostCard);
   return {
     setProgress(fraction: number, label?: string) {
       const pct = Math.max(4, Math.min(100, Math.round(fraction * 100)));
@@ -180,8 +237,12 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       clearTimeout(slowTimer);
       if (bootFill) bootFill.style.width = '100%';
       existingBoot?.remove();
-      hint.hidden = credit.hidden = false;
-      if (touch) touchHop.hidden = false;
+      hint.hidden = false;
+      credit.hidden = touch;
+      if (touch) {
+        touchPad.hidden = false;
+        showTouchHint();
+      }
     },
     setContextLost(lost: boolean) {
       lostCard.hidden = !lost;
@@ -199,6 +260,10 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       }
     },
     update(hud: HudStateInput) {
+      if (touch && !multiplayer && actions.hasPresence?.()) {
+        multiplayer = true;
+        reactWrap.hidden = false;
+      }
       const boostTimer = hud.speedBoostTimer ?? 0;
       const sport: 'none' | 'football' | 'hockey' | 'food' = hud.onFootballField
         ? 'football'
@@ -305,7 +370,9 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       motionFx.remove();
       meter.remove();
       hint.remove();
-      touchHop.remove();
+      clearTimeout(hintTimer);
+      touchPad.remove();
+      touchHint.remove();
       credit.remove();
       recHint.remove();
       lostCard.remove();

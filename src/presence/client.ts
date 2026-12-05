@@ -1,13 +1,15 @@
 import type { Scene } from 'three';
 import type { PlayerState } from '../player';
 import { createAvatars, type Pose } from './avatars';
+import { createReactionIcons, type ReactionId } from './reaction-icons';
+import { REACTIONS, REACTIONS_ACK, REACTION_LO_BIT, REACTION_MS, encodeReaction, reactionCode } from './protocol.js';
 import { APPEARANCE_ACK, BIKE_BIT, ICE_BIT, SEATED_BIT, SKIN_IDS, SWIM_BIT, skinIndex, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from './protocol.js';
 
 const turn = 2 * Math.PI;
 const angleByte = (radians: number) => Math.round(radians * 256 / turn) & 255;
 const shortest = (delta: number) => Math.atan2(Math.sin(delta), Math.cos(delta));
 
-interface Track { from: Pose; to: Pose; current: Pose; time: number }
+interface Track { from: Pose; to: Pose; current: Pose; time: number; reaction: number; reactionAt: number }
 
 function sample(track: Track, now: number) {
   const t = Math.min(1, Math.max(0, (now - track.time) / TICK_MS));
@@ -26,33 +28,63 @@ function sample(track: Track, now: number) {
 }
 
 export function connectPresence(url: string, scene: Scene, visitId?: string) {
-  let socket: WebSocket;
-  try {
-    const target = new URL(url, location.href);
-    target.searchParams.set('appearance', '1');
-    if (visitId) target.searchParams.set('v', visitId);
-    socket = new WebSocket(target.toString());
-  } catch { return; }
-  socket.binaryType = 'arraybuffer';
+  let target: URL;
+  try { target = new URL(url, location.href); } catch { return; }
+  target.searchParams.set('appearance', '2');
+  if (visitId) target.searchParams.set('v', visitId);
+  let socket: WebSocket | undefined;
+  const delays = [2000, 5000, 15000];
+  let attempt = 0;
+  let timer: number | undefined;
   const outbound = new DataView(new ArrayBuffer(POSE_BYTES));
   const tracks = new Map<number, Track>();
   let avatars: ReturnType<typeof createAvatars> | undefined;
   let lastSend = -Infinity;
   let closed = false;
   let appearanceConfirmed = false;
+  let reactionsConfirmed = false;
+  let myReaction = 0, myReactionAt = -Infinity;
+  const icons = createReactionIcons(scene, MAX_VISIBLE + 1);
   function dispose() {
     if (closed) return;
     closed = true;
-    socket.onmessage = socket.onclose = socket.onerror = null;
-    socket.close();
+    window.clearTimeout(timer);
+    if (socket) {
+      socket.onclose = socket.onmessage = null;
+      socket.close();
+    }
     avatars?.dispose();
+    icons.dispose();
     tracks.clear();
     window.removeEventListener('pagehide', dispose);
   }
-  socket.onerror = socket.onclose = dispose;
+  function retry() {
+    if (!closed && attempt < delays.length) timer = window.setTimeout(connect, delays[attempt++]);
+  }
+  function connect() {
+    const room = new URLSearchParams(location.search).get('room');
+    if (room) target.searchParams.set('room', room);
+    else target.searchParams.delete('room');
+    try { socket = new WebSocket(target.toString()); } catch { retry(); return; }
+    socket.binaryType = 'arraybuffer';
+    appearanceConfirmed = reactionsConfirmed = false;
+    socket.onmessage = receive;
+    socket.onclose = event => {
+      socket = undefined;
+      tracks.clear();
+      avatars?.begin();
+      avatars?.end();
+      if (![1000, 1003, 1008].includes(event.code)) retry();
+    };
+  }
   window.addEventListener('pagehide', dispose);
-  socket.onmessage = ({ data }) => {
-    if (data === APPEARANCE_ACK) { appearanceConfirmed = true; return; }
+  function receive({ data }: MessageEvent) {
+    attempt = 0;
+    if (data === APPEARANCE_ACK || data === REACTIONS_ACK) {
+      appearanceConfirmed = true;
+      reactionsConfirmed = data === REACTIONS_ACK;
+      return;
+    }
     if (!(data instanceof ArrayBuffer) || data.byteLength % RECORD_BYTES || data.byteLength > MAX_VISIBLE * RECORD_BYTES) return;
     const view = new DataView(data);
     const now = performance.now();
@@ -69,42 +101,77 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
         pondIce: Boolean(flags & ICE_BIT), character: SKIN_IDS[skinIndex(flags)] ?? 'sam',
       };
       const prev = tracks.get(id);
+      const reaction = reactionCode(flags, view.getUint8(i + 8));
+      const reactionAt = reaction && prev?.reaction === reaction ? prev.reactionAt : now;
       // Snap on arrival or fast travel so nobody skates across campus.
       const from = prev && now - prev.time < 1000 && Math.hypot(to.x - prev.to.x, to.y - prev.to.y, to.z - prev.to.z) < 8
         ? { ...sample(prev, now) } : to;
-      tracks.set(id, { from, to, current: { ...from }, time: now });
+      tracks.set(id, { from, to, current: { ...from }, time: now, reaction, reactionAt });
     }
     for (const id of tracks.keys()) if (!seen.has(id)) tracks.delete(id);
-  };
+  }
+  connect();
   return {
     update(now: number, state: PlayerState, phase: number, detailed = true) {
-      if (closed || socket.readyState !== WebSocket.OPEN) return;
+      if (closed || document.visibilityState === 'hidden' || socket?.readyState !== WebSocket.OPEN) return;
       const { x, y, z } = state.position;
       if (now - lastSend >= TICK_MS && !socket.bufferedAmount) {
         outbound.setInt16(0, Math.round(x * 10), true);
         outbound.setInt16(2, Math.round(y * 10), true);
         outbound.setInt16(4, Math.round(z * 10), true);
         outbound.setUint8(6, angleByte(state.heading));
-        outbound.setUint8(7, angleByte(phase));
+        const sendingReaction = reactionsConfirmed && now - myReactionAt < REACTION_MS ? myReaction : 0;
+        const [reactionFlag, reactionPhase] = encodeReaction(sendingReaction);
+        outbound.setUint8(7, (angleByte(phase) & ~REACTION_LO_BIT) | reactionPhase);
         outbound.setUint8(8,
           Number(state.mode === 'bike') |
           (SKIN_IDS.indexOf(state.character) << 1) |
           (state.seated ? SEATED_BIT : 0) |
           (state.swimming ? SWIM_BIT : 0) |
-          (state.onPondIce ? ICE_BIT : 0));
+          (state.onPondIce ? ICE_BIT : 0) |
+          reactionFlag);
         if (!appearanceConfirmed) outbound.setUint8(8, outbound.getUint8(8) & BIKE_BIT);
         socket.send(outbound);
         lastSend = now;
       }
       avatars?.begin();
+      icons.begin();
+      if (now - myReactionAt < REACTION_MS) icons.add(REACTIONS[myReaction] as ReactionId, x, y, z, now - myReactionAt);
       for (const [id, track] of tracks) {
         if (now - track.time > 2000) { tracks.delete(id); continue; }
         const pose = sample(track, now);
-        if ((pose.x - x) ** 2 + (pose.z - z) ** 2 > RADIUS ** 2) continue;
+        const horizontalSq = (pose.x - x) ** 2 + (pose.z - z) ** 2;
+        if (horizontalSq > RADIUS ** 2) continue;
         avatars ??= createAvatars(scene);
-        avatars.add(pose, id, detailed, Math.min(1, Math.hypot(track.to.x - track.from.x, track.to.z - track.from.z) / 0.22));
+        const stride = Math.min(1, Math.hypot(track.to.x - track.from.x, track.to.z - track.from.z) / 0.22);
+        avatars.add(pose, id, detailed, stride, horizontalSq + (pose.y - y) ** 2);
+        if (track.reaction && now - track.reactionAt < REACTION_MS)
+          icons.add(REACTIONS[track.reaction] as ReactionId, pose.x, pose.y, pose.z, now - track.reactionAt);
       }
       avatars?.end();
+      icons.end();
+    },
+    /** Silent ambient reaction shown above your avatar for 1.5 s. Returns false if throttled. */
+    react(id: ReactionId) {
+      const now = performance.now();
+      if (now - myReactionAt < REACTION_MS + 300) return false;
+      myReaction = REACTIONS.indexOf(id);
+      myReactionAt = now;
+      return true;
+    },
+    get connected() { return socket?.readyState === WebSocket.OPEN; },
+    /** Reconnect so a changed ?room= in the URL takes effect. */
+    rejoin() {
+      if (closed) return;
+      window.clearTimeout(timer);
+      attempt = 0;
+      if (socket) {
+        socket.onclose = socket.onmessage = null;
+        socket.close();
+        socket = undefined;
+      }
+      tracks.clear();
+      connect();
     },
     hitPlayer(x: number, y: number, z: number) {
       for (const { current } of tracks.values()) {

@@ -23,6 +23,8 @@ export function bootGame(container: HTMLElement): () => void {
     cycleTime: () => engine?.cycleTimeOfDay(),
     cycleQuality: () => engine?.cycleQuality(),
     hop: () => engine?.hop(),
+    react: id => engine?.react(id) ?? false,
+    hasPresence: () => engine?.hasPresence() ?? false,
   });
   const controller = new AbortController();
   let engine: ReturnType<typeof createEngine> | undefined;

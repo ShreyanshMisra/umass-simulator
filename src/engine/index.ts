@@ -1,3 +1,4 @@
+import { deliverPostcard } from '../ui/postcard-share';
 import { Mesh, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { createDrunkPass } from './drunk-pass';
 import { createCampusMap, type MapTravelTarget } from '../ui/campus-map';
@@ -29,7 +30,7 @@ import { readDebugView } from './debug-views';
 import type { SelectableCharacterId } from '../player';
 import { createIntro, type CameraPose } from './intro';
 import { createPerfMonitor } from './perf';
-import { computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode } from './quality';
+import { isMobileClient, computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode } from './quality';
 import { mountTitle } from '../ui/title';
 import { createStatsTracker } from '../stats/tracker';
 
@@ -49,7 +50,7 @@ export function createEngine(
   onContextLost?: (lost: boolean) => void,
   menuSync?: EngineMenuSync,
 ) {
-  const renderer = new WebGLRenderer({ antialias: true });
+  const renderer = new WebGLRenderer({ antialias: !isMobileClient() });
   const canvas = renderer.domElement;
   canvas.setAttribute('aria-label', 'UMass Amherst terrain. Use WASD to move and drag to look.');
   canvas.tabIndex = 0;
@@ -157,13 +158,7 @@ export function createEngine(
     ctx.textBaseline = 'middle';
     ctx.fillText(stamp, bx + pad * 0.6, by + Math.round(10.5 * scale));
     shot.toBlob(blob => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `umass-simulator-${lighting.timeOfDay}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (blob) void deliverPostcard(blob, `umass-simulator-${lighting.timeOfDay}.png`, container);
     }, 'image/png');
   }
   function snapPostcard() {
@@ -253,6 +248,10 @@ export function createEngine(
     if (map && event.code === 'KeyM' && !recording && !menuOpen()) {
       event.preventDefault();
       toggleMap();
+    } else if (/^Digit[123]$/.test(event.code) && presence && !introActive() && !mapOpen() && !menuOpen() &&
+        !event.repeat && !(event.target instanceof HTMLInputElement)) {
+      presence.react((['bell', 'wave', 'cheers'] as const)[Number(event.code.slice(5)) - 1]!);
+      requestRender();
     } else if (event.code === 'KeyR' && !introActive() && !mapOpen() && !menuOpen()) {
       event.preventDefault();
       toggleRecord();
@@ -276,6 +275,14 @@ export function createEngine(
   let lastTime = 0;
 
   let frame = 0;
+  function visibilityChanged() {
+    if (document.hidden) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      lastTime = 0;
+    } else requestRender();
+  }
+  document.addEventListener('visibilitychange', visibilityChanged);
   const debugLook = new Vector3();
 
   const focus = new Vector3();
@@ -374,15 +381,62 @@ export function createEngine(
     return pose;
   }
 
+  const mpUrl: string | undefined = import.meta.env.VITE_MP_URL;
+  let presenceLoading = false;
+  function ensurePresence() {
+    if (presence) { presence.rejoin(); return; }
+    if (!mpUrl || presenceLoading) return;
+    presenceLoading = true;
+    void import('../presence/client').then(({ connectPresence }) => {
+      if (!disposed) presence = connectPresence(mpUrl, scene, stats.visitId);
+    }).catch(() => { /* Offline play continues. */ }).finally(() => { presenceLoading = false; });
+  }
+  /** Live player count from the presence server's /health X-Online header. */
+  async function fetchOnline(): Promise<number | undefined> {
+    if (!mpUrl) return undefined;
+    try {
+      const health = new URL('/health', mpUrl.replace(/^ws/, 'http'));
+      const res = await fetch(health, { cache: 'no-store' });
+      const n = Number(res.headers.get('X-Online'));
+      return res.ok && Number.isFinite(n) ? n : undefined;
+    } catch { return undefined; }
+  }
+  /** Puts you in a private room and shares a ?room=&loc= link. Resolves to a short status label. */
+  async function inviteFriend(): Promise<string> {
+    const here = new URL(location.href);
+    let room = here.searchParams.get('room');
+    if (!room || !/^[a-z0-9-]{3,24}$/i.test(room)) {
+      const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+      room = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => chars[b % chars.length]).join('');
+      here.searchParams.set('room', room);
+      history.replaceState(history.state, '', here);
+      if (player && !introActive()) ensurePresence();
+    }
+    const link = new URL(location.origin + location.pathname);
+    link.searchParams.set('room', room);
+    link.searchParams.set('loc', map?.nearestPlaceId() ?? 'campus-pond');
+    link.searchParams.set('tod', lighting.timeOfDay);
+    const url = link.toString();
+    if (matchMedia('(pointer: coarse)').matches && navigator.share) {
+      try {
+        await navigator.share({ title: 'UMass Simulator', text: 'Meet me on campus', url });
+        return 'Shared!';
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return 'Invite Friend';
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      return 'Link Copied!';
+    } catch {
+      return 'Copy Failed';
+    }
+  }
+
   function startPlay(mode: 'play' | 'explore') {
     if (!intro || !player || intro.phase !== 'attract') return;
     stats.start(mode, player.state.selectedCharacter, lighting.timeOfDay);
-    const url = import.meta.env.VITE_MP_URL;
-    if (mode === 'play' && url) {
-      void import('../presence/client').then(({ connectPresence }) => {
-        if (!disposed) presence = connectPresence(url, scene, stats.visitId);
-      }).catch(() => { /* Offline play continues. */ });
-    }
+    if (mode === 'play' || new URLSearchParams(location.search).has('room')) ensurePresence();
     const active = player;
     active.model.visible = true;
     active.resetInput();
@@ -391,7 +445,7 @@ export function createEngine(
   }
 
   function requestRender() {
-    if (!frame) frame = requestAnimationFrame(render);
+    if (!frame && !document.hidden) frame = requestAnimationFrame(render);
   }
 
   function resize() {
@@ -415,6 +469,13 @@ export function createEngine(
     openGraphics: () => toggleMenu(true),
     toggleRecord,
     snapPostcard,
+    inviteFriend,
+    react: (id: 'bell' | 'wave' | 'cheers') => {
+      if (!presence || mapOpen() || menuOpen() || introActive()) return false;
+      requestRender();
+      return presence.react(id);
+    },
+    hasPresence: () => Boolean(presence),
     toggleBike: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
     toggleView: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleView(); },
     hop: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.hop(); },
@@ -512,7 +573,8 @@ export function createEngine(
         scene.add(player.model, player.trailMesh);
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
-        title = mountTitle(container, startPlay);
+        title = mountTitle(container, startPlay, new URLSearchParams(location.search).has('room'));
+        void fetchOnline().then(n => { if (n !== undefined) title?.setOnline(n); });
         drunkOverlay = mountDrunkOverlay(container, () => bar?.promptAction(), {
           start: () => { sports?.startCharge(); return Boolean(sports?.charging); },
           cancel: () => sports?.cancelCharge(),
@@ -618,6 +680,7 @@ export function createEngine(
           data,
           discovery.discovered,
           fastTravel,
+          inviteFriend,
           (nearestId) => {
             const url = new URL(location.href);
             url.searchParams.set('loc', nearestId);
@@ -667,6 +730,13 @@ export function createEngine(
             requestRender();
           },
           onOpenMap: () => toggleMap(),
+          onToggleView: () => {
+            player?.toggleView();
+            requestRender();
+          },
+          onToggleRecord: () => toggleRecord(),
+          onInvite: inviteFriend,
+          onSnap: () => snapPostcard(),
           onRespawnPond: () => {
             if (!player) return;
             stats.markTeleport();
@@ -695,6 +765,7 @@ export function createEngine(
       setRecording(false);
       perf.dispose();
       quality.dispose();
+      document.removeEventListener('visibilitychange', visibilityChanged);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       container.removeEventListener('click', unlockAudio);

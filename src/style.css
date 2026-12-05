@@ -6,7 +6,8 @@
 }
 
 * { box-sizing: border-box; }
-html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+input, textarea { -webkit-user-select: text; user-select: text; }
 body { display: flex; align-items: center; justify-content: center; background: #141210; }
 #app { position: relative; }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; }
@@ -134,32 +135,114 @@ body.recording .motion-fx { display: none; }
     65% { transform: translateY(1px); }
   }
 }
-.touch-hop {
-  display: none;
+.touch-pad { display: none; }
+@media (pointer: coarse) {
+  /* Top-right: compact [Map] [Menu] only */
+  .view-hint.touch-top {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: auto;
+    gap: 4px;
+    background: none;
+    border: 0;
+  }
+  .view-hint.touch-top button {
+    min-width: 52px;
+    min-height: 36px;
+    padding: 4px 9px;
+    font: bold 12px Tahoma, Verdana, sans-serif;
+    color: #f4ebd9;
+    background: rgb(42 36 30 / 86%);
+    border: 2px solid;
+    border-color: #c9b593 #151813 #151813 #c9b593;
+    border-radius: 1px;
+  }
+  .view-hint.touch-top button:active { border-color: #151813 #c9b593 #c9b593 #151813; }
+  .map-credit { display: none; }
+  /* Bottom-right right-thumb cluster: [Bike] [Jump], Action sits above Jump */
+  .touch-pad {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    position: absolute;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(18px, calc(8px + env(safe-area-inset-bottom)));
+    z-index: 2;
+  }
+  .touch-pad[hidden], body.intro .touch-pad, body.recording .touch-pad, .debug-cam .touch-pad { display: none; }
+  .touch-pad button {
+    font: bold 12px Tahoma, Verdana, sans-serif;
+    color: #f4ebd9;
+    background: rgb(42 36 30 / 86%);
+    border: 2px solid;
+    border-color: #c9b593 #151813 #151813 #c9b593;
+    border-radius: 1px;
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+  .touch-pad button:active { border-color: #151813 #c9b593 #c9b593 #151813; background: #614438; }
+  .touch-bike { min-width: 56px; min-height: 46px; }
+  .touch-hop { min-width: 68px; min-height: 68px; font-size: 13px; background: rgb(136 28 28 / 88%) !important; }
+  .beer-prompt {
+    left: auto;
+    transform: none;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(98px, calc(88px + env(safe-area-inset-bottom)));
+    min-height: 48px;
+    min-width: 124px;
+    max-width: calc(50vw - 14px);
+    white-space: normal;
+    text-align: center;
+  }
+}
+.touch-hint {
   position: absolute;
-  right: max(12px, env(safe-area-inset-right));
-  bottom: calc(100% + 9px);
-  z-index: 2;
-  min-width: 56px;
-  min-height: 44px;
+  top: 42%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 4px 10px;
   font: bold 12px Tahoma, Verdana, sans-serif;
   color: #f4ebd9;
-  background: rgb(42 36 30 / 88%);
+  background: rgb(31 33 26 / 82%);
+  border: 1px solid;
+  border-color: #918673 #302e26 #302e26 #918673;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: touch-hint-fade 2.5s linear forwards;
+}
+.touch-hint[hidden], body.intro .touch-hint { display: none; }
+@keyframes touch-hint-fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.debug-cam .view-hint { display: none; }
+body.recording .touch-stick { display: none; }
+
+/* Postcard long-press preview (in-app browsers without share sheet) */
+.postcard-preview {
+  max-width: min(92vw, 520px);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font: 12px Tahoma, Verdana, sans-serif;
+  color: #f4ebd9;
+  background: #2a241e;
   border: 2px solid;
   border-color: #c9b593 #151813 #151813 #c9b593;
-  cursor: pointer;
+  border-radius: 1px;
 }
-@media (pointer: coarse) {
-  .view-hint button:not(.touch-hop) { min-width: 44px; min-height: 38px; padding: 4px 7px; }
-  .beer-prompt { min-height: 44px; min-width: 112px; bottom: max(76px, calc(66px + env(safe-area-inset-bottom))); }
-  .touch-hop { display: block; }
+.postcard-preview:not([open]) { display: none; }
+.postcard-preview::backdrop { background: rgb(0 0 0 / 60%); }
+.postcard-preview img { max-width: 100%; max-height: 70vh; -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; border: 1px solid #918673; }
+.postcard-preview button {
+  min-height: 40px;
+  min-width: 96px;
+  font: bold 12px Tahoma, Verdana, sans-serif;
+  color: #f4ebd9;
+  background: #881c1c;
+  border: 2px solid;
+  border-color: #c25a4c #3f0a0a #3f0a0a #c25a4c;
 }
-@media (max-width: 560px) {
-  .view-hint { flex-wrap: wrap; max-width: calc(100vw - 12px); justify-content: flex-end; bottom: max(24px, env(safe-area-inset-bottom)); }
-  .map-credit { bottom: 2px; }
-}
-.debug-cam .view-hint, .debug-cam .touch-hop { display: none; }
-.touch-hop[hidden], body.intro .touch-hop, body.recording .touch-hop, body.recording .touch-stick { display: none; }
 
 /* Floating mobile virtual thumbstick */
 .touch-stick {
@@ -174,6 +257,7 @@ body.recording .motion-fx { display: none; }
   z-index: 2;
 }
 .touch-stick[hidden] { display: none; }
+.touch-stick.sprint { border-color: #e2b04a #881c1c #881c1c #e2b04a; box-shadow: 0 0 0 2px rgb(136 28 28 / 70%); }
 .touch-stick i {
   position: absolute;
   left: 50%;
@@ -369,3 +453,11 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
   cursor: pointer;
 }
 .context-lost button:hover { background: #9a2622; }
+@media (pointer: coarse) {
+  .drunk-meter { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); }
+}
+.touch-react { position: relative; align-self: flex-end; }
+.touch-react[hidden], .react-tray[hidden] { display: none; }
+.touch-pad .touch-react-toggle { min-width: 56px; min-height: 40px; }
+.react-tray { position: absolute; bottom: calc(100% + 6px); left: 0; display: flex; flex-direction: column; gap: 4px; }
+.touch-pad .react-tray button { min-width: 64px; min-height: 40px; background: rgb(136 28 28 / 90%); border-color: #c25a4c #3f0a0a #3f0a0a #c25a4c; }

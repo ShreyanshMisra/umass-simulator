@@ -1,3 +1,4 @@
+import { isMobileClient } from '../engine/quality';
 import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMaterial, Object3D, TorusGeometry, type Scene } from 'three';
 import { createAvatar } from '../player/avatar';
 import { createPlayerTrail } from '../player/effects-trail';
@@ -20,11 +21,17 @@ export function createAvatars(scene: Scene) {
     scene.add(mesh);
   }
   const root = new Object3D(), piece = new Object3D();
-  const coat = new Color('#852d35'), trousers = new Color('#39404a'), skin = new Color('#c29171');
+  const coats = { sam: new Color('#852d35'), minuteman: new Color('#344459'), makar: new Color('#971e35'),
+    cady: new Color('#db763d'), football: new Color('#f0e7dc') };
+  const hats = { sam: new Color('#312e2c'), minuteman: new Color('#392d25'), makar: new Color('#faf4e7'),
+    cady: new Color('#e5dbcd'), football: new Color('#881c1c') };
+  const trousers = new Color('#39404a'), skin = new Color('#c29171');
   const rubber = new Color('#312e2c'), frame = new Color('#798477');
   root.add(piece);
 
   const skins = new Map<number, ReturnType<typeof createAvatar>>();
+  const mobile = isMobileClient();
+  const pool: ReturnType<typeof createAvatar>[] = [];
   const active = new Set<number>();
   const remoteTrail = createPlayerTrail();
   remoteTrail.mesh.visible = false;
@@ -49,14 +56,14 @@ export function createAvatars(scene: Scene) {
       active.clear();
       parts.count = wheels.count = 0;
     },
-    add(p: Pose, id: number, detailed: boolean, strideAmp: number) {
+    add(p: Pose, id: number, detailed: boolean, strideAmp: number, distanceSq = 0) {
       const swim = Boolean(p.swim);
       const pondIce = Boolean(p.pondIce);
-      if (detailed || p.seated || swim || pondIce) {
+      if (!mobile && distanceSq <= 30 ** 2 && (detailed || p.seated || swim || pondIce)) {
         active.add(id);
         let skin = skins.get(id);
         if (!skin) {
-          skin = createAvatar();
+          skin = pool.pop() ?? createAvatar();
           skin.model.name = `Remote player ${id}`;
           skins.set(id, skin);
           scene.add(skin.model);
@@ -76,6 +83,7 @@ export function createAvatars(scene: Scene) {
         }
         return;
       }
+      const coat = coats[p.character];
       root.position.set(p.x, p.y, p.z);
       root.rotation.y = -p.heading;
       root.updateMatrixWorld();
@@ -83,7 +91,7 @@ export function createAvatars(scene: Scene) {
       const offset = p.bike ? -0.14 : 0;
       part(0, 1.14, offset, 0.46, 0.60, 0.30, lean, coat);
       part(0, 1.60, offset * 1.7, 0.29, 0.32, 0.28, 0, skin);
-      part(0, 1.75, offset * 1.7, 0.31, 0.10, 0.30, 0, rubber);
+      part(0, 1.75, offset * 1.7, 0.31, 0.10, 0.30, 0, hats[p.character]);
       for (const side of [-1, 1]) {
         const swing = Math.sin(p.phase) * side;
         const leg = p.bike ? 0.36 + swing * 0.48 : swing * 0.48;
@@ -108,7 +116,8 @@ export function createAvatars(scene: Scene) {
     end() {
       for (const [id, skin] of skins) if (!active.has(id)) {
         scene.remove(skin.model);
-        skin.dispose();
+        if (pool.length < MAX_VISIBLE) pool.push(skin);
+        else skin.dispose();
         skins.delete(id);
       }
       remoteTrail.update(frameDt);
@@ -123,6 +132,8 @@ export function createAvatars(scene: Scene) {
     dispose() {
       for (const skin of skins.values()) { scene.remove(skin.model); skin.dispose(); }
       skins.clear();
+      for (const skin of pool) skin.dispose();
+      pool.length = 0;
       scene.remove(remoteTrail.mesh);
       remoteTrail.dispose();
       for (const mesh of [parts, wheels]) {

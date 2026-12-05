@@ -1,11 +1,21 @@
 import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { APPEARANCE_ACK, BIKE_BIT, validAppearance, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
+import { APPEARANCE_ACK, REACTIONS_ACK, REACTION_HI_BIT, BIKE_BIT, validAppearance, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
 import { createStatsStore } from './stats.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const MAX_BODY_BYTES = 16 * 1024;
-const stats = createStatsStore();
+let statsDb;
+if (process.env.DATABASE_URL) {
+  try {
+    const { createStatsDb } = await import('./db.js');
+    statsDb = await createStatsDb(process.env.DATABASE_URL);
+  } catch (err) {
+    console.error('[stats] Could not connect to the stats database, using the local file only:', err);
+  }
+}
+const stats = createStatsStore({ db: statsDb });
+await stats.init();
 
 function extractCountry(headers) {
   return (
@@ -51,7 +61,8 @@ const httpServer = createServer(async (req, res) => {
 
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   if (req.method === 'GET' && url.pathname === '/health') {
-    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
+      'X-Online': String(totalPeers), 'Access-Control-Expose-Headers': 'X-Online' });
     res.end('ok\n');
     return;
   }
@@ -94,35 +105,44 @@ const server = new WebSocketServer({
   perMessageDeflate: false,
 });
 
-const peers = new Map();
-let nextId = 0;
+const rooms = new Map();
+const scratch = Buffer.allocUnsafe(MAX_VISIBLE * RECORD_BYTES);
+let totalPeers = 0;
 
 server.on('connection', (socket, req) => {
-  if (peers.size >= 64) return socket.close(1013);
-  while (peers.has(nextId)) nextId = (nextId + 1) % 256;
-  const id = nextId;
-  nextId = (id + 1) % 256;
-  const peer = { socket, pose: null, x: 0, z: 0, last: -Infinity, connected: performance.now(), hadPeers: false };
-  peers.set(id, peer);
-
-  let visitId = '';
-  try {
-    const reqUrl = new URL(req.url || '/', 'http://localhost');
-    peer.appearance = reqUrl.searchParams.get('appearance') === '1';
-    if (peer.appearance) socket.send(APPEARANCE_ACK);
-    visitId = reqUrl.searchParams.get('v') || '';
-  } catch {
-    visitId = '';
+  const params = new URL(req.url || '/', 'http://localhost').searchParams;
+  let name = params.get('room');
+  if (!name) {
+    let shard = 1;
+    while (rooms.get(`campus-${shard}`)?.peers.size === 64) shard++;
+    name = `campus-${shard}`;
   }
-  stats.wsConnect(`ws:${id}`, visitId);
+  let room = rooms.get(name);
+  if (!room) {
+    room = { peers: new Map(), nextId: 0 };
+    rooms.set(name, room);
+  }
+  const { peers } = room;
+  if (peers.size === 64) return socket.close(1013);
+  while (peers.has(room.nextId)) room.nextId = (room.nextId + 1) % 256;
+  const id = room.nextId;
+  room.nextId = (id + 1) % 256;
+  const peer = { id, socket, pose: null, x: 0, z: 0, last: -Infinity, connected: performance.now(),
+    outbound: Buffer.allocUnsafe(scratch.length), sending: false, hadPeers: false, appearance: ['1', '2'].includes(params.get('appearance') ?? ''), reactions: params.get('appearance') === '2' };
+  peers.set(id, peer);
+  totalPeers++;
+  if (peer.appearance) socket.send(peer.reactions ? REACTIONS_ACK : APPEARANCE_ACK);
+  stats.wsConnect(socket, params.get('v'));
 
   socket.on('error', () => socket.terminate());
   socket.on('close', () => {
     peers.delete(id);
-    stats.wsDisconnect(`ws:${id}`);
+    stats.wsDisconnect(socket);
+    totalPeers--;
+    if (!peers.size) rooms.delete(name);
   });
   socket.on('message', (data, binary) => {
-    if (!binary || data.length !== POSE_BYTES || (peer.appearance ? !validAppearance(data[8]) : data[8] > BIKE_BIT)) return socket.close(1003);
+    if (!binary || data.length !== POSE_BYTES || (peer.appearance ? !validAppearance(data[8]) || (!peer.reactions && data[8] & REACTION_HI_BIT) : data[8] > BIKE_BIT)) return socket.close(1003);
     const now = performance.now();
     if (now - peer.last < TICK_MS / 2) return;
     peer.last = now;
@@ -132,41 +152,64 @@ server.on('connection', (socket, req) => {
   });
 });
 
-setInterval(() => {
-  const now = performance.now();
+function broadcast(peers, now) {
+  const grid = new Map();
+  for (const peer of peers.values()) {
+    if (!peer.pose || now - peer.last > 2000) continue;
+    const key = Math.floor(peer.x / RADIUS) * 256 + Math.floor(peer.z / RADIUS);
+    let cell = grid.get(key);
+    if (!cell) grid.set(key, cell = []);
+    cell.push(peer);
+  }
   for (const self of peers.values()) {
     if (now - Math.max(self.connected, self.last) > 60000) {
       self.socket.terminate();
       continue;
     }
-    if (!self.pose || self.socket.readyState !== WebSocket.OPEN || self.socket.bufferedAmount) continue;
+    if (!self.pose || self.socket.readyState !== WebSocket.OPEN || self.sending || self.socket.bufferedAmount) continue;
     const nearby = [];
-    for (const [id, other] of peers) {
-      if (self === other || !other.pose || now - other.last > 2000) continue;
-      const distance = (self.x - other.x) ** 2 + (self.z - other.z) ** 2;
-      if (distance <= RADIUS ** 2) nearby.push({ id, distance, pose: other.pose });
+    const cx = Math.floor(self.x / RADIUS), cz = Math.floor(self.z / RADIUS);
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      for (let z = cz - 1; z <= cz + 1; z++) {
+        const cell = grid.get(x * 256 + z);
+        if (!cell) continue;
+        for (const other of cell) {
+          if (self === other) continue;
+          const distance = (self.x - other.x) ** 2 + (self.z - other.z) ** 2;
+          if (distance <= RADIUS ** 2) nearby.push({ id: other.id, distance, pose: other.pose });
+        }
+      }
     }
     nearby.sort((a, b) => a.distance - b.distance || a.id - b.id);
     const count = Math.min(MAX_VISIBLE, nearby.length);
     if (!count && !self.hadPeers) continue;
-    const snapshot = Buffer.allocUnsafe(count * RECORD_BYTES);
     for (let i = 0; i < count; i++) {
       const offset = i * RECORD_BYTES;
-      snapshot[offset] = nearby[i].id;
-      nearby[i].pose.copy(snapshot, offset + 1);
-      if (!self.appearance) snapshot[offset + POSE_BYTES] &= BIKE_BIT;
+      scratch[offset] = nearby[i].id;
+      nearby[i].pose.copy(scratch, offset + 1);
+      if (!self.appearance) scratch[offset + POSE_BYTES] &= BIKE_BIT;
     }
-    self.socket.send(snapshot);
+    // ws may retain the payload until the socket drains.
+    const bytes = count * RECORD_BYTES;
+    scratch.copy(self.outbound, 0, 0, bytes);
+    self.sending = true;
+    self.socket.send(self.outbound.subarray(0, bytes), () => { self.sending = false; });
     self.hadPeers = count > 0;
   }
+}
+
+setInterval(() => {
+  const now = performance.now();
+  for (const { peers } of rooms.values()) broadcast(peers, now);
 }, TICK_MS).unref();
 
 setInterval(() => {
   stats.updatePeaks();
-  stats.flushSync();
+  void stats.flush();
 }, 15_000).unref();
 
-function shutdown() {
+async function shutdown() {
+  await stats.flush(true);
   stats.flushSync();
   process.exit(0);
 }

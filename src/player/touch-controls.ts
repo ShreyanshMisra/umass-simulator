@@ -21,32 +21,49 @@ export function shapeStick(x: number, y: number): [number, number] {
 /** Each button owns one pointer independently of the canvas and other buttons. */
 export function bindTouchButton(button: HTMLButtonElement, signal: AbortSignal,
   press: () => void, release?: () => void, cancel?: () => void) {
-  let owner: number | undefined;
+  let touchOwner: number | undefined;
+  let mouseOwner: number | undefined;
   const options = { signal };
+  const touchOptions = { signal, passive: false };
   function reset() {
-    if (owner === undefined) return;
-    owner = undefined;
+    if (touchOwner === undefined && mouseOwner === undefined) return;
+    touchOwner = mouseOwner = undefined;
     cancel?.();
   }
-  button.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
+  button.addEventListener('touchstart', event => {
     event.preventDefault();
     event.stopPropagation();
-    if (owner !== undefined) return;
-    owner = event.pointerId;
-    button.setPointerCapture(owner);
-    press();
-  }, options);
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    const changed = Array.from(event.changedTouches);
+    if (touchOwner !== undefined && (changed.some(t => t.identifier === touchOwner) ||
+      !Array.from(event.touches).some(t => t.identifier === touchOwner))) reset();
+    if (touchOwner !== undefined || mouseOwner !== undefined) return;
+    touchOwner = event.changedTouches[0]?.identifier;
+    if (touchOwner !== undefined) press();
+  }, touchOptions);
+  for (const type of ['touchend', 'touchcancel'] as const) {
     button.addEventListener(type, event => {
-      if (owner !== event.pointerId) return;
+      if (!Array.from(event.changedTouches).some(t => t.identifier === touchOwner)) return;
       event.preventDefault();
       event.stopPropagation();
-      if (type === 'pointerup') {
-        owner = undefined;
-        release?.();
-      } else reset();
-    }, options);
+      touchOwner = undefined;
+      if (type === 'touchend') release?.();
+      else cancel?.();
+    }, touchOptions);
+  }
+  button.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || mouseOwner !== undefined || touchOwner !== undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    mouseOwner = event.pointerId;
+    press();
+  }, options);
+  for (const type of ['pointerup', 'pointercancel'] as const) {
+    window.addEventListener(type, event => {
+      if (event.pointerType !== 'mouse' || event.pointerId !== mouseOwner) return;
+      mouseOwner = undefined;
+      if (type === 'pointerup') release?.();
+      else cancel?.();
+    }, { signal, capture: true });
   }
   window.addEventListener('blur', reset, options);
   signal.addEventListener('abort', reset, { once: true });
@@ -62,7 +79,6 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
   const events = new AbortController();
   const options = { signal: events.signal };
   let stick = -1,
-    lastStickMoveAt = 0,
     startX = 0,
     startY = 0,
     rawX = 0,
@@ -108,71 +124,89 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
     if (orbiters.delete(id)) pinchDist = pinchSpan();
   }
 
-  canvas.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (opts.inputPaused() || (e.pointerType === 'mouse' && e.button !== 0)) return;
-      canvas.focus({ preventScroll: true });
-      try {
-        canvas.setPointerCapture(e.pointerId);
-      } catch {
-        /* pointer already gone */
-      }
-      const rect = canvas.getBoundingClientRect();
-      const leftTouch = e.pointerType !== 'mouse' && e.clientX - rect.left < rect.width / 2 && !stickEl?.hidden;
-      const now = performance.now();
-      if (leftTouch && stick >= 0 && (e.isPrimary || now - lastStickMoveAt > 2500)) {
-        if (stick !== e.pointerId && canvas.hasPointerCapture(stick)) canvas.releasePointerCapture(stick);
-        release(stick);
-      }
-      if (leftTouch && stick < 0) {
-        lastStickMoveAt = now;
-        stick = e.pointerId;
-        startX = e.clientX - rect.left;
-        startY = e.clientY - rect.top;
+  const touchOptions = { ...options, passive: false };
+  function reconcileTouches(touches: TouchList) {
+    const active = Array.from(touches, touch => touch.identifier);
+    if (stick >= 0 && !active.includes(stick)) release(stick);
+    for (const id of orbiters.keys()) if (!active.includes(id)) release(id);
+  }
+
+  canvas.addEventListener('touchstart', event => {
+    reconcileTouches(event.touches);
+    if (opts.inputPaused()) return;
+    event.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    for (const touch of Array.from(event.changedTouches)) {
+      const id = touch.identifier;
+      release(id); // A browser may reuse an identifier after dropping its end event.
+      if (stick < 0 && !stickEl?.hidden && touch.clientX - rect.left < rect.width / 2) {
+        stick = id;
+        startX = touch.clientX - rect.left;
+        startY = touch.clientY - rect.top;
         updateStickVisual();
       } else {
-        orbiters.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        orbiters.set(id, { x: touch.clientX, y: touch.clientY });
         pinchDist = pinchSpan();
       }
-    },
-    options,
-  );
-  canvas.addEventListener(
-    'pointermove',
-    (e) => {
-      if (e.pointerId === stick) {
-        lastStickMoveAt = performance.now();
-        const rect = canvas.getBoundingClientRect();
-        const dx = e.clientX - rect.left - startX;
-        const dy = e.clientY - rect.top - startY;
-        const dist = Math.hypot(dx, dy);
-        const k = dist > STICK_RADIUS ? STICK_RADIUS / dist : 1;
-        rawX = (dx * k) / STICK_RADIUS;
-        rawY = (-dy * k) / STICK_RADIUS;
+    }
+  }, touchOptions);
+
+  canvas.addEventListener('touchmove', event => {
+    event.preventDefault();
+    reconcileTouches(event.touches);
+    const rect = canvas.getBoundingClientRect();
+    for (const touch of Array.from(event.changedTouches)) {
+      if (touch.identifier === stick) {
+        const dx = touch.clientX - rect.left - startX;
+        const dy = touch.clientY - rect.top - startY;
+        const k = Math.min(1, STICK_RADIUS / Math.hypot(dx, dy));
+        rawX = dx * k / STICK_RADIUS;
+        rawY = -dy * k / STICK_RADIUS;
         updateStickVisual(startX + dx * k, startY + dy * k);
-        return;
+      } else {
+        const prev = orbiters.get(touch.identifier);
+        if (!prev) continue;
+        if (orbiters.size === 1) opts.onOrbit(touch.clientX - prev.x, touch.clientY - prev.y);
+        prev.x = touch.clientX;
+        prev.y = touch.clientY;
       }
-      const prev = orbiters.get(e.pointerId);
-      if (!prev) return;
-      const dx = e.clientX - prev.x,
-        dy = e.clientY - prev.y;
-      prev.x = e.clientX;
-      prev.y = e.clientY;
-      if (orbiters.size >= 2) {
-        const span = pinchSpan();
-        if (pinchDist > 0 && span > 0) boom = Math.min(BOOM_MAX, Math.max(BOOM_MIN, boom * (pinchDist / span)));
-        pinchDist = span;
-        return;
-      }
-      opts.onOrbit(dx, dy);
-    },
-    options,
-  );
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
-    canvas.addEventListener(type, (e) => release(e.pointerId), options);
+    }
+    if (orbiters.size >= 2) {
+      const span = pinchSpan();
+      if (pinchDist > 0 && span > 0) boom = Math.min(BOOM_MAX, Math.max(BOOM_MIN, boom * pinchDist / span));
+      pinchDist = span;
+    }
+  }, touchOptions);
+  for (const type of ['touchend', 'touchcancel'] as const) {
+    canvas.addEventListener(type, event => {
+      event.preventDefault();
+      for (const touch of Array.from(event.changedTouches)) release(touch.identifier);
+      reconcileTouches(event.touches);
+    }, touchOptions);
+  }
+
+  let mouse: { id: number; x: number; y: number } | undefined;
+  canvas.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || opts.inputPaused()) return;
+    canvas.focus({ preventScroll: true });
+    mouse = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  }, options);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointermove', event => {
+      if (event.pointerType !== 'mouse' || !mouse || mouse.id !== event.pointerId) return;
+      opts.onOrbit(event.clientX - mouse.x, event.clientY - mouse.y);
+      mouse.x = event.clientX;
+      mouse.y = event.clientY;
+    }, options);
+    for (const type of ['pointerup', 'pointercancel'] as const) {
+      window.addEventListener(type, event => {
+        if (event.pointerType === 'mouse' && event.pointerId === mouse?.id) mouse = undefined;
+      }, options);
+    }
+  }
 
   function reset() {
+    mouse = undefined;
     stick = -1;
     rawX = rawY = 0;
     orbiters.clear();
@@ -193,7 +227,7 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
       return sprinting();
     },
     get orbiting() {
-      return orbiters.size > 0;
+      return Boolean(mouse) || orbiters.size > 0;
     },
     /** Camera boom multiplier set by pinch (1 = default distance). */
     get boom() {

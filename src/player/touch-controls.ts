@@ -78,8 +78,8 @@ export interface TouchControlsOptions {
 export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchControlsOptions) {
   const events = new AbortController();
   const options = { signal: events.signal };
-  let stick = -1,
-    startX = 0,
+  let stick: number | undefined;
+  let startX = 0,
     startY = 0,
     rawX = 0,
     rawY = 0,
@@ -96,12 +96,12 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
     stickEl.append(stickKnob);
     canvas.parentElement.append(stickEl);
   }
-  const sprinting = () => stick >= 0 && Math.hypot(rawX, rawY) > STICK_SPRINT && rawY > 0.15;
+  const sprinting = () => stick !== undefined && Math.hypot(rawX, rawY) > STICK_SPRINT && rawY > 0.15;
   function updateStickVisual(cx = startX, cy = startY) {
     if (!stickEl || !stickKnob) return;
-    stickEl.classList.toggle('active', stick >= 0);
+    stickEl.classList.toggle('active', stick !== undefined);
     stickEl.classList.toggle('sprint', sprinting());
-    if (stick < 0) {
+    if (stick === undefined) {
       stickEl.style.removeProperty('left');
       stickEl.style.removeProperty('top');
       stickKnob.style.removeProperty('transform');
@@ -117,7 +117,7 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
   }
   function release(id: number) {
     if (id === stick) {
-      stick = -1;
+      stick = undefined;
       rawX = rawY = 0;
       updateStickVisual();
     }
@@ -127,7 +127,7 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
   const touchOptions = { ...options, passive: false };
   function reconcileTouches(touches: TouchList) {
     const active = Array.from(touches, touch => touch.identifier);
-    if (stick >= 0 && !active.includes(stick)) release(stick);
+    if (stick !== undefined && !active.includes(stick)) release(stick);
     for (const id of orbiters.keys()) if (!active.includes(id)) release(id);
   }
 
@@ -139,7 +139,7 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
     for (const touch of Array.from(event.changedTouches)) {
       const id = touch.identifier;
       release(id); // A browser may reuse an identifier after dropping its end event.
-      if (stick < 0 && !stickEl?.hidden && touch.clientX - rect.left < rect.width / 2) {
+      if (stick === undefined && !stickEl?.hidden && touch.clientX - rect.left < rect.width / 2) {
         stick = id;
         startX = touch.clientX - rect.left;
         startY = touch.clientY - rect.top;
@@ -177,12 +177,20 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
       pinchDist = span;
     }
   }, touchOptions);
+  function finishTouches(event: TouchEvent) {
+    for (const touch of Array.from(event.changedTouches)) release(touch.identifier);
+    reconcileTouches(event.touches);
+  }
   for (const type of ['touchend', 'touchcancel'] as const) {
     canvas.addEventListener(type, event => {
       event.preventDefault();
-      for (const touch of Array.from(event.changedTouches)) release(touch.identifier);
-      reconcileTouches(event.touches);
+      finishTouches(event);
     }, touchOptions);
+    if (typeof window !== 'undefined') {
+      window.addEventListener(type, event => {
+        if (event.target !== canvas) finishTouches(event);
+      }, { ...options, capture: true, passive: true });
+    }
   }
 
   let mouse: { id: number; x: number; y: number } | undefined;
@@ -207,7 +215,7 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
 
   function reset() {
     mouse = undefined;
-    stick = -1;
+    stick = undefined;
     rawX = rawY = 0;
     orbiters.clear();
     pinchDist = 0;
@@ -221,7 +229,7 @@ export function createTouchControls(canvas: HTMLCanvasElement, opts: TouchContro
   return {
     /** Shaped stick axes: x = strafe, y = forward. */
     get axes(): [number, number] {
-      return stick >= 0 ? shapeStick(rawX, rawY) : [0, 0];
+      return stick !== undefined ? shapeStick(rawX, rawY) : [0, 0];
     },
     get sprint() {
       return sprinting();

@@ -20,7 +20,7 @@ test('stick preserves direction', () => {
   assert.ok(Math.abs(x - y) < 1e-9);
 });
 
-test('floating stick returns home and recovers dropped native touch events during multitouch', () => {
+for (const id of [0, -1, -1428391023]) test(`floating stick moves, sprints and recovers during multitouch with identifier ${id}`, () => {
   class Element extends EventTarget {
     hidden = false;
     children: Element[] = [];
@@ -60,12 +60,13 @@ test('floating stick returns home and recovers dropped native touch events durin
       assert.deepEqual(controls.axes, [0, 0]);
     }
     atHome();
-    const left = finger(0, 60, 150), up = finger(0, 60, 80);
+    const left = finger(id, 60, 150), up = finger(id, 60, 80);
     const right = finger(2, 350, 170), second = finger(3, 275, 170);
     assert.ok(touch(canvas, 'touchstart', [left], [left]));
     assert.ok(touch(canvas, 'touchmove', [up], [up]));
-    canvas.dispatchEvent(Object.assign(new Event('lostpointercapture'), { pointerId: 0 }));
+    canvas.dispatchEvent(Object.assign(new Event('lostpointercapture'), { pointerId: id }));
     assert.ok(controls.sprint);
+    assert.deepEqual(controls.axes, [0, 1]);
     const button = new Element();
     let presses = 0, releases = 0;
     const listeners = new AbortController();
@@ -83,7 +84,11 @@ test('floating stick returns home and recovers dropped native touch events durin
     assert.equal(controls.orbiting, false);
     touch(canvas, 'touchmove', [up], [up]);
     assert.ok(controls.sprint);
-    touch(canvas, 'touchcancel', [up], []);
+    touch(canvas, 'touchstart', [right], [up, right]);
+    assert.equal(touch(win, 'touchend', [right], [up]), false);
+    assert.equal(controls.orbiting, false);
+    assert.ok(controls.sprint);
+    assert.equal(touch(win, 'touchcancel', [up], []), false);
     atHome();
     touch(canvas, 'touchstart', [left], [left]);
     win.dispatchEvent(new Event('blur'));

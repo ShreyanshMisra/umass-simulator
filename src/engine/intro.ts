@@ -119,6 +119,7 @@ export function createIntro(camera: PerspectiveCamera, ground: Ground, canvas: H
     fade.remove();
     window.removeEventListener('keydown', skip, true);
     window.removeEventListener('pointerdown', skip, true);
+    window.removeEventListener('touchstart', skip, true);
     finish?.();
   }
 
@@ -206,6 +207,7 @@ export function createIntro(camera: PerspectiveCamera, ground: Ground, canvas: H
       fadeTime = FADE_SECONDS;
       if (instant) snapToTarget();
       else {
+        window.addEventListener('touchstart', skip, { capture: true, passive: true });
         // Defer so the click that pressed PLAY does not count as a skip.
         setTimeout(() => {
           if (phase !== 'entry') return;
@@ -215,8 +217,10 @@ export function createIntro(camera: PerspectiveCamera, ground: Ground, canvas: H
       }
     },
     dispose() {
+      phase = 'done';
       window.removeEventListener('keydown', skip, true);
       window.removeEventListener('pointerdown', skip, true);
+      window.removeEventListener('touchstart', skip, true);
       fade.remove();
     },
   };

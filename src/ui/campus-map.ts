@@ -5,6 +5,7 @@ import type { Point, Polygon } from '../world/geodata';
 import type { TerrainData } from '../world/load-terrain';
 import { BANKS } from '../world/pond-fires';
 import './campus-map.css';
+import { mountAbout } from './about';
 
 type Sheet = 'campus' | 'downtown';
 // The downtown approach begins just north of the Triangle Street rotary.
@@ -98,7 +99,7 @@ export function createCampusMap(
   const dialog = document.createElement('dialog');
   dialog.className = 'campus-map';
   dialog.setAttribute('aria-label', 'Campus and downtown map');
-  dialog.innerHTML = `<header><h2>Amherst field map</h2><div class="map-header-actions"><button type="button" data-invite>Invite Friend</button><button type="button" data-share title="Copy shareable link to your current spot &amp; time">Share Link</button><button type="button" data-close aria-label="Close map">Close ×</button></div></header>
+  dialog.innerHTML = `<header><h2>Amherst field map</h2><div class="map-header-actions"><button type="button" data-about aria-haspopup="dialog">About</button><button type="button" data-invite>Invite Friend</button><button type="button" data-share title="Copy shareable link to your current spot &amp; time">Share Link</button><button type="button" data-close aria-label="Close map">Close ×</button></div></header>
     <nav aria-label="Map sheets"><button type="button" data-sheet="campus">UMass campus</button><button type="button" data-sheet="downtown">Downtown</button><button type="button" data-tab="passport">Passport</button></nav>
     <section class="map-passport" hidden aria-label="Campus Passport"><div class="passport-heading"><h3></h3><button type="button" data-share-passport>[ Share Passport ]</button></div><div class="passport-stamps"></div></section>
     <div class="map-quick" role="group" aria-label="Quick fast travel"></div>
@@ -107,6 +108,7 @@ export function createCampusMap(
     <footer><span><i class="key-player"></i>You</span><span><i class="key-seen"></i>Discovered</span><span><i class="key-unseen"></i>Unexplored</span><span><i class="key-fire"></i>Pond fire</span><span class="map-travel-hint">Tap a label to fast travel</span></footer>
     <small><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></small>`;
   container.append(dialog);
+  mountAbout(dialog, 'map-about-title');
   const canvas = dialog.querySelector('canvas')!;
   const frame = dialog.querySelector<HTMLElement>('.map-frame')!;
   const arrow = dialog.querySelector<HTMLElement>('.map-player')!;

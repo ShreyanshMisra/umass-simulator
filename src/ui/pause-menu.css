@@ -22,6 +22,7 @@
   border-bottom: 2px solid #532323;
 }
 .pause-menu h2 { margin: 0; font: bold 20px/1.1 Georgia, serif; }
+.pause-header-actions { display: flex; flex: none; gap: 6px; }
 .pause-menu h3 {
   margin: 0 0 6px;
   padding-bottom: 3px;

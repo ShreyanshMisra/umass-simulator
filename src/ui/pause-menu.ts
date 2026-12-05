@@ -2,6 +2,7 @@ import { SEASON_LABELS, type Season } from '../engine/season';
 import { QUALITY_LABELS, type QualityMode, type QualityProfile } from '../engine/quality';
 import type { SelectableCharacterId } from '../player';
 import './pause-menu.css';
+import { mountAbout } from './about';
 
 export interface PauseMenuActions {
   getSelectedCharacter: () => SelectableCharacterId;
@@ -109,7 +110,7 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
   const dialog = document.createElement('dialog');
   dialog.className = 'pause-menu';
   dialog.setAttribute('aria-label', 'Game menu');
-  dialog.innerHTML = `<header><h2>UMass Simulator Menu</h2><button type="button" data-close aria-label="Resume game">Resume [ESC]</button></header>
+  dialog.innerHTML = `<header><h2>UMass Simulator Menu</h2><div class="pause-header-actions"><button type="button" data-about aria-haspopup="dialog">About</button><button type="button" data-close aria-label="Resume game">Resume [ESC]</button></div></header>
     <div class="pause-body">
       <section class="graphics-settings" aria-labelledby="graphics-heading">
         <h3 id="graphics-heading">Graphics</h3>
@@ -157,6 +158,7 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
       </section>
     </div>`;
   container.append(dialog);
+  mountAbout(dialog, 'pause-about-title');
 
   const fieldNote = dialog.querySelector<HTMLElement>('.pause-field-note')!;
   const charGrid = dialog.querySelector<HTMLElement>('.char-grid')!;

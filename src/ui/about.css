@@ -1,0 +1,21 @@
+.about-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: auto;
+  color: #34372c;
+  background: #e8deca;
+  border: 2px solid;
+  border-color: #f6ecd7 #4b4639 #4b4639 #f6ecd7;
+  box-shadow: 2px 3px 0 #302e27;
+  font: 12px/1.45 Tahoma, Verdana, sans-serif;
+}
+.about-dialog::backdrop { background: rgb(26 24 20 / 42%); }
+.about-dialog header { gap: 8px; }
+.about-copy { padding: 12px 14px 14px; }
+.about-copy p { margin: 0; }
+.about-copy section { margin-top: 12px; }
+.about-copy section p + p { margin-top: 6px; }
+.about-copy h3 { margin: 0 0 4px; color: #782525; font: bold 14px/1.2 Georgia, serif; }
+.about-copy a { color: #782525; }

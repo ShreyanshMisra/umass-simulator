@@ -54,3 +54,23 @@ test('accepted scores survive a restart through the dedicated Postgres key', asy
   await rm(file);
   assert.deepEqual((await createLectureLeaderboard({ file, clock, db })).snapshot(), board.snapshot());
 });
+
+test('startup uses the local leaderboard when the Postgres read fails', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'lecture-db-fallback-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const options = { file: join(dir, 'lecture.json'), clock: () => Date.UTC(2026, 11, 5, 16) };
+  const local = await createLectureLeaderboard(options);
+  await local.submit({ runId: 'a'.repeat(32), tag: 'AAA', timeMs: 40000 });
+  const error = new Error('Postgres temporarily unavailable');
+  const log = t.mock.method(console, 'error', () => {});
+  const restored = await createLectureLeaderboard({
+    ...options,
+    db: {
+      async loadKey() { throw error; },
+      async saveKey() {},
+    },
+  });
+  assert.deepEqual(restored.snapshot(), local.snapshot());
+  assert.equal(restored.snapshot().entries.length, 1);
+  assert.equal(log.mock.calls[0]?.arguments[1], error);
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createTouchControls, shapeStick, STICK_DEADZONE } from '../src/player/touch-controls';
+import { bindTouchButton, createTouchControls, shapeStick, STICK_DEADZONE } from '../src/player/touch-controls';
 
 test('stick deadzone swallows micro-tremors', () => {
   assert.deepEqual(shapeStick(STICK_DEADZONE * 0.9, 0), [0, 0]);
@@ -20,7 +20,7 @@ test('stick preserves direction', () => {
   assert.ok(Math.abs(x - y) < 1e-9);
 });
 
-test('floating stick returns home and recovers stale touch and pen pointers', () => {
+test('floating stick returns home and recovers dropped native touch events during multitouch', () => {
   class Element extends EventTarget {
     hidden = false;
     children: Element[] = [];
@@ -32,23 +32,23 @@ test('floating stick returns home and recovers stale touch and pen pointers', ()
   }
   const parent = new Element();
   const canvas = Object.assign(new Element(), {
-    parentElement: parent, focus() {}, setPointerCapture() {}, hasPointerCapture: () => false,
+    parentElement: parent, focus() { assert.fail('touch must not focus canvas'); },
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 400 }),
   });
   const doc = Object.assign(new EventTarget(), { createElement: () => new Element(), hidden: true });
   const win = new EventTarget();
-  const globals = { document: doc, window: win, performance: { now: () => clock } };
-  let clock = 0;
+  const globals = { document: doc, window: win };
   const previous = Object.getOwnPropertyDescriptors(globalThis);
   for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { configurable: true, value });
   try {
     const controls = createTouchControls(canvas as unknown as HTMLCanvasElement, { inputPaused: () => false, onOrbit() {} });
     const stick = parent.children[0]!;
-    function pointer(type: string, id: number, y: number, primary = false) {
-      canvas.dispatchEvent(Object.assign(new Event(type), {
-        pointerId: id, pointerType: id === 1 ? 'pen' : 'touch', button: -1,
-        clientX: 60, clientY: y, isPrimary: primary,
-      }));
+    const finger = (identifier: number, clientX: number, clientY: number) => ({ identifier, clientX, clientY });
+    type Finger = ReturnType<typeof finger>;
+    function touch(target: EventTarget, type: string, changedTouches: Finger[], touches: Finger[]) {
+      const event = Object.assign(new Event(type, { cancelable: true }), { changedTouches, touches });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
     }
     function atHome() {
       assert.equal(stick.hidden, false);
@@ -60,32 +60,38 @@ test('floating stick returns home and recovers stale touch and pen pointers', ()
       assert.deepEqual(controls.axes, [0, 0]);
     }
     atHome();
-    pointer('pointerdown', 1, 150);
-    clock = 2400;
-    pointer('pointermove', 1, 80);
-    assert.ok(stick.classes.has('sprint'));
-    clock = 2700;
-    pointer('pointerdown', 2, 170);
-    assert.ok(controls.orbiting && controls.sprint);
-    pointer('pointerup', 2, 170);
-    clock = 5000;
-    pointer('pointerdown', 3, 190);
-    pointer('pointerup', 1, 80);
-    assert.ok(stick.classes.has('active') && !controls.orbiting);
-    pointer('pointermove', 3, 110);
+    const left = finger(0, 60, 150), up = finger(0, 60, 80);
+    const right = finger(2, 350, 170), second = finger(3, 275, 170);
+    assert.ok(touch(canvas, 'touchstart', [left], [left]));
+    assert.ok(touch(canvas, 'touchmove', [up], [up]));
+    canvas.dispatchEvent(Object.assign(new Event('lostpointercapture'), { pointerId: 0 }));
     assert.ok(controls.sprint);
-    pointer('pointerdown', 4, 140, true);
-    assert.deepEqual(controls.axes, [0, 0]);
-    pointer('pointermove', 4, 80);
+    const button = new Element();
+    let presses = 0, releases = 0;
+    const listeners = new AbortController();
+    bindTouchButton(button as unknown as HTMLButtonElement, listeners.signal, () => presses++, () => releases++);
+    touch(button, 'touchstart', [right], [up, right]);
+    touch(button, 'touchend', [right], [up]);
+    assert.deepEqual([presses, releases], [1, 1]);
     assert.ok(controls.sprint);
-    pointer('pointerup', 4, 80);
+    touch(canvas, 'touchstart', [right, second], [up, right, second]);
+    const farther = finger(2, 390, 170);
+    touch(canvas, 'touchmove', [farther], [farther, second]); // Lost stick end.
+    assert.ok(controls.boom < 1 && controls.orbiting);
     atHome();
-    pointer('pointerdown', 5, 150);
+    touch(canvas, 'touchstart', [left], [left]); // Lost both orbit ends.
+    assert.equal(controls.orbiting, false);
+    touch(canvas, 'touchmove', [up], [up]);
+    assert.ok(controls.sprint);
+    touch(canvas, 'touchcancel', [up], []);
+    atHome();
+    touch(canvas, 'touchstart', [left], [left]);
     win.dispatchEvent(new Event('blur'));
     atHome();
-    pointer('pointerdown', 6, 150);
+    touch(canvas, 'touchstart', [left], [left]);
     doc.dispatchEvent(new Event('visibilitychange'));
     atHome();
+    listeners.abort();
     controls.setRidingBus(true);
     assert.ok(stick.hidden);
     controls.setRidingBus(false);

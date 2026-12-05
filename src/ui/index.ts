@@ -199,11 +199,8 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   touchHint.hidden = true;
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
   let hintCanvas: HTMLCanvasElement | undefined;
-  function dismissCanvasHint(event: PointerEvent) {
-    if (event.pointerType !== 'mouse') hideTouchHint();
-  }
   function hideTouchHint() {
-    hintCanvas?.removeEventListener('pointerdown', dismissCanvasHint);
+    hintCanvas?.removeEventListener('touchstart', hideTouchHint);
     clearTimeout(hintTimer);
     touchHint.hidden = true;
   }
@@ -218,7 +215,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
     touchHint.hidden = false;
     hintTimer = setTimeout(hideTouchHint, 3200);
     hintCanvas = canvas;
-    canvas.addEventListener('pointerdown', dismissCanvasHint, { signal: listeners.signal });
+    canvas.addEventListener('touchstart', hideTouchHint, { signal: listeners.signal });
   }
 
   const credit = document.createElement('a');

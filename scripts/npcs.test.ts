@@ -44,9 +44,10 @@ function makeNpcSetup(t: test.TestContext) {
   const canvas = new EventTarget() as HTMLCanvasElement;
   const player = createController(canvas, camera, data, ground, audio);
   const dialogues: { speaker: string; line: string }[] = [];
+  let shotOffers = 0;
   const npcs = createNpcSystem(player, zones.landmarks, ground, audio, (speaker, line) => {
     dialogues.push({ speaker, line });
-  });
+  }, undefined, undefined, undefined, () => { shotOffers++; });
   const sports = createSportsInteractions(
     player,
     canvas,
@@ -62,6 +63,7 @@ function makeNpcSetup(t: test.TestContext) {
     sports,
     keyboard,
     dialogues,
+    get shotOffers() { return shotOffers; },
     cleanup() {
       sports.dispose();
       npcs.dispose();
@@ -212,6 +214,41 @@ test('Antonios pizza man grants 10s 1.5x speed and UMass Reindeer waves and gree
     for (let i = 0; i < 15; i++) npcs.update(1 / 60, new Vector3(reindeer.x, reindeer.y + 2, reindeer.z));
     const reindeerMesh = npcs.group.children.find(c => c.scale.x > 1.05)!;
     assert.ok(reindeerMesh, 'UMass Reindeer is noticeably tall');
+  } finally {
+    cleanup();
+  }
+});
+
+test('Jinu and Sonny greet on approach and the bartender offers a choice', t => {
+  const setup = makeNpcSetup(t);
+  const { player, npcs, dialogues, cleanup } = setup;
+  try {
+    const guys = [
+      ['jinu', 'Jinu', "Hi, I'm Jinu the RA. Welcome to Gorman Residential Hall."],
+      ['sonny', 'Sonny', 'Hey, welcome to UMass CICS!'],
+    ] as const;
+    for (const [id, speaker, line] of guys) {
+      const npc = npcs.npcs().find(candidate => candidate.id === id)!;
+      assert.ok(npc, `${speaker} spawns at a standable entrance`);
+      player.teleport(npc.x, npc.z, 0);
+      npcs.update(0.1, player.pos);
+      const root = npcs.group.getObjectByName(speaker)!;
+      assert.ok(root.children[1]!.rotation.z > 1, `${speaker} waves before interaction`);
+      const prompt = npcs.getPrompt(false);
+      assert.equal(prompt?.action, `[E] Talk to ${speaker}`);
+      prompt!.trigger();
+      assert.deepEqual(dialogues.at(-1), { speaker, line });
+    }
+
+    const bartender = npcs.npcs().find(npc => npc.kind === 'bartender')!;
+    assert.equal(bartender.landmarkId, 'monkey-bar');
+    player.teleport(bartender.x, bartender.z, 0);
+    npcs.update(0.1, player.pos);
+    const prompt = npcs.getPrompt(true);
+    assert.equal(prompt?.action, 'Talk to Bartender');
+    prompt!.trigger();
+    assert.equal(setup.shotOffers, 1);
+    assert.equal(player.state.drunkLevel, 0);
   } finally {
     cleanup();
   }

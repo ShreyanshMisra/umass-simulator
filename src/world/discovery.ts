@@ -18,18 +18,38 @@ export function createDiscovery(container: HTMLElement, zones: readonly Discover
   toast.hidden = true;
   container.append(toast);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const pendingStamps: string[] = [];
+  let showingStamp = false;
+  function showStamp() {
+    const title = pendingStamps.shift();
+    showingStamp = title !== undefined;
+    if (title === undefined) {
+      toast.hidden = true;
+      return;
+    }
+    show('Stamp Earned', title, showStamp);
+  }
+  function show(title: string, detail: string, done: () => void) {
+    clearTimeout(timer);
+    name.textContent = title;
+    kind.textContent = detail;
+    toast.hidden = true;
+    void toast.offsetWidth;
+    toast.hidden = false;
+    timer = setTimeout(done, 2800);
+  }
   return {
+    stampEarned(title: string) {
+      pendingStamps.push(title);
+      if (!showingStamp) showStamp();
+    },
+    showBasket(points: 2 | 3) {
+      if (!showingStamp) show(`+${points}`, 'Southwest Basketball', () => { toast.hidden = true; });
+    },
     discovered: tracker.discovered,
     update(x: number, z: number) {
       const zone = tracker.update(x, z);
-      if (!zone) return;
-      clearTimeout(timer);
-      name.textContent = zone.name;
-      kind.textContent = labels[zone.kind];
-      toast.hidden = true;
-      void toast.offsetWidth;
-      toast.hidden = false;
-      timer = setTimeout(() => { toast.hidden = true; }, 2800);
+      if (zone && !showingStamp) show(zone.name, labels[zone.kind], () => { toast.hidden = true; });
     },
     dispose() { clearTimeout(timer); toast.remove(); },
   };

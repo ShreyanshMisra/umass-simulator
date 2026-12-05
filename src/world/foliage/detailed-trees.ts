@@ -1,3 +1,4 @@
+import { WINTER_CANOPY_FRAGMENT, WINTER_CANOPY_VARYINGS, WINTER_CANOPY_VERTEX } from './winter-canopy';
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4,
   type Material, MeshDepthMaterial, MeshLambertMaterial, Object3D, RGBADepthPacking, ShaderChunk,
@@ -71,7 +72,7 @@ function loadDetailedTrees(
   });
   material.onBeforeCompile = shader => {
     shader.uniforms.uTreeWindTime = time;
-    shader.vertexShader = 'attribute float canopy; varying float vCanopy; uniform float uTreeWindTime;\n' + shader.vertexShader
+    shader.vertexShader = WINTER_CANOPY_VARYINGS + 'attribute float canopy; varying float vCanopy; uniform float uTreeWindTime;\n' + shader.vertexShader
       .replace('#include <color_vertex>', ShaderChunk.color_vertex.replace(
         'vColor.xyz *= instanceColor.xyz;',
         `float greenBias = smoothstep(-0.02, 0.05, instanceColor.g - instanceColor.r);
@@ -81,6 +82,7 @@ function loadDetailedTrees(
         vColor.xyz *= mix(vec3(1.0), speciesTint, mix(0.84, 0.52, greenBias) * canopy);`,
       ))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${WINTER_CANOPY_VERTEX}
         vCanopy = canopy;
         vec2 site = instanceMatrix[3].xz;
         float sway = sin(uTreeWindTime * 1.15 + dot(site, vec2(.055, .079)) + position.y * .16);
@@ -90,7 +92,10 @@ function loadDetailedTrees(
         transformed.x += (.010 * position.y * heightFrac * sway) + canopy * (.016 * position.y * gust + .026 * flutter);
         transformed.z += (.005 * position.y * heightFrac * sway) + canopy * (.009 * position.y * gust + .020 * flutter);`);
 
-    shader.fragmentShader = 'varying float vCanopy;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = WINTER_CANOPY_VARYINGS + 'varying float vCanopy;\n' + shader.fragmentShader
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+ ${WINTER_CANOPY_FRAGMENT}`)
+      .replace(
       '#include <lights_fragment_end>',
       `#include <lights_fragment_end>
       if (vCanopy > .5) {
@@ -105,7 +110,7 @@ function loadDetailedTrees(
         float lit = clamp(umassLuma(reflectedLight.directDiffuse) / max(.018, umassLuma(leafColor)), .12, 1.0);
         vec3 transmitted = leafColor * vec3(1.32, 1.02, .58) * back * (.34 + .44 * lit);
         vec3 sheen = uSunTint * coat * (.075 + .085 * edge) * clamp(lamina, 0.0, 1.0) * lit;
-        reflectedLight.directDiffuse += (transmitted + sheen) * (1.0 - .93 * uNight);
+        reflectedLight.directDiffuse += mix(transmitted + sheen, sheen * .8, uSnow) * (1.0 - .93 * uNight);
       }`,
     );
   };

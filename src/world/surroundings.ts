@@ -117,7 +117,7 @@ function createForestSkirt(
   zEnd: number,
 ): InstancedMesh {
   const geometry = createSkirtTreeGeometry();
-  const material = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
+  const material = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), 'roof');
   const targetCount = 500;
   const mesh = new InstancedMesh(geometry, material, targetCount);
   mesh.name = 'Pioneer Valley forest skirt';

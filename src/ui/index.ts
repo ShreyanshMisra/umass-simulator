@@ -1,3 +1,5 @@
+import type { QuarterbackCue } from '../player/quarterback';
+import { bindTouchButton } from '../player/touch-controls';
 import { saveQuality } from '../engine/quality';
 
 export interface TerrainUIActions {
@@ -11,13 +13,24 @@ export interface TerrainUIActions {
   snapPostcard: () => void;
   cycleTime: () => string | undefined;
   cycleQuality: () => string | undefined;
+  sportPress: (action: SportAction) => void;
+  sportRelease: () => void;
+  sportCancel: () => void;
   hop: () => void;
+  thankDriver: () => void;
   react?: (id: 'bell' | 'wave' | 'cheers') => boolean;
   hasPresence?: () => boolean;
 }
 
+export type SportAction = 'THROW' | 'SHOOT' | 'CATCH';
+
 export interface HudStateInput {
+  sportAction?: SportAction | undefined;
+  sportCharge?: number | undefined;
+  quarterbackCue?: QuarterbackCue | 'goal' | undefined;
   drunkLevel: number;
+  hasHaze?: boolean;
+  ridingBus?: boolean;
   beers: number;
   carriedBeers?: number;
   onFootballField?: boolean;
@@ -58,6 +71,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   meter.append(count, handCount, bar);
   let previousLevel = 0,
     previousBeers = -1,
+    previousHaze = false,
     previousCarried = -1,
     previousSegments = 0,
     previousSport: 'none' | 'football' | 'hockey' | 'food' = 'none';
@@ -125,12 +139,11 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   const touchPad = document.createElement('div');
   touchPad.className = 'touch-pad';
   touchPad.hidden = true;
-  function padButton(label: string, className: string, action: () => void) {
+  function padButton(label: string, className: string) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = className;
     button.textContent = label;
-    button.addEventListener('click', action, options);
     touchPad.append(button);
     return button;
   }
@@ -156,8 +169,27 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   reactWrap.append(tray, reactBtn);
   touchPad.append(reactWrap);
   let multiplayer = false;
-  padButton('Bike', 'touch-bike', actions.toggleBike);
-  padButton('Jump', 'touch-hop', actions.hop);
+  const bikeButton = padButton('Bike', 'touch-bike');
+  bindTouchButton(bikeButton, listeners.signal, actions.toggleBike);
+  const sportButton = padButton('', 'touch-sport');
+  sportButton.hidden = true;
+  const sportLabel = document.createElement('span');
+  const chargeBar = document.createElement('progress');
+  chargeBar.hidden = true;
+  sportButton.append(sportLabel, chargeBar);
+  let currentSport: SportAction | undefined;
+  const cancelSport = bindTouchButton(sportButton, listeners.signal,
+    () => { if (currentSport) actions.sportPress(currentSport); },
+    actions.sportRelease, actions.sportCancel);
+  const jumpButton = padButton('Jump', 'touch-hop');
+  bindTouchButton(jumpButton, listeners.signal, actions.hop);
+  const thankButton = padButton('Thank Driver', 'touch-bus-action');
+  thankButton.hidden = true;
+  bindTouchButton(thankButton, listeners.signal, actions.thankDriver);
+  const busView = padButton('View', 'touch-bus-action');
+  busView.hidden = true;
+  busView.setAttribute('aria-label', 'Change bus camera view');
+  bindTouchButton(busView, listeners.signal, actions.toggleView);
 
   const touchHint = document.createElement('div');
   touchHint.className = 'touch-hint';
@@ -195,6 +227,12 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   recHint.hidden = true;
   let recTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const passCue = document.createElement('div');
+  passCue.className = 'pass-cue';
+  passCue.hidden = true;
+  passCue.setAttribute('role', 'status');
+  let previousPassCue: QuarterbackCue | 'goal' | undefined;
+
   const lostCard = document.createElement('div');
   lostCard.className = 'context-lost';
   lostCard.setAttribute('role', 'alert');
@@ -213,7 +251,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   lostCard.append(lostMsg, lostNote, reloadBtn);
 
   hint.hidden = credit.hidden = true;
-  container.append(motionFx, meter, hint, touchPad, touchHint, credit, recHint, lostCard);
+  container.append(motionFx, meter, hint, touchPad, touchHint, credit, recHint, passCue, lostCard);
   return {
     setProgress(fraction: number, label?: string) {
       const pct = Math.max(4, Math.min(100, Math.round(fraction * 100)));
@@ -260,9 +298,36 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       }
     },
     update(hud: HudStateInput) {
-      if (touch && !multiplayer && actions.hasPresence?.()) {
-        multiplayer = true;
-        reactWrap.hidden = false;
+      const cue = hud.quarterbackCue;
+      if (cue !== previousPassCue) {
+        previousPassCue = cue;
+        passCue.hidden = cue === undefined;
+        if (cue !== undefined) {
+          passCue.textContent = cue === 'goal' ? 'GOAL!' : cue === 'touchdown' ? 'TOUCHDOWN!' : cue === 'air' ? 'BALL IN THE AIR!' : `GO LONG! TURN IN ${cue}…`;
+          passCue.classList.toggle('urgent', cue === 1 || cue === 2 || cue === 'air');
+          if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            passCue.getAnimations().forEach(animation => animation.cancel());
+            passCue.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 220 });
+          }
+        }
+      }
+      if (touch && currentSport !== hud.sportAction) {
+        cancelSport();
+        currentSport = hud.sportAction;
+        sportButton.hidden = !currentSport;
+        sportLabel.textContent = currentSport ? `[${currentSport}]` : '';
+        sportButton.classList.toggle('catch', currentSport === 'CATCH');
+      }
+      if (touch && currentSport) {
+        chargeBar.hidden = hud.sportCharge === undefined;
+        if (hud.sportCharge !== undefined) chargeBar.value = hud.sportCharge;
+      }
+      if (touch) {
+        multiplayer ||= Boolean(actions.hasPresence?.());
+        const riding = hud.ridingBus ?? false;
+        reactWrap.hidden = !multiplayer || riding;
+        bikeButton.hidden = jumpButton.hidden = riding;
+        thankButton.hidden = busView.hidden = !riding;
       }
       const boostTimer = hud.speedBoostTimer ?? 0;
       const sport: 'none' | 'football' | 'hockey' | 'food' = hud.onFootballField
@@ -322,7 +387,9 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
 
       const carriedBeers = hud.carriedBeers ?? 0;
       const percent = Math.ceil(Math.max(0, Math.min(100, hud.drunkLevel)));
-      if (previousSport === 'none' && percent === previousLevel && hud.beers === previousBeers && carriedBeers === previousCarried) return;
+      const hasHaze = hud.hasHaze ?? false;
+      if (previousSport === 'none' && percent === previousLevel && hud.beers === previousBeers &&
+          carriedBeers === previousCarried && hasHaze === previousHaze) return;
       if (previousSport !== 'none') {
         previousSport = 'none';
         meter.classList.remove('stadium-pulse', 'hockey');
@@ -338,7 +405,9 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         segments.forEach((segment, index) => segment.classList.toggle('filled', index < filled));
         previousSegments = filled;
       }
-      const label = percent > 0 ? `BEERS: ${hud.beers}` : `IN HAND: ${carriedBeers}`;
+      const label = percent > 0
+        ? hasHaze && hud.beers === 0 ? 'HAZE' : `BEERS: ${hud.beers}`
+        : `IN HAND: ${carriedBeers}`;
       if (count.textContent !== label) count.textContent = label;
       if (percent > 0 && carriedBeers > 0) {
         handCount.hidden = false;
@@ -347,6 +416,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         handCount.hidden = true;
       }
       previousBeers = hud.beers;
+      previousHaze = hasHaze;
       previousCarried = carriedBeers;
     },
     error(text: string) {
@@ -375,6 +445,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       touchHint.remove();
       credit.remove();
       recHint.remove();
+      passCue.remove();
       lostCard.remove();
     },
   };

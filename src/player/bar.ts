@@ -30,6 +30,7 @@ interface Spot {
   blackout: string;
   x: number;
   z: number;
+  downtown?: boolean;
 }
 
 interface CoolerSite {
@@ -74,6 +75,17 @@ const RESPAWNS: { line: string; at: [number, number]; look: [number, number] }[]
   { line: 'Woke up face down on Haigis Mall.', at: [30, 150], look: [74, 42] },
 ];
 
+const GREEN_RESPAWN_LINES = [
+  'Woke up on a Southwest bench. The midterm moved on.',
+  'Lost track of time by Campus Pond. The geese kept receipts.',
+  'Woke up on the Du Bois lawn. Still technically studying.',
+  'Came to in the Mullins lot. The Zamboni had questions.',
+  'Woke up on Orchard Hill with a bag of dining hall snacks.',
+  'Woke up on Haigis Mall. Missed the bus again.',
+];
+
+const PUFF_DURATION = 0.9;
+const PUFF_STRENGTH = 16;
 const REACH = 3.0;
 const TAP_GRAB_WINDOW = 0.16;
 const DRINK_HOLD_TIME = 0.44;
@@ -112,12 +124,13 @@ function createCoolerGeometry(): BufferGeometry {
 }
 
 export interface SecondaryPrompt {
-  holdToCharge?: boolean;
   action: string;
   detail: string;
   trigger: () => void;
   availableWithBeer?: boolean;
   progress?: number;
+  accent?: 'catch';
+  transport?: true;
 }
 
 export interface BarStatsHooks {
@@ -125,6 +138,7 @@ export interface BarStatsHooks {
   onDrink?: (spot: string) => void;
   onBlackout?: (spot: string) => void;
   onRespawn?: () => void;
+  onDowntownRecovery?: () => void;
 }
 
 export function createBarInteractions(
@@ -137,6 +151,7 @@ export function createBarInteractions(
   anchors: readonly LandmarkAnchor[] = [],
   secondaryInteract?: () => SecondaryPrompt | undefined,
   stats?: BarStatsHooks,
+  nearMysteryMachine = () => false,
 ) {
   const state = player.state;
   const spots: Spot[] = [];
@@ -176,7 +191,7 @@ export function createBarInteractions(
       const [x, , z] = position;
       const anchor = anchors.find((a) => a.id === landmark);
       const yaw = anchor ? Math.atan2(x - anchor.x, z - anchor.z) : 0;
-      placeCooler({ ...bar, x, z }, yaw);
+      placeCooler({ ...bar, x, z, downtown: true }, yaw);
     }
   }
   collectMarkers();
@@ -184,6 +199,9 @@ export function createBarInteractions(
   let near: Spot | undefined,
     lastSpot: Spot | undefined,
     blackoutClock = -1,
+    greenout = false,
+    haze = 0,
+    puffClock = -1,
     lastRespawn = -1,
     grabClock = -1,
     drinkClock = 0,
@@ -217,25 +235,74 @@ export function createBarInteractions(
     poppedThisDrink = gulpedThisDrink = false;
   }
 
+  function startBlackout(green: boolean) {
+    blackoutClock = 0;
+    greenout = green;
+    cancelHold();
+    state.puffsRemaining = 0;
+    player.setFrozen(true);
+    overlay.hidePrompt();
+  }
+
+  function canUseJoint() {
+    return !state.ridingBus && state.mode === 'walk' && !state.swimming && !state.hasFootball && !state.hasBasketball && !state.hasLobster;
+  }
+
+  function dispenseJoint() {
+    if (!canUseJoint() || state.puffsRemaining || !nearMysteryMachine()) return false;
+    state.puffsRemaining = 3;
+    autoDrinking = false;
+    audio.playGrabBeer();
+    return true;
+  }
+
+  function finishPuff() {
+    puffClock = -1;
+    eFinishedThisHold = true;
+    state.puffsRemaining--;
+    state.drunkLevel = Math.min(BLACKOUT_LEVEL, state.drunkLevel + PUFF_STRENGTH);
+    haze = Math.min(state.drunkLevel, haze + PUFF_STRENGTH);
+    audio.playPuff(false);
+    if (state.puffsRemaining === 0 || state.drunkLevel >= BLACKOUT_LEVEL) startBlackout(true);
+  }
+
+  function showVignette(level: number) {
+    overlay.setVignette(Math.max(drunkEffects(level).vignette, Math.min(0.36, haze * 0.008)), haze > 0);
+  }
+
+  function applyDrink(spot: Spot, beers: number, level: number) {
+    lastSpot = spot;
+    state.beers += beers;
+    state.drunkLevel = Math.min(BLACKOUT_LEVEL, level);
+    for (let i = 0; i < beers; i++) stats?.onDrink?.(spot.name);
+    if (state.drunkLevel >= BLACKOUT_LEVEL) {
+      startBlackout(false);
+      stats?.onBlackout?.(spot.name);
+    }
+  }
+
   function completeDrink() {
     if (state.carriedBeers <= 0) return;
     state.carriedBeers--;
-    lastSpot = beerOrigins.shift() ?? near ?? lastSpot ?? FALLBACK_SPOT;
-    state.beers++;
-    state.drunkLevel = drinkBeer(state.drunkLevel);
+    const spot = beerOrigins.shift() ?? near ?? lastSpot ?? FALLBACK_SPOT;
     drinkClock = 0;
     drinkFinishClock = 0;
     eDrinkActive = false;
     autoDrinking = false;
     eFinishedThisHold = true;
-    stats?.onDrink?.(lastSpot.name);
-    if (state.drunkLevel >= BLACKOUT_LEVEL) {
-      blackoutClock = 0;
-      eHeld = false;
-      player.setFrozen(true);
-      overlay.hidePrompt();
-      stats?.onBlackout?.(lastSpot.name);
-    }
+    applyDrink(spot, 1, drinkBeer(state.drunkLevel));
+  }
+
+  function drinkGreenTeaShot() {
+    if (inputPaused() || blackoutClock >= 0) return false;
+    cancelHold();
+    drinkClock = 0;
+    drinkFinishClock = 0;
+    audio.playGrabBeer();
+    audio.playGulp();
+    const spot = { ...BARS['monkey-bar']!, x: player.pos.x, z: player.pos.z, downtown: true };
+    applyDrink(spot, 3, state.drunkLevel + 48 + Math.random() * 6);
+    return true;
   }
 
   function respawn() {
@@ -245,7 +312,8 @@ export function createBarInteractions(
     let choice = RESPAWNS[pick]!;
     let at = player.clearSpot(...choice.at);
     if (!at) {
-      choice = RESPAWNS[1]!;
+      pick = 1;
+      choice = RESPAWNS[pick]!;
       at = player.clearSpot(...choice.at) ?? [state.position.x, state.position.z];
     }
     const [x, z] = at;
@@ -256,13 +324,16 @@ export function createBarInteractions(
     state.drunkLevel = 0;
     state.beers = 0;
     state.carriedBeers = 0;
+    state.puffsRemaining = 0;
+    haze = 0;
     beerOrigins.length = 0;
     grabClock = drinkFinishClock = -1;
     drinkClock = 0;
-    return choice.line;
+    return greenout ? GREEN_RESPAWN_LINES[pick]! : choice.line;
   }
 
   function cancelHold() {
+    puffClock = -1;
     eHeld = false;
     eHoldClock = 0;
     eConsumedByGrab = false;
@@ -275,13 +346,29 @@ export function createBarInteractions(
     if (inputPaused() || blackoutClock >= 0 || e.code !== 'KeyE' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target instanceof HTMLInputElement) return;
     e.preventDefault();
+    beginInteraction();
+  }
+
+  function beginInteraction() {
+    if (inputPaused() || blackoutClock >= 0 || eHeld) return;
     eHeld = true;
     eHoldClock = 0;
     eDrinkActive = false;
     eConsumedByGrab = false;
     eFinishedThisHold = false;
     const extra = secondaryInteract?.();
-    if (extra?.availableWithBeer) {
+    if (extra?.transport || extra?.accent === 'catch') {
+      extra?.trigger();
+      eConsumedByGrab = true;
+    } else if (canUseJoint() && state.puffsRemaining > 0) {
+      autoDrinking = false;
+      drinkClock = 0;
+      puffClock = 0;
+      eConsumedByGrab = true;
+      audio.playPuff(true);
+    } else if (dispenseJoint()) {
+      eConsumedByGrab = true;
+    } else if (extra?.availableWithBeer) {
       extra.trigger();
       eConsumedByGrab = true;
     } else if (near) {
@@ -302,7 +389,13 @@ export function createBarInteractions(
   }
 
   function onKeyUp(e: KeyboardEvent) {
-    if (e.code !== 'KeyE') return;
+    if (e.code === 'KeyE') endInteraction();
+  }
+
+  function endInteraction(touchTap = false) {
+    puffClock = -1;
+    if (touchTap && eHeld && eDrinkActive && !near && !eFinishedThisHold &&
+        drinkClock * DRINK_HOLD_TIME < TAP_GRAB_WINDOW) autoDrinking = true;
     if (eHeld && near && !eConsumedByGrab && !eDrinkActive && !eFinishedThisHold && eHoldClock < TAP_GRAB_WINDOW) {
       grabFrom(near);
     }
@@ -318,8 +411,12 @@ export function createBarInteractions(
   window.addEventListener('blur', cancelHold);
 
   function promptAction() {
+    if (inputPaused() || blackoutClock >= 0) return;
     const extra = secondaryInteract?.();
-    if (extra?.availableWithBeer) extra.trigger();
+    if (extra?.transport || extra?.accent === 'catch') extra?.trigger();
+    else if (canUseJoint() && state.puffsRemaining > 0) return;
+    else if (dispenseJoint()) return;
+    else if (extra?.availableWithBeer) extra.trigger();
     else if (near) grabFrom(near);
     else if (extra && state.carriedBeers === 0) extra.trigger();
     else if (state.carriedBeers > 0) startDrinkNow();
@@ -329,7 +426,7 @@ export function createBarInteractions(
   function update(dt: number) {
     collectMarkers();
 
-    if (inputPaused()) cancelHold();
+    if (inputPaused() || state.ridingBus) cancelHold();
 
     if (blackoutClock >= 0) {
       const before = blackoutClock;
@@ -338,17 +435,19 @@ export function createBarInteractions(
       player.setStagger(t < BLACK_AT ? Math.min(1, t / STAGGER_END) : 0);
       if (before < BLACK_AT && t >= BLACK_AT) {
         const wake = respawn();
-        overlay.showMessage([lastSpot?.blackout ?? 'BLACKED OUT.', wake]);
+        overlay.showMessage([greenout ? 'GREENED OUT...' : lastSpot?.blackout ?? 'BLACKED OUT.', wake]);
       }
       if (before < BEAT_END && t >= BEAT_END) overlay.showMessage(undefined);
       const fadeOut = Math.min(1, Math.max(0, (t - STAGGER_END) / (BLACK_AT - STAGGER_END)));
       const fadeIn = Math.min(1, Math.max(0, (t - BEAT_END) / (AWAKE_AT - BEAT_END)));
-      overlay.setBlackout(t < BEAT_END ? fadeOut * fadeOut : 1 - fadeIn);
-      overlay.setVignette(t < BLACK_AT ? drunkEffects(state.drunkLevel).vignette : 0);
+      overlay.setBlackout(t < BEAT_END ? fadeOut * fadeOut : 1 - fadeIn, greenout);
+      showVignette(t < BLACK_AT ? state.drunkLevel : 0);
       if (t >= AWAKE_AT) {
         blackoutClock = -1;
         player.setFrozen(false);
         overlay.setBlackout(0);
+        if (!greenout && lastSpot?.downtown) stats?.onDowntownRecovery?.();
+        greenout = false;
       }
       player.setBeerPose({ hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 });
       return;
@@ -356,7 +455,8 @@ export function createBarInteractions(
 
     state.drunkLevel = soberUp(state.drunkLevel, dt);
     if (state.drunkLevel === 0) state.beers = 0;
-    overlay.setVignette(drunkEffects(state.drunkLevel).vignette);
+    haze = Math.min(haze, state.drunkLevel);
+    showVignette(state.drunkLevel);
 
     const { x, z } = state.position;
     let best = REACH * REACH;
@@ -368,6 +468,15 @@ export function createBarInteractions(
         near = spot;
       }
     }
+
+    if (puffClock >= 0) {
+      if (!canUseJoint()) puffClock = -1;
+      else {
+        puffClock += dt / PUFF_DURATION;
+        if (puffClock >= 1 - 1e-8) finishPuff();
+      }
+    }
+    if (blackoutClock >= 0) return;
 
     if (grabClock >= 0) {
       grabClock += dt / GRAB_ANIM_TIME;
@@ -413,16 +522,23 @@ export function createBarInteractions(
 
     if (blackoutClock >= 0) return;
     const extra = secondaryInteract?.();
-    if ((eDrinkActive || autoDrinking) && state.carriedBeers > 0) {
+    if (extra?.transport || extra?.accent === 'catch') {
+      overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0, extra.accent);
+    } else if (canUseJoint() && state.puffsRemaining > 0) {
+      overlay.showPrompt(overlay.touch ? 'Hold to Puff' : 'Hold [E] Puff',
+        `${state.puffsRemaining} ${state.puffsRemaining === 1 ? 'puff' : 'puffs'} left`, Math.max(0, puffClock));
+    } else if (canUseJoint() && nearMysteryMachine()) {
+      overlay.showPrompt(overlay.touch ? 'Mystery Machine' : '[E] Mystery Machine');
+    } else if ((eDrinkActive || autoDrinking) && state.carriedBeers > 0) {
       overlay.showPrompt('Drinking Beer', `${state.carriedBeers} in hand`, drinkClock);
     } else if (extra?.availableWithBeer) {
-      overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0, extra.holdToCharge ?? false);
+      overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0, extra.accent);
     } else if (near) {
       const action = overlay.touch ? 'Grab Beer' : state.carriedBeers > 0 ? '[E] Grab / Hold Drink' : '[E] Grab Beer';
       const detail = state.carriedBeers > 0 ? `${near.name} (${state.carriedBeers} in hand)` : near.name;
       overlay.showPrompt(action, detail, 0);
     } else if (extra && state.carriedBeers === 0) {
-      overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0, extra.holdToCharge ?? false);
+      overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0, extra.accent);
     } else if (state.carriedBeers > 0) {
       const action = overlay.touch ? 'Drink Beer' : 'Hold [E] Drink Beer';
       overlay.showPrompt(action, `${state.carriedBeers} in hand`, 0);
@@ -433,11 +549,13 @@ export function createBarInteractions(
 
   return {
     get blackoutActive() { return blackoutClock >= 0; },
+    get hasHaze() { return haze > 0; },
     object: coolers,
     update,
     grab: () => grabFrom(near),
     drink: startDrinkNow,
-    promptAction,
+    drinkGreenTeaShot,
+    promptAction, beginInteraction, endInteraction, cancelHold,
     /** Beer cooler spots found so far, for debugging and tests. */
     spots: () => spots.map(({ name, x, z }) => ({ name, x, z })),
     dispose() {

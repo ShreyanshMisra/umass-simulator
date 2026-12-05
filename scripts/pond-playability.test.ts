@@ -195,3 +195,40 @@ test('presence protocol and remote avatars sync swimming and Makar pond ice visi
     avatars.dispose();
   }
 });
+
+test('winter freezes Campus Pond for every character with glide, while Makar retains speed and wake', t => {
+  const { player, keyboard } = makePlayer(t);
+  const x = 15, z = -130;
+  const surface = waterLevelAt(x, z)!;
+  player.teleport(x, z, 0);
+  assert.equal(player.state.swimming, true);
+  player.setWinterSnow(true);
+  player.update(0);
+  assert.equal(player.state.swimming, false);
+  assert.equal(player.state.onPondIce, true);
+  assert.equal(player.pos.y, surface);
+
+  for (const character of ['sam', 'minuteman', 'cady', 'makar'] as const) {
+    player.setCharacter(character);
+    player.teleport(x, z, 0);
+    assert.equal(player.state.onPondIce, true, character);
+    assert.equal(player.pos.y, surface);
+  }
+  const speed = () => Math.hypot(player.state.velocity.x, player.state.velocity.z);
+  holdKey(keyboard, player, 'KeyW', 120);
+  const makarSpeed = speed();
+  assert.ok(player.trailMesh.count > 0);
+  player.setCharacter('sam');
+  player.teleport(x, z, 0);
+  holdKey(keyboard, player, 'KeyW', 120);
+  const walkSpeed = speed();
+  assert.ok(Math.abs(makarSpeed / walkSpeed - 1.5) < 0.04);
+  const stoppedAt = player.pos.z;
+  for (let i = 0; i < 30; i++) player.update(1 / 60);
+  assert.ok(stoppedAt - player.pos.z > 1, 'momentum carries ordinary characters after releasing movement');
+  assert.equal(player.model.getObjectByName('Makar pond ice effect')?.visible, false);
+  player.setWinterSnow(false);
+  player.update(0);
+  assert.equal(player.state.onPondIce, false);
+  assert.equal(player.state.swimming, true);
+});

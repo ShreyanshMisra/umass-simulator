@@ -207,3 +207,13 @@
   .graphics-features { column-gap: 8px; }
 }
 .pause-credit { display: block; margin-top: 8px; font-size: 11px; color: #595244; }
+
+.graphics-presets.season-choices {
+  grid-template-columns: repeat(2, minmax(0, 130px));
+  justify-content: start;
+}
+.season-choices legend {
+  margin-bottom: 6px;
+  color: #572521;
+  font: bold 15px Georgia, serif;
+}

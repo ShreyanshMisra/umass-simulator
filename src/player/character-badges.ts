@@ -36,7 +36,7 @@ function makePlane(material: MeshLambertMaterial, u0: number, v0: number, u1: nu
  * Shared single-atlas decal badges (jersey names/numbers, UMass helmet script, NASA patches).
  * Returns null cleanly when running in headless Node unit tests without a DOM.
  */
-export function createCharacterBadges(): CharacterBadgeSet | null {
+export function createCharacterBadges(footballNumber = 13): CharacterBadgeSet | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -79,7 +79,7 @@ export function createCharacterBadges(): CharacterBadgeSet | null {
   ctx.font = 'bold 25px Impact, Arial Narrow, sans-serif';
   ctx.fillText('MASSACHUSETTS', 128, 324);
   ctx.font = 'bold 122px Impact, Arial Black, sans-serif';
-  ctx.fillText('13', 128, 418);
+  ctx.fillText(String(footballNumber), 128, 418);
 
   // Tile 3 (bottom-right UV x:[.5,1], y:[0,.5]): Top = Cady NASA Chest / Bottom = Sam/Helmet crest
   ctx.fillStyle = '#e2e6ec';
@@ -101,12 +101,14 @@ export function createCharacterBadges(): CharacterBadgeSet | null {
   ctx.font = 'bold 17px Tahoma, sans-serif';
   ctx.fillText('COLEMAN', 436, 312);
 
-  // Helmet / badge strip in bottom right sub-quadrant
+  // Basketball jersey in the bottom-right strip
   ctx.fillStyle = '#7d161a';
   ctx.fillRect(256, 384, 256, 128);
   ctx.fillStyle = '#f5f4f0';
-  ctx.font = 'bold 48px Georgia, serif';
-  ctx.fillText('UMass', 384, 448);
+  ctx.font = 'bold 30px Georgia, serif';
+  ctx.fillText('UMASS', 384, 411);
+  ctx.font = 'bold 78px Arial, sans-serif';
+  ctx.fillText('32', 384, 461);
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
@@ -118,6 +120,8 @@ export function createCharacterBadges(): CharacterBadgeSet | null {
   const makarFront = makePlane(material, 0.5, 0.5, 1, 1, 0.24, 0.26);
   const footballBack = makePlane(material, 0, 0, 0.5, 0.5, 0.28, 0.30);
   const footballFront = makePlane(material, 0, 0, 0.5, 0.5, 0.26, 0.28);
+  const basketballFront = makePlane(material, 0.5, 0, 1, 0.25, 0.30, 0.34);
+  const basketballBack = makePlane(material, 0.5, 0, 1, 0.25, 0.30, 0.34);
   const cadyChest = makePlane(material, 0.5, 0.25, 1, 0.5, 0.22, 0.14);
 
   const offsets = new Map<Mesh, { local: number[] }>([
@@ -125,16 +129,19 @@ export function createCharacterBadges(): CharacterBadgeSet | null {
     [makarFront, { local: [0, 0.27, -0.149, Math.PI] }],
     [footballBack, { local: [0, 0.27, 0.156, 0] }],
     [footballFront, { local: [0, 0.27, -0.156, Math.PI] }],
+    [basketballFront, { local: [0, 0.255, -0.123, Math.PI] }],
+    [basketballBack, { local: [0, 0.255, 0.123, 0] }],
     [cadyChest, { local: [0, 0.26, -0.186, Math.PI] }],
   ]);
 
-  const meshes = [makarBack, makarFront, footballBack, footballFront, cadyChest];
+  const meshes = [makarBack, makarFront, footballBack, footballFront, basketballFront, basketballBack, cadyChest];
 
   return {
     meshes,
     update(activeChar, torsoMatrix, _headMatrix) {
       makarBack.visible = makarFront.visible = activeChar === 'makar';
       footballBack.visible = footballFront.visible = activeChar === 'football';
+      basketballFront.visible = basketballBack.visible = activeChar === 'basketball';
       cadyChest.visible = activeChar === 'cady';
 
       for (const mesh of meshes) {

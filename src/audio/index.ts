@@ -3,18 +3,23 @@ export interface AudioSystem {
   setMuted(muted: boolean): void;
   update(groundElevation: number, nearestFireDistance: number): void;
   playFootstep(): void;
+  setBusEngine(speed: number | undefined): void;
+  playBusChime(): void;
+  playBusThanks(): void;
   playWaterSplash(): void;
   playFreewheel(): void;
   playGrabBeer(): void;
   playBottlePop(): void;
   playGulp(): void;
+  playPuff(inhale: boolean): void;
   playBreakerClunk(): void;
   playGooseHonk(distance: number): void;
   playThrowWhoosh(): void;
+  playPassTick(urgent: boolean): void;
   playSlapshot(): void;
   playBallSpike(): void;
   playGoalPostClang(): void;
-  playCelebration(kind: 'football' | 'hockey'): void;
+  playCelebration(kind: 'football' | 'hockey' | 'basketball'): void;
   dispose(): void;
 }
 
@@ -56,7 +61,14 @@ function makeAmbience(context: AudioContext) {
   }
   const wind = layer(pink, 950);
   const fire = layer(embers, 4200);
-  return { master, wind, fire, pink };
+  const engine = context.createOscillator();
+  const engineGain = context.createGain();
+  engine.type = 'triangle';
+  engine.frequency.value = 49;
+  engineGain.gain.value = 0;
+  engine.connect(engineGain).connect(master);
+  engine.start();
+  return { master, wind, fire, pink, engine, engineGain };
 }
 
 export function createSoundscape(): AudioSystem {
@@ -64,6 +76,7 @@ export function createSoundscape(): AudioSystem {
   let ambience: ReturnType<typeof makeAmbience> | undefined;
   let muted = false, disposed = false;
   let windLevel = 0.075, fireLevel = 0;
+  let busSpeed: number | undefined;
 
   function update(groundElevation: number, nearestFireDistance: number) {
     const hill = Math.min(1, Math.max(0, (groundElevation - 22) / 46));
@@ -120,6 +133,10 @@ export function createSoundscape(): AudioSystem {
           ambience = makeAmbience(context);
           ambience.wind.gain.value = windLevel;
           ambience.fire.gain.value = fireLevel;
+          if (busSpeed !== undefined) {
+            ambience.engineGain.gain.value = 0.035;
+            ambience.engine.frequency.value = 49 + busSpeed * 1.5;
+          }
           ambience.master.gain.setTargetAtTime(muted ? 0 : 0.62, context.currentTime, 0.02);
         }
         if (context.state !== 'running') await context.resume();
@@ -132,6 +149,23 @@ export function createSoundscape(): AudioSystem {
       if (context && ambience) ambience.master.gain.setTargetAtTime(value ? 0 : 0.62, context.currentTime, 0.004);
     },
     update,
+    setBusEngine(speed) {
+      const rounded = speed === undefined ? undefined : Math.round(speed);
+      if (busSpeed === rounded) return;
+      busSpeed = rounded;
+      if (context && ambience) {
+        ambience.engineGain.gain.setTargetAtTime(rounded === undefined ? 0 : 0.035, context.currentTime, 0.18);
+        ambience.engine.frequency.setTargetAtTime(49 + (rounded ?? 0) * 1.5, context.currentTime, 0.2);
+      }
+    },
+    playBusChime() {
+      effect(false, 660, 660, 0.065, 0.15);
+      effect(false, 880, 880, 0.055, 0.20, 0.09);
+    },
+    playBusThanks() {
+      effect(false, 330, 345, 0.085, 0.16);
+      effect(false, 440, 460, 0.065, 0.17, 0.10);
+    },
     playFootstep() { effect(true, 1050 + Math.random() * 300, 180, 0.31, 0.13); },
     playWaterSplash() { effect(true, 580 + Math.random() * 180, 190, 0.19, 0.16); },
     playFreewheel() {
@@ -144,6 +178,9 @@ export function createSoundscape(): AudioSystem {
     playBottlePop() {
       effect(false, 730, 250, 0.14, 0.045);
       effect(true, 4600, 800, 0.22, 0.08);
+    },
+    playPuff(inhale) {
+      effect(true, inhale ? 370 : 1180, inhale ? 1050 : 350, 0.085, inhale ? 0.34 : 0.45);
     },
     playGulp() {
       effect(false, 195, 320, 0.085, 0.08);
@@ -183,6 +220,9 @@ export function createSoundscape(): AudioSystem {
       honk(0, 290, 355, 0.075, 0.11);
       honk(0.095, 420, 305, 0.16, 0.16);
     },
+    playPassTick(urgent) {
+      effect(false, urgent ? 1260 : 840, 330, 0.12, 0.085);
+    },
     playThrowWhoosh() {
       effect(true, 1600, 420, 0.18, 0.14);
     },
@@ -198,8 +238,11 @@ export function createSoundscape(): AudioSystem {
       effect(false, 980, 920, 0.24, 0.26);
       effect(false, 1470, 1420, 0.14, 0.20, 0.01);
     },
-    playCelebration(kind: 'football' | 'hockey') {
-      if (kind === 'hockey') {
+    playCelebration(kind: 'football' | 'hockey' | 'basketball') {
+      if (kind === 'basketball') {
+        effect(true, 3800, 1100, 0.19, 0.18);
+        effect(true, 1500, 690, 0.19, 0.62, 0.08);
+      } else if (kind === 'hockey') {
         // Arena goal horn + triumphant chime
         effect(false, 146.8, 145.0, 0.24, 0.55);
         effect(false, 185.0, 184.0, 0.20, 0.55, 0.02);

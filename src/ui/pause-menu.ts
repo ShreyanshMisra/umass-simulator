@@ -1,3 +1,4 @@
+import { SEASON_LABELS, type Season } from '../engine/season';
 import { QUALITY_LABELS, type QualityMode, type QualityProfile } from '../engine/quality';
 import type { SelectableCharacterId } from '../player';
 import './pause-menu.css';
@@ -13,6 +14,8 @@ export interface PauseMenuActions {
   onSnap?: () => void;
   onInvite?: () => Promise<string>;
   onCycleTime: () => string | undefined;
+  getSeason: () => Season;
+  onSetSeason: (season: Season) => void;
   onSetQuality: (mode: QualityMode) => void;
   onToggleMute: () => boolean;
   getTimeLabel: () => string;
@@ -120,6 +123,12 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
         </dl>
       </section>
       <section>
+        <fieldset class="graphics-presets season-choices">
+          <legend>Season</legend>
+          ${(Object.keys(SEASON_LABELS) as Season[]).map(season => `<label><input type="radio" name="season" value="${season}"><span>${SEASON_LABELS[season]}</span></label>`).join('')}
+        </fieldset>
+      </section>
+      <section>
         <h3>Choose Character</h3>
         <p class="pause-field-note" hidden>McGuirk Field Gameday Suit Active (1.5× Speed) — selected character resumes when leaving the turf.</p>
         <div class="char-grid"></div>
@@ -152,6 +161,7 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
   const timeBtn = dialog.querySelector<HTMLButtonElement>('[data-time]')!;
   const graphics = dialog.querySelector<HTMLElement>('.graphics-settings')!;
   const choices = [...graphics.querySelectorAll<HTMLInputElement>('input[name="graphics-preset"]')];
+  const seasons = [...dialog.querySelectorAll<HTMLInputElement>('input[name="season"]')];
   const status = graphics.querySelector<HTMLElement>('.graphics-status')!;
   const features = ['grass', 'trees', 'water', 'shadows'].map(name =>
     graphics.querySelector<HTMLElement>(`[data-graphics-${name}]`)!);
@@ -205,6 +215,7 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
     fieldNote.hidden = !actions.isOnFootballField();
     timeBtn.textContent = `Time: ${actions.getTimeLabel()}`;
     syncGraphics();
+    for (const input of seasons) input.checked = input.value === actions.getSeason();
     audioBtn.textContent = `Audio: ${actions.isMuted() ? 'Muted' : 'On'}`;
   }
 
@@ -262,6 +273,11 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
     if (mode) actions.onSetQuality(mode);
     syncGraphics();
   });
+  for (const input of seasons) {
+    input.addEventListener('change', () => {
+      if (input.checked && (input.value === 'fall' || input.value === 'winter')) actions.onSetSeason(input.value);
+    });
+  }
   audioBtn.onclick = () => {
     actions.onToggleMute();
     sync();

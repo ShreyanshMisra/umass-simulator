@@ -177,7 +177,7 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
       float lawnDistance = 9999.0;
       ${ortho ? `
         lawnDistance = length(cameraPosition.xz - vGroundXZ);
-        lawnWeight = uHasLawnMaps * (1.0 - paved) * edgeFade * (1.0 - smoothstep(160.0, 480.0, lawnDistance));
+        lawnWeight = uHasLawnMaps * (1.0 - uSnow) * (1.0 - paved) * edgeFade * (1.0 - smoothstep(160.0, 480.0, lawnDistance));
         vec2 lawnUv = lawnRotate * vGroundXZ / 1.38;
         float litterWeight = 0.0;
         if (lawnWeight > 0.01) {
@@ -203,6 +203,13 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
           diffuseColor.rgb = mix(diffuseColor.rgb, surface, lawnWeight * 0.68);
         }
       ` : ''}
+      if (uSnow > 0.0) {
+        // Use the baked road / path mask, including its antialiased shoulders.
+        float powder = 0.047 * grassNoise(vGroundXZ * 0.53) + 0.027 * grassNoise(vGroundXZ * 6.1);
+        vec3 snow = vec3(0.82, 0.90, 0.96) + powder;
+        vec3 plowed = diffuseColor.rgb * vec3(0.86, 0.93, 1.03) + vec3(0.016, 0.018, 0.02);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(snow, plowed, smoothstep(.09, .88, paved)), uSnow);
+      }
     `).replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
       ${ortho ? `

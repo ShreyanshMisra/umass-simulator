@@ -124,6 +124,34 @@ function createWater(data: TerrainData, ground: (x: number, z: number) => number
         float depth = texture2D(depthMap, bedUv).r * ${DEPTH_SPAN.toFixed(1)};
         float shallow = 1.0 - smoothstep(.12, 1.8, depth);
         float pixel = max(length(dFdx(p)), length(dFdy(p)));
+        if (uSnow > .5) {
+          vec3 eye = normalize(cameraPosition - world);
+          float cloud = sin(dot(p, vec2(.31, .16))) * sin(dot(p, vec2(-.18, .35)));
+          vec3 normal = normalize(vec3(.013 * sin(p.x * .38 + p.y * .23), 1., .015 * cos(p.y * .47)));
+          vec3 ray = reflect(-eye, normal);
+          float facing = clamp(dot(normal, eye), 0., 1.);
+          vec3 reflection = mix(horizonFogColor(ray), skyBlue, smoothstep(-.05, .62, ray.y));
+          if (captured > 0.) {
+            vec4 clip = viewProjection * vec4(world + ray * 65., 1.);
+            vec2 uv = clip.xy / max(.001, clip.w) * .5 + .5;
+            vec2 edge = min(uv, 1. - uv);
+            float captureWeight = smoothstep(.02, .16, min(edge.x, edge.y)) * step(.001, clip.w);
+            reflection = mix(reflection, sceneReflection(clamp(uv, .02, .98), .72), captureWeight * .30);
+          }
+          float seam = abs(sin(dot(p, vec2(.46, .22)) + .6 * sin(p.y * .37)));
+          float fracture = (1. - smoothstep(.015, .076 + pixel * .2, seam)) *
+            smoothstep(.3, .84, cos(p.x * .22 - p.y * .17)) * (1. - smoothstep(.2, .9, pixel));
+          vec3 ice = mix(vec3(.34, .53, .66), vec3(.075, .16, .27), waterNight) * (1.0 + cloud * .18);
+          ice += fracture * mix(vec3(.11, .15, .17), vec3(.025, .041, .064), waterNight);
+          ice = mix(ice, reflection, .22 + .58 * pow(1. - facing, 3.0));
+          ice = mix(ice, mix(vec3(.71, .79, .85), vec3(.16, .23, .35), waterNight), shallow * .66);
+          vec3 halfRay = normalize(eye + normalize(uSunDir));
+          ice += vec3(.72, .80, .90) * pow(max(dot(normal, halfRay), 0.), 96.) * (.58 - waterNight * .34);
+          gl_FragColor = vec4(applyHorizonFog(ice, vFogWorldPos), 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          return;
+        }
         float crossing = .72 * sin(dot(p, vec2(.115,-.21)) + time*.52);
         float breeze = .70 + .29 * sin(dot(p, vec2(.086,.14)) - time*.83);
         vec2 slope = waveSlope(p, vec2(.78,.626), 1.67, 1.6, .061, crossing, pixel);

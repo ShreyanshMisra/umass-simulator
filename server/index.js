@@ -1,6 +1,9 @@
+import { createRoomSports } from './sports.js';
+import { SPORTS_ACK, SPORT_ACTION_BYTES, SPORTS_TICK_MS, decodeSportAction } from '../src/presence/protocol.js';
 import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { APPEARANCE_ACK, REACTIONS_ACK, REACTION_HI_BIT, BIKE_BIT, validAppearance, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
+import { createLectureLeaderboard } from './leaderboard.js';
 import { createStatsStore } from './stats.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -16,6 +19,7 @@ if (process.env.DATABASE_URL) {
 }
 const stats = createStatsStore({ db: statsDb });
 await stats.init();
+const lecture = await createLectureLeaderboard();
 
 function extractCountry(headers) {
   return (
@@ -60,6 +64,38 @@ const httpServer = createServer(async (req, res) => {
   }
 
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (url.pathname === '/api/leaderboard/lecture') {
+    const json = (status, body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method === 'GET') return json(200, lecture.snapshot());
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'GET, POST, OPTIONS');
+      return json(405, { error: 'Method not allowed.' });
+    }
+    const proxyIp = process.env.RENDER && req.headers['x-forwarded-for']?.split(',').at(-1)?.trim();
+    const ip = proxyIp || req.socket.remoteAddress || 'unknown';
+    if (!lecture.allowSubmission(ip)) {
+      res.setHeader('Retry-After', '60');
+      return json(429, { error: 'Try again in a minute.' });
+    }
+    let data;
+    try {
+      data = JSON.parse(await readBody(req, 1024));
+    } catch {
+      if (!res.destroyed) json(400, { error: 'Invalid submission.' });
+      return;
+    }
+    try {
+      const { status, body } = await lecture.submit(data);
+      return json(status, body);
+    } catch (error) {
+      console.error('[lecture] Could not save submission:', error);
+      return json(503, { error: 'Leaderboard unavailable.' });
+    }
+  }
+
   if (req.method === 'GET' && url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
       'X-Online': String(totalPeers), 'Access-Control-Expose-Headers': 'X-Online' });
@@ -119,19 +155,24 @@ server.on('connection', (socket, req) => {
   }
   let room = rooms.get(name);
   if (!room) {
-    room = { peers: new Map(), nextId: 0 };
+    room = { peers: new Map(), nextId: 0, sports: undefined };
     rooms.set(name, room);
   }
   const { peers } = room;
   if (peers.size === 64) return socket.close(1013);
-  while (peers.has(room.nextId)) room.nextId = (room.nextId + 1) % 256;
+  while (peers.has(room.nextId)) room.nextId = (room.nextId + 1) % 255;
   const id = room.nextId;
-  room.nextId = (id + 1) % 256;
+  room.nextId = (id + 1) % 255;
   const peer = { id, socket, pose: null, x: 0, z: 0, last: -Infinity, connected: performance.now(),
     outbound: Buffer.allocUnsafe(scratch.length), sending: false, hadPeers: false, appearance: ['1', '2'].includes(params.get('appearance') ?? ''), reactions: params.get('appearance') === '2' };
+  peer.sports = params.get('sports') === '1';
+  peer.sportSeen = [undefined, undefined];
+  peer.lastSport = -Infinity;
+  if (peer.sports) room.sports ??= createRoomSports();
   peers.set(id, peer);
   totalPeers++;
   if (peer.appearance) socket.send(peer.reactions ? REACTIONS_ACK : APPEARANCE_ACK);
+  if (peer.sports) socket.send(`${SPORTS_ACK}${id}`);
   stats.wsConnect(socket, params.get('v'));
 
   socket.on('error', () => socket.terminate());
@@ -142,13 +183,29 @@ server.on('connection', (socket, req) => {
     if (!peers.size) rooms.delete(name);
   });
   socket.on('message', (data, binary) => {
-    if (!binary || data.length !== POSE_BYTES || (peer.appearance ? !validAppearance(data[8]) || (!peer.reactions && data[8] & REACTION_HI_BIT) : data[8] > BIKE_BIT)) return socket.close(1003);
     const now = performance.now();
+    if (binary && data.length === SPORT_ACTION_BYTES && peer.sports) {
+      if (now - peer.lastSport < 70) return;
+      const message = decodeSportAction(new DataView(data.buffer, data.byteOffset, data.byteLength));
+      if (!message) return socket.close(1003);
+      peer.lastSport = now;
+      room.sports.action(peer, message, now);
+      return;
+    }
+    if (!binary || data.length !== POSE_BYTES || (peer.appearance ? !validAppearance(data[8]) || (!peer.reactions && data[8] & REACTION_HI_BIT) : data[8] > BIKE_BIT)) return socket.close(1003);
     if (now - peer.last < TICK_MS / 2) return;
+    const x = data.readInt16LE(0) / 10, z = data.readInt16LE(4) / 10;
+    const dt = (now - peer.last) / 1000;
+    const speed = Math.hypot(x - peer.x, z - peer.z) / dt;
+    peer.vx = peer.pose && speed <= 16 ? (x - peer.x) / dt : 0;
+    peer.vz = peer.pose && speed <= 16 ? (z - peer.z) / dt : 0;
     peer.last = now;
     peer.pose = data;
-    peer.x = data.readInt16LE(0) / 10;
-    peer.z = data.readInt16LE(4) / 10;
+    peer.x = x;
+    peer.z = z;
+    peer.y = data.readInt16LE(2) / 10;
+    peer.heading = data[6] * Math.PI * 2 / 256;
+    peer.flags = data[8];
   });
 });
 
@@ -203,13 +260,27 @@ setInterval(() => {
   for (const { peers } of rooms.values()) broadcast(peers, now);
 }, TICK_MS).unref();
 
+let lastSportTick = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastSportTick) / 1000);
+  lastSportTick = now;
+  for (const { peers, sports } of rooms.values()) sports?.tick(peers, now, dt, sendSports);
+}, SPORTS_TICK_MS).unref();
+
+function sendSports(peer, frame) {
+  if (peer.socket.readyState !== WebSocket.OPEN || peer.socket.bufferedAmount) return false;
+  peer.socket.send(frame);
+  return true;
+}
+
 setInterval(() => {
   stats.updatePeaks();
   void stats.flush();
 }, 15_000).unref();
 
 async function shutdown() {
-  await stats.flush(true);
+  await Promise.all([stats.flush(true), lecture.flush()]);
   stats.flushSync();
   process.exit(0);
 }

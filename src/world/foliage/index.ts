@@ -1,3 +1,4 @@
+import { WINTER_CANOPY_FRAGMENT, WINTER_CANOPY_VARYINGS, WINTER_CANOPY_VERTEX } from './winter-canopy';
 import {
   Color,
   DoubleSide,
@@ -12,7 +13,7 @@ import {
   TextureLoader,
   Vector3,
 } from 'three';
-import { patchHorizonFog } from '../../engine/horizon-fog';
+import { HORIZON_FOG_UNIFORMS, patchHorizonFog } from '../../engine/horizon-fog';
 import type { Point, Polygon } from '../geodata';
 import type { TerrainData } from '../load-terrain';
 import { autumnRandom, forestSites } from './placement';
@@ -44,7 +45,7 @@ export function createFoliage(
   material.onBeforeCompile = (s) => {
     s.uniforms.autumnTime = time;
     s.vertexShader =
-      'uniform float autumnTime; attribute float canopy;\n' +
+      WINTER_CANOPY_VARYINGS + 'uniform float autumnTime; attribute float canopy;\n' +
       s.vertexShader
         .replace(
           '#include <color_vertex>',
@@ -56,10 +57,15 @@ export function createFoliage(
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
+        ${WINTER_CANOPY_VERTEX}
         vec2 site=instanceMatrix[3].xz;
         transformed.x += canopy * position.y * .014 * sin(autumnTime*1.4 + dot(site,vec2(.061,.083)) + position.y*.17);
       `,
         );
+    s.fragmentShader = WINTER_CANOPY_VARYINGS + s.fragmentShader.replace(
+      '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+ ${WINTER_CANOPY_FRAGMENT}`,
+    );
   };
   patchHorizonFog(material);
   const allClearings = [...clearings, ...propClearings, ...SOUTHWEST_CHERRY_BLOSSOMS];
@@ -169,22 +175,47 @@ export function createFoliage(
     shader.uniforms.autumnTime = time;
     shader.uniforms.leafFocus = focus;
     shader.vertexShader =
-      'uniform float autumnTime; uniform vec3 leafFocus; attribute float leafSpecies; attribute float leafSize;\n' +
+      'uniform float uSnow, autumnTime; uniform vec3 leafFocus; attribute float leafSpecies; attribute float leafSize; varying vec2 vFlakeUv;\n' +
       shader.vertexShader
         .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv.x = (vMapUv.x + leafSpecies) * .25;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vFlakeUv = uv;
           vec3 seed = instanceMatrix[3].xyz;
-          float spin = seed.x + autumnTime * (1.0 + fract(seed.z) * 1.2);
-          float roll = seed.y * .4 + autumnTime * 1.9;
-          vec2 tilt = vec2(cos(roll), sin(roll)) * position.y;
-          transformed = vec3(cos(spin) * position.x - sin(spin) * tilt.y,
-                             tilt.x, sin(spin) * position.x + cos(spin) * tilt.y);
-          vec2 drift = vec2(autumnTime * .56 + sin(spin) * .64, cos(spin * .71) * .44);
-          vec2 delta = mod(seed.xz + drift - leafFocus.xz + 54., 108.) - 54.;
-          transformed *= leafSize * (1. - smoothstep(41., 54., length(delta)));
-          transformed += vec3(leafFocus.x + delta.x, leafFocus.y + mod(seed.y - autumnTime * .77, 16.),
-                              leafFocus.z + delta.y) - seed;
+          if (uSnow > .5) {
+            float flutter = seed.x + autumnTime * .48;
+            vec2 drift = vec2(autumnTime * .24 + sin(flutter) * .56, cos(flutter * .85) * .39);
+            vec2 delta = mod(seed.xz * (2.0 / 3.0) + drift - leafFocus.xz + 36., 72.) - 36.;
+            vec3 right = vec3(viewMatrix[0].x, viewMatrix[1].x, viewMatrix[2].x);
+            vec3 up = vec3(viewMatrix[0].y, viewMatrix[1].y, viewMatrix[2].y);
+            float scale = leafSize * .68 * (1. - smoothstep(29., 36., length(delta)));
+            transformed = (right * position.x + up * position.y) * scale
+              + vec3(leafFocus.x + delta.x, leafFocus.y + mod(seed.y - autumnTime * .40, 16.), leafFocus.z + delta.y) - seed;
+          } else {
+            float spin = seed.x + autumnTime * (1.0 + fract(seed.z) * 1.2);
+            float roll = seed.y * .4 + autumnTime * 1.9;
+            vec2 tilt = vec2(cos(roll), sin(roll)) * position.y;
+            transformed = vec3(cos(spin) * position.x - sin(spin) * tilt.y,
+                               tilt.x, sin(spin) * position.x + cos(spin) * tilt.y);
+            vec2 drift = vec2(autumnTime * .56 + sin(spin) * .64, cos(spin * .71) * .44);
+            vec2 delta = mod(seed.xz + drift - leafFocus.xz + 54., 108.) - 54.;
+            transformed *= leafSize * (1. - smoothstep(41., 54., length(delta)));
+            transformed += vec3(leafFocus.x + delta.x, leafFocus.y + mod(seed.y - autumnTime * .77, 16.),
+                                leafFocus.z + delta.y) - seed;
+          }
         `);
+    shader.fragmentShader = 'varying vec2 vFlakeUv;\n' + shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        if (uSnow > .5) {
+          vec2 p = vFlakeUv * 2. - 1.;
+          float r = length(p);
+          float rays = abs(sin(atan(p.y, p.x + .00001) * 3.)) * r;
+          float arms = 1. - smoothstep(.035, .17, rays);
+          float diameter = 1. - smoothstep(.57, .98, r);
+          diffuseColor = vec4(.94, .97, 1., max(arms * diameter, 1. - smoothstep(.12, .31, r)));
+        } else {
+          #include <map_fragment>
+        }`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(.17, .22, .30) * uSnow;');
   };
   leafMaterial.customProgramCacheKey = () => 'scanned-falling-leaves';
   patchHorizonFog(leafMaterial);
@@ -194,7 +225,7 @@ export function createFoliage(
   leafGeometry.setAttribute('leafSpecies', new InstancedBufferAttribute(variants, 1));
   leafGeometry.setAttribute('leafSize', new InstancedBufferAttribute(leafSizes, 1));
   const leaves = new InstancedMesh(leafGeometry, leafMaterial, leafCount);
-  leaves.name = 'Photographed falling maple and oak leaves';
+  leaves.name = 'Seasonal leaf and snow particles';
   leaves.frustumCulled = false;
   leaves.visible = false;
   pose.rotation.set(0, 0, 0);
@@ -224,7 +255,9 @@ export function createFoliage(
     update(seconds: number, target: Vector3, cameraPosition?: Vector3) {
       time.value = seconds;
       focus.value.copy(target);
-      tufts.update(target, cameraPosition);
+      const snow = HORIZON_FOG_UNIFORMS.uSnow.value > 0.5;
+      if (snow) tufts.mesh.visible = false;
+      else tufts.update(target, cameraPosition);
       const overview = Boolean(cameraPosition && cameraPosition.y - target.y > 75);
       detailedTrees.update(target, detail, overview);
       if (cameraPosition) {

@@ -4,6 +4,7 @@ import {
   SRGBColorSpace, TextureLoader, Vector2, type Vector3,
 } from 'three';
 import { patchHorizonFog } from '../../engine/horizon-fog';
+import modelUrl from './campus-trees.json?url';
 import type models from './campus-trees.json';
 import atlasUrl from './campus-leaves.webp';
 import normalsUrl from './campus-leaf-normals.webp';
@@ -40,7 +41,7 @@ function decodeTreeGeometry(data: (typeof models.near)[DetailedSpecies]): Buffer
   return geometry;
 }
 
-export function createDetailedTrees(
+function loadDetailedTrees(
   instances: Map<DetailedSpecies, TreeInstance[]>,
   ground: (x: number, z: number) => number,
   time: { value: number },
@@ -158,7 +159,12 @@ export function createDetailedTrees(
     previousX = NaN;
   }
 
-  const ready = Promise.all([import('./campus-trees.json'), colorReady, surfaceReady]).then(([{ default: data }, loaded, surfaceLoaded]) => {
+  const controller = new AbortController();
+  const modelData = fetch(modelUrl, { signal: controller.signal }).then(response => {
+    if (!response.ok) throw new Error(`Tree geometry HTTP ${response.status}`);
+    return response.json() as Promise<typeof models>;
+  });
+  const ready = Promise.all([modelData, colorReady, surfaceReady]).then(([data, loaded, surfaceLoaded]) => {
     if (disposed || !loaded) return;
     if (!surfaceLoaded) {
       material.normalMap = null;
@@ -195,7 +201,9 @@ export function createDetailedTrees(
       }
     }
     if (desiredEnabled) setApplied(true);
-  }).catch(error => console.warn('Campus tree assets could not load', error));
+  }).catch(error => {
+    if (!disposed) console.warn('Campus tree assets could not load', error);
+  });
   const matrix = new Matrix4();
   const pose = new Object3D();
   const color = new Color();
@@ -256,6 +264,8 @@ export function createDetailedTrees(
     },
     dispose() {
       disposed = true;
+      controller.abort();
+      setApplied(false);
       for (const { mesh } of batches) mesh.dispose();
       for (const geometry of geometryAssets) geometry.dispose();
       map.dispose();
@@ -264,5 +274,32 @@ export function createDetailedTrees(
       depth.dispose();
       group.clear();
     },
+  };
+}
+
+export function createDetailedTrees(...args: Parameters<typeof loadDetailedTrees>) {
+  const group = new Group();
+  let trees: ReturnType<typeof loadDetailedTrees> | undefined;
+  function release() {
+    if (!trees) return;
+    group.remove(trees.group);
+    trees.dispose();
+    trees = undefined;
+  }
+  return {
+    group,
+    get ready() { return trees?.ready ?? Promise.resolve(); },
+    setDetail(detail: number) {
+      if (detail < 1) release();
+      else if (!trees) {
+        trees = loadDetailedTrees(...args);
+        group.add(trees.group);
+      }
+    },
+    update(focus: Vector3, detail: number, overview: boolean) {
+      this.setDetail(detail);
+      trees?.update(focus, detail, overview);
+    },
+    dispose: release,
   };
 }

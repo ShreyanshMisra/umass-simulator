@@ -51,7 +51,7 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
     return {
       preset,
       maxPixels: 1_000_000,
-      maxDpr: mobile ? 1.5 : 1.0,
+      maxDpr: mobile ? 1.15 : 1.0,
       shadowSize: 1024,
       shadowStride: 3,
       reflections: false,
@@ -65,7 +65,7 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
     return {
       preset,
       maxPixels: mobile ? 1_650_000 : 2_300_000,
-      maxDpr: mobile ? 1.5 : 2.0,
+      maxDpr: mobile ? 1.35 : 2.0,
       shadowSize: mobile ? 1024 : 2048,
       shadowStride: 2,
       reflections: !mobile,

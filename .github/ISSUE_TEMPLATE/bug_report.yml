@@ -1,0 +1,56 @@
+name: Bug report
+description: Something broke, looks wrong, or runs badly
+labels: [bug]
+body:
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options:
+        - Safari (iPhone/iPad)
+        - Chrome (Android)
+        - Chrome (desktop)
+        - Safari (Mac)
+        - Firefox
+        - Instagram in-app browser
+        - TikTok / other in-app browser
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS
+      placeholder: iPhone 14, iOS 18.2 / MacBook Air M1, macOS 15
+    validations:
+      required: true
+  - type: dropdown
+    id: graphics
+    attributes:
+      label: Graphics preset (Menu > Graphics)
+      options: [Auto, Low, Medium, High, Extreme, Not sure]
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [PLAY (multiplayer), EXPLORE (solo)]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Spawn at the pond\n2. Press B to ride\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected vs. what happened
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshot, location link, or console errors
+      description: Use Map > Share Link to include the exact spot and time of day.

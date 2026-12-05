@@ -1,6 +1,8 @@
 # Private project notes
 *.[mM][dD]
 !/README.md
+!/CONTRIBUTING.md
+!/.github/**/*.md
 
 # Private reference packs and grading screenshots, including future formats
 docs/reference-photos/**

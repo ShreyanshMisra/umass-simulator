@@ -1,0 +1,36 @@
+name: Landmark request or improvement
+description: Add a missing building or fix details on an existing one
+labels: [landmark]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Building name
+      placeholder: Goessmann Laboratory
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Is it new or an existing landmark?
+      options: [New landmark, Improve an existing landmark]
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details to add or fix
+      description: Facade material, roof shape, signs, entrances, colors, anything recognizable from the street.
+    validations:
+      required: true
+  - type: textarea
+    id: photos
+    attributes:
+      label: Reference photos
+      description: Links or attachments. Photos you took yourself are best. Please do not paste copyrighted images.
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Want to build it?
+      options:
+        - label: I would like to build this myself (see CONTRIBUTING.md)

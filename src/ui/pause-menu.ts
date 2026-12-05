@@ -8,6 +8,10 @@ export interface PauseMenuActions {
   onSelectCharacter: (id: SelectableCharacterId) => void;
   onOpenMap: () => void;
   onRespawnPond: () => void;
+  onToggleView?: () => void;
+  onToggleRecord?: () => void;
+  onSnap?: () => void;
+  onInvite?: () => Promise<string>;
   onCycleTime: () => string | undefined;
   onSetQuality: (mode: QualityMode) => void;
   onToggleMute: () => boolean;
@@ -63,10 +67,23 @@ const CONTROLS: [string, string][] = [
   ['V', 'First / Third-Person View'],
   ['E', 'Beer · NPCs / Food · Sports · Lights · Sit'],
   ['F / Right-Click', 'Hold & Release to Throw Football / Shoot Puck'],
-  ['M', 'Campus Map, Viewpoints & Share Link'],
+  ['M', 'Campus Map, Passport & Share Link'],
+  ['1 / 2 / 3', 'Bike Bell · Wave · Cheers (Play mode)'],
   ['P', 'Save Postcard PNG Snapshot'],
   ['T / Q / N / R', 'Time · Quality · Audio · 9:16 Frame'],
   ['ESC', 'Open / Close Menu'],
+];
+
+const TOUCH_CONTROLS: [string, string][] = [
+  ['Left Thumb', 'Drag to Walk · Push Far to Sprint'],
+  ['Right Thumb', 'Drag to Look Around'],
+  ['Two Fingers', 'Pinch to Zoom Camera'],
+  ['Jump', 'Jump (2× = Double Jump w/ Cady)'],
+  ['Bike', 'Ride or Hop Off Bike'],
+  ['Action', 'Tap to Use · Hold to Throw'],
+  ['React', 'Bike Bell · Wave · Cheers (Play mode)'],
+  ['Map', 'Campus Map, Passport & Fast Travel'],
+  ['Menu', 'View · Time · Audio · 9:16 · Snap'],
 ];
 
 const GRAPHICS_PRESETS: readonly QualityMode[] = ['auto', 'low', 'medium', 'high', 'extreme'];
@@ -119,7 +136,12 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
           <button type="button" data-time></button>
           <button type="button" data-audio></button>
           <button type="button" data-pond>Respawn at Pond</button>
+          <button type="button" data-invite>Invite Friend</button>
+          <button type="button" data-touch-only data-view>Switch View</button>
+          <button type="button" data-touch-only data-record>9:16 Frame</button>
+          <button type="button" data-touch-only data-snap>Snap Postcard</button>
         </div>
+        <a class="pause-credit" data-touch-only href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
       </section>
     </div>`;
   container.append(dialog);
@@ -152,7 +174,10 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
     charGrid.append(btn);
   }
 
-  for (const [keys, label] of CONTROLS) {
+  const touch = matchMedia('(pointer: coarse)').matches;
+  if (!touch) for (const el of dialog.querySelectorAll('[data-touch-only]')) el.remove();
+  else dialog.querySelector('[data-close]')!.textContent = 'Resume';
+  for (const [keys, label] of touch ? TOUCH_CONTROLS : CONTROLS) {
     const row = document.createElement('div');
     row.className = 'controls-row';
     row.innerHTML = `<kbd>${keys}</kbd><span>${label}</span>`;
@@ -210,6 +235,21 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
   dialog.querySelector<HTMLButtonElement>('[data-pond]')!.onclick = () => {
     close();
     actions.onRespawnPond();
+  };
+  const closeThen = (fn?: () => void) => () => {
+    close();
+    fn?.();
+  };
+  dialog.querySelector<HTMLButtonElement>('[data-view]')?.addEventListener('click', closeThen(actions.onToggleView));
+  dialog.querySelector<HTMLButtonElement>('[data-record]')?.addEventListener('click', closeThen(actions.onToggleRecord));
+  dialog.querySelector<HTMLButtonElement>('[data-snap]')?.addEventListener('click', closeThen(actions.onSnap));
+  const inviteBtn = dialog.querySelector<HTMLButtonElement>('[data-invite]')!;
+  if (!actions.onInvite) inviteBtn.remove();
+  let inviteTimer: ReturnType<typeof setTimeout> | undefined;
+  inviteBtn.onclick = async () => {
+    inviteBtn.textContent = await actions.onInvite!();
+    clearTimeout(inviteTimer);
+    inviteTimer = setTimeout(() => { inviteBtn.textContent = 'Invite Friend'; }, 1800);
   };
   timeBtn.onclick = () => {
     actions.onCycleTime();

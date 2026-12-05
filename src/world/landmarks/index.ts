@@ -1,3 +1,4 @@
+import { landmarkRegions } from './regions';
 import { Group, Mesh, Vector3, type BufferGeometry, type Material, type Matrix4, type Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingGeometry } from '../buildings';
@@ -186,7 +187,8 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
     tall: boolean;
   }[] = [];
 
-  const jobs = zones.landmarks.map(async anchor => {
+  const placeholders = new Map<string, Mesh>();
+  for (const anchor of zones.landmarks) {
     const geometry = standIn(zones, anchor, ground);
     let placeholder: Mesh | undefined;
     if (geometry) {
@@ -194,7 +196,12 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
       placeholder.name = `${anchor.name} (stand-in)`;
       placeholder.castShadow = placeholder.receiveShadow = true;
       group.add(placeholder);
+      placeholders.set(anchor.id, placeholder);
     }
+  }
+
+  async function build(anchor: LandmarkAnchor) {
+    const placeholder = placeholders.get(anchor.id);
     const load = LANDMARK_MODULES[anchor.id];
     if (!load) return;
     try {
@@ -239,12 +246,16 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
         group.remove(placeholder);
         placeholder.geometry.dispose();
       }
-      onChange();
     } catch (error) {
       console.error(`Landmark ${anchor.id} failed to build; keeping its stand-in.`, error);
     }
-  });
-  onChange();
+  }
+
+  async function buildRegion(ids: readonly string[]) {
+    if (disposed) return;
+    await Promise.all(zones.landmarks.filter(anchor => ids.includes(anchor.id)).map(build));
+    if (!disposed) onChange();
+  }
 
   const cullDistSq = 1600 * 1600;
 
@@ -288,7 +299,13 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
           maxDistSq: (1600 + bounds.radius) ** 2, skylineCount });
       }
     }
-    onChange();
+  }
+
+  async function buildRegions() {
+    await buildRegion(landmarkRegions.core!);
+    await Promise.all(Object.entries(landmarkRegions).filter(([name]) => name !== 'core').map(([, ids]) => buildRegion(ids)));
+    batchChunks();
+    placeholders.clear();
   }
 
   return {
@@ -305,7 +322,7 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
         if (entry.model instanceof Mesh) entry.model.geometry.setDrawRange(0, near ? Infinity : entry.skylineCount);
       }
     },
-    ready: Promise.all(jobs).then(batchChunks),
+    ready: buildRegions(),
     dispose() {
       disposed = true;
       group.traverse(object => { if (object instanceof Mesh) object.geometry.dispose(); });

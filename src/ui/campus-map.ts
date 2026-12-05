@@ -88,17 +88,20 @@ export function createCampusMap(
   data: TerrainData,
   discovered: ReadonlySet<string>,
   onTravel?: (target: MapTravelTarget) => void,
+  onInvite?: () => Promise<string>,
   onShareLink?: (nearestId: string) => string,
 ) {
   const dialog = document.createElement('dialog');
   dialog.className = 'campus-map';
   dialog.setAttribute('aria-label', 'Campus and downtown map');
-  dialog.innerHTML = `<header><h2>Amherst field map</h2><div class="map-header-actions"><button type="button" data-share title="Copy shareable link to your current spot &amp; time">Share Link</button><button type="button" data-close aria-label="Close map">Close ×</button></div></header>
-    <nav aria-label="Map sheets"><button type="button" data-sheet="campus">UMass campus</button><button type="button" data-sheet="downtown">Downtown Amherst</button></nav>
+  dialog.innerHTML = `<header><h2>Amherst field map</h2><div class="map-header-actions"><button type="button" data-invite>Invite Friend</button><button type="button" data-share title="Copy shareable link to your current spot &amp; time">Share Link</button><button type="button" data-close aria-label="Close map">Close ×</button></div></header>
+    <nav aria-label="Map sheets"><button type="button" data-sheet="campus">UMass campus</button><button type="button" data-sheet="downtown">Downtown</button><button type="button" data-tab="passport">Passport</button></nav>
+    <section class="map-passport" hidden aria-label="Campus Passport"><h3></h3><div class="passport-stamps"></div></section>
+    <div class="map-quick" role="group" aria-label="Quick fast travel"></div>
     <div class="map-frame"><canvas role="img"></canvas><i class="map-player" aria-hidden="true"></i>
     <span class="map-north" aria-label="North is up">▲<br>N</span></div>
-    <footer><span><i class="key-player"></i>You</span><span><i class="key-seen"></i>Discovered</span><span><i class="key-unseen"></i>Unexplored</span><span><i class="key-fire"></i>Pond fire</span><span class="map-travel-hint">Click a label to fast travel</span></footer>
-    <small>© OpenStreetMap contributors</small>`;
+    <footer><span><i class="key-player"></i>You</span><span><i class="key-seen"></i>Discovered</span><span><i class="key-unseen"></i>Unexplored</span><span><i class="key-fire"></i>Pond fire</span><span class="map-travel-hint">Tap a label to fast travel</span></footer>
+    <small><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></small>`;
   container.append(dialog);
   const canvas = dialog.querySelector('canvas')!;
   const frame = dialog.querySelector<HTMLElement>('.map-frame')!;
@@ -220,41 +223,152 @@ export function createCampusMap(
     const hit = pickTarget(event.clientX, event.clientY);
     if (hit) onTravel({ id: hit.id, name: hit.name, anchor: hit.anchor });
   });
-  canvas.addEventListener('wheel', event => {
-    if (event.ctrlKey || !event.deltaY) return;
-    event.preventDefault();
+  function scheduleDraw() {
+    if (!wheelFrame) wheelFrame = requestAnimationFrame(() => { wheelFrame = 0; draw(); });
+  }
+  function clampShift(value: number, size: number) {
+    const limit = size * (zoom - 1) / 2;
+    return Math.max(-limit, Math.min(limit, value));
+  }
+  function zoomAt(target: number, clientX: number, clientY: number) {
     const rect = canvas.getBoundingClientRect();
-    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
-    const next = Math.max(1, Math.min(6, zoom * Math.exp(-event.deltaY * unit * 0.002)));
+    const next = Math.max(1, Math.min(6, target));
     const ratio = next / zoom;
     const offset = (shift: number, cursor: number, size: number) => {
       const limit = size * (next - 1) / 2;
       return Math.max(-limit, Math.min(limit, shift * ratio + (cursor - size / 2) * (1 - ratio)));
     };
-    shiftX = offset(shiftX, event.clientX - rect.left, rect.width);
-    shiftY = offset(shiftY, event.clientY - rect.top, rect.height);
+    shiftX = offset(shiftX, clientX - rect.left, rect.width);
+    shiftY = offset(shiftY, clientY - rect.top, rect.height);
     zoom = next;
-    if (!wheelFrame) wheelFrame = requestAnimationFrame(() => { wheelFrame = 0; draw(); });
+    scheduleDraw();
+  }
+  canvas.addEventListener('wheel', event => {
+    if (event.ctrlKey || !event.deltaY) return;
+    event.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
+    zoomAt(zoom * Math.exp(-event.deltaY * unit * 0.002), event.clientX, event.clientY);
   }, { passive: false });
+  // Touch: one finger drags the map, two fingers pinch-zoom. A drag suppresses the travel tap.
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinchSpan = 0, dragged = 0;
+  const span = () => {
+    const [a, b] = [...pointers.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
+  canvas.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse') return;
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* gone */ }
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1) dragged = 0;
+    pinchSpan = span();
+  });
+  canvas.addEventListener('pointermove', event => {
+    const prev = pointers.get(event.pointerId);
+    if (!prev) return;
+    const dx = event.clientX - prev.x, dy = event.clientY - prev.y;
+    prev.x = event.clientX; prev.y = event.clientY;
+    dragged += Math.hypot(dx, dy);
+    if (pointers.size >= 2) {
+      const next = span();
+      const [a, b] = [...pointers.values()];
+      if (pinchSpan > 0 && next > 0) zoomAt(zoom * (next / pinchSpan), (a!.x + b!.x) / 2, (a!.y + b!.y) / 2);
+      pinchSpan = next;
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    shiftX = clampShift(shiftX + dx, rect.width);
+    shiftY = clampShift(shiftY + dy, rect.height);
+    scheduleDraw();
+  });
+  for (const type of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(type, event => {
+    pointers.delete(event.pointerId);
+    pinchSpan = span();
+  });
+  canvas.addEventListener('click', event => {
+    if (dragged > 8) { event.stopImmediatePropagation(); dragged = 0; }
+  }, { capture: true });
+  const QUICK: [string, string][] = [
+    ['campus-pond', 'Pond'], ['du-bois-overlook', 'Du Bois 26F'], ['mcguirk-stadium', 'McGuirk'],
+    ['garber-field', 'Garber'], ['southwest', 'Southwest'], ['orchard-hill', 'O-Hill'],
+    ['the-spoke', 'The Spoke'], ['antonios', "Antonio's"],
+  ];
+  const quick = dialog.querySelector<HTMLElement>('.map-quick')!;
+  if (!onTravel) quick.hidden = true;
+  for (const [id, label] of QUICK) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.onclick = () => {
+      layers ??= prepare(data);
+      const place = layers.places.find(p => p.id === id);
+      if (place) onTravel?.({ id: place.id, name: place.name, anchor: place.anchor });
+    };
+    quick.append(button);
+  }
+  // Campus Passport: progress + 10 iconic stamps, all derived from discovered zones.
+  const STAMPS: [string, string][] = [
+    ['campus-pond', 'Campus Pond'], ['du-bois', 'Du Bois Library'], ['old-chapel', 'Old Chapel'],
+    ['sam-minuteman-statue', 'Sam the Minuteman'], ['mcguirk-stadium', 'McGuirk Stadium'], ['garber-field', 'Garber Field'],
+    ['southwest', 'Southwest'], ['orchard-hill', 'Orchard Hill'], ['the-spoke', 'The Spoke'], ['antonios', "Antonio's Pizza"],
+  ];
+  const passport = dialog.querySelector<HTMLElement>('.map-passport')!;
+  const passportTab = dialog.querySelector<HTMLButtonElement>('[data-tab="passport"]')!;
+  const legend = dialog.querySelector<HTMLElement>('footer')!;
+  const total = data.zones.discoveryZones.length;
+  function drawPassport() {
+    passport.querySelector('h3')!.textContent = `${data.zones.discoveryZones.filter(z => discovered.has(z.id)).length} / ${total} SPOTS`;
+    passport.querySelector('.passport-stamps')!.replaceChildren(...STAMPS.map(([id, name]) => {
+      const stamp = document.createElement('div');
+      const got = discovered.has(id);
+      stamp.className = got ? 'stamp got' : 'stamp';
+      stamp.innerHTML = `<b>${got ? 'UMASS' : '?'}</b><span></span>`;
+      stamp.querySelector('span')!.textContent = name;
+      stamp.setAttribute('aria-label', `${name}, ${got ? 'stamped' : 'not yet visited'}`);
+      return stamp;
+    }));
+  }
+  function showPassport(on: boolean) {
+    passport.hidden = !on;
+    frame.hidden = legend.hidden = on;
+    quick.hidden = on || !onTravel;
+    passportTab.setAttribute('aria-pressed', String(on));
+    if (on) {
+      drawPassport();
+      for (const button of buttons) button.setAttribute('aria-pressed', 'false');
+    }
+  }
+  passportTab.onclick = () => showPassport(true);
+  function nearestPlaceId() {
+    layers ??= prepare(data);
+    let nearestId = 'campus-pond', bestSq = Infinity;
+    for (const p of layers.places) {
+      const d = (p.anchor[0] - x) ** 2 + (p.anchor[1] - z) ** 2;
+      if (d < bestSq) { bestSq = d; nearestId = p.id; }
+    }
+    return nearestId;
+  }
+  const inviteBtn = dialog.querySelector<HTMLButtonElement>('[data-invite]')!;
+  if (!onInvite) inviteBtn.remove();
+  let inviteTimer: ReturnType<typeof setTimeout> | undefined;
+  inviteBtn.onclick = async () => {
+    inviteBtn.textContent = await onInvite!();
+    clearTimeout(inviteTimer);
+    inviteTimer = setTimeout(() => { inviteBtn.textContent = 'Invite Friend'; }, 1800);
+  };
   function resetZoom() { zoom = 1; shiftX = shiftY = 0; }
-  for (const button of buttons) button.onclick = () => { sheet = button.dataset.sheet as Sheet; resetZoom(); draw(); };
+  for (const button of buttons) button.onclick = () => { showPassport(false); sheet = button.dataset.sheet as Sheet; resetZoom(); draw(); };
   function toggle() {
     if (dialog.open) dialog.close();
-    else { resetZoom(); sheet = sheetAt(x, z); dialog.showModal(); draw(); }
+    else { resetZoom(); sheet = sheetAt(x, z); showPassport(false); dialog.showModal(); draw(); }
   }
   dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = toggle;
   const shareBtn = dialog.querySelector<HTMLButtonElement>('[data-share]')!;
   let shareTimer: ReturnType<typeof setTimeout> | undefined;
   shareBtn.onclick = () => {
     if (!onShareLink) return;
-    layers ??= prepare(data);
-    let nearestId = 'campus-pond';
-    let bestSq = Infinity;
-    for (const p of layers.places) {
-      const [ax, az] = p.anchor;
-      const d = (ax - x) ** 2 + (az - z) ** 2;
-      if (d < bestSq) { bestSq = d; nearestId = p.id; }
-    }
+    const nearestId = nearestPlaceId();
     const url = onShareLink(nearestId);
     void navigator.clipboard?.writeText(url).catch(() => undefined);
     shareBtn.textContent = 'Copied!';
@@ -266,6 +380,7 @@ export function createCampusMap(
   return {
     toggle,
     get open() { return dialog.open; },
+    nearestPlaceId,
     update(nextX: number, nextZ: number, nextHeading: number) {
       const moved = nextX !== x || nextZ !== z || nextHeading !== heading;
       x = nextX; z = nextZ; heading = nextHeading;
@@ -273,6 +388,6 @@ export function createCampusMap(
       if (drawnCount !== discovered.size) draw();
       else if (moved) moveArrow();
     },
-    dispose() { cancelAnimationFrame(wheelFrame); clearTimeout(shareTimer); resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
+    dispose() { cancelAnimationFrame(wheelFrame); clearTimeout(shareTimer); clearTimeout(inviteTimer); resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
   };
 }

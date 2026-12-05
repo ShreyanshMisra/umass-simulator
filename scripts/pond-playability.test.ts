@@ -168,7 +168,7 @@ test('presence protocol and remote avatars sync swimming and Makar pond ice visi
     const base = (i << 1) | BIKE_BIT | SEATED_BIT;
     assert.equal(validAppearance(base | SWIM_BIT), true);
     assert.equal(validAppearance(base | ICE_BIT), true);
-    assert.equal(validAppearance(base | 128), false);
+    assert.equal(validAppearance(base | 128), true); // bit 7 = high reaction bit
   }
 
   const scene = new Scene();

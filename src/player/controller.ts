@@ -8,6 +8,7 @@ import { SpatialHash } from './collision';
 import type { LandmarkPhysics } from './landmark-physics';
 import { drunkEffects } from './drunk';
 import { createPlayerTrail } from './effects-trail';
+import { createTouchControls } from './touch-controls';
 import { bikeAcceleration } from './bike-physics';
 import { createPlayerState, type CharacterId, type SelectableCharacterId } from './index';
 
@@ -135,35 +136,14 @@ export function createController(
     };
   let overlookDeck: OverlookDeck | undefined;
   state.heading = yaw;
-  let orbit = -1,
-    stick = -1,
-    startX = 0,
-    startY = 0,
-    touchX = 0,
-    touchY = 0,
-    lastX = 0,
-    lastY = 0;
-
-  // Floating left-half virtual thumbstick for mobile touch controls (no DOM in Node tests).
-  let stickEl: HTMLDivElement | undefined;
-  let stickKnob: HTMLElement | undefined;
-  if (typeof document !== 'undefined' && canvas.parentElement) {
-    stickEl = document.createElement('div');
-    stickEl.className = 'touch-stick';
-    stickEl.hidden = true;
-    const knob = document.createElement('i');
-    stickKnob = knob;
-    stickEl.append(knob);
-    canvas.parentElement.append(stickEl);
-  }
-  function updateStickVisual(active: boolean, cx = 0, cy = 0) {
-    if (!stickEl || !stickKnob) return;
-    stickEl.hidden = !active;
-    if (!active) return;
-    stickEl.style.left = `${startX}px`;
-    stickEl.style.top = `${startY}px`;
-    stickKnob.style.transform = `translate(${cx - startX}px, ${cy - startY}px)`;
-  }
+  const touch = createTouchControls(canvas, {
+    inputPaused,
+    onOrbit(dx, dy) {
+      yaw += dx * 0.005;
+      pitch = MathUtils.clamp(pitch + dy * 0.004, -0.28, 1);
+      lastOrbitAt = clock;
+    },
+  });
 
   let seatApproach: Point | undefined;
   function stand() {
@@ -230,9 +210,7 @@ export function createController(
   function reset() {
     keys.clear();
     tapSprint = false;
-    orbit = stick = -1;
-    touchX = touchY = 0;
-    updateStickVisual(false);
+    touch.reset();
   }
   window.addEventListener('blur', reset, options);
   window.addEventListener(
@@ -277,60 +255,6 @@ export function createController(
     (e) => {
       keys.delete(e.code);
       if (!keys.has('KeyW') && !keys.has('ArrowUp')) tapSprint = false;
-    },
-    options,
-  );
-  canvas.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (inputPaused() || e.button !== 0) return;
-      canvas.focus();
-      canvas.setPointerCapture(e.pointerId);
-      if (e.pointerType === 'touch' && e.offsetX < canvas.clientWidth / 2) {
-        stick = e.pointerId;
-        startX = e.clientX;
-        startY = e.clientY;
-        updateStickVisual(true, e.clientX, e.clientY);
-      } else {
-        orbit = e.pointerId;
-        lastX = e.clientX;
-        lastY = e.clientY;
-      }
-    },
-    options,
-  );
-  canvas.addEventListener(
-    'pointermove',
-    (e) => {
-      if (e.pointerId === stick) {
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        const dist = Math.hypot(dx, dy);
-        const cap = 54;
-        const k = dist > cap ? cap / dist : 1;
-        touchX = MathUtils.clamp(dx / cap, -1, 1);
-        touchY = MathUtils.clamp(-dy / cap, -1, 1);
-        updateStickVisual(true, startX + dx * k, startY + dy * k);
-      }
-      if (e.pointerId === orbit) {
-        yaw += (e.clientX - lastX) * 0.005;
-        pitch = MathUtils.clamp(pitch + (e.clientY - lastY) * 0.004, -0.28, 1);
-        lastX = e.clientX;
-        lastY = e.clientY;
-        lastOrbitAt = clock;
-      }
-    },
-    options,
-  );
-  canvas.addEventListener(
-    'lostpointercapture',
-    (e) => {
-      if (e.pointerId === stick) {
-        stick = -1;
-        touchX = touchY = 0;
-        updateStickVisual(false);
-      }
-      if (e.pointerId === orbit) orbit = -1;
     },
     options,
   );
@@ -416,10 +340,11 @@ export function createController(
     const transformSpin = transformClock > 0 ? (1 - transformNorm) * Math.PI * 2 : 0;
     const transformPop = transformClock > 0 ? Math.sin(Math.PI * transformNorm) : 0;
     const fx = drunkEffects(state.drunkLevel);
+    const [touchX, touchY] = touch.axes;
     const rawForward = frozen ? 0 : MathUtils.clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + touchY, -1, 1);
     const rawSide = frozen ? 0 : MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + touchX, -1, 1);
     if (state.seated && (rawForward || rawSide)) stand();
-    const touchSprint = stick >= 0 && Math.hypot(touchX, touchY) > 0.78 && touchY > 0.15;
+    const touchSprint = touch.sprint;
     const sprinting = !frozen && (held('ShiftLeft', 'ShiftRight') > 0 || (tapSprint && rawForward > 0.1) || touchSprint);
     // Drunk input slop: controls answer late.
     const respond = fx.lag > 0 ? 1 - Math.exp(-dt / fx.lag) : 1;
@@ -662,7 +587,7 @@ export function createController(
     });
 
     // Gentle camera auto-follow behind moving player when not actively orbiting.
-    if (orbit < 0 && clock - lastOrbitAt > 1.4 && (bike ? speed > 1.5 : forward > 0.3 && Math.abs(side) < 0.25)) {
+    if (!touch.orbiting && clock - lastOrbitAt > 1.4 && (bike ? speed > 1.5 : forward > 0.3 && Math.abs(side) < 0.25)) {
       const yawDiff = Math.atan2(Math.sin(state.heading - yaw), Math.cos(state.heading - yaw));
       yaw += yawDiff * (1 - Math.exp(-(bike ? 2.3 : 1.1) * dt));
     }
@@ -687,7 +612,7 @@ export function createController(
       look.copy(follow);
       // Slightly higher look-at target frames the smaller student gently closer to the bottom edge.
       look.y += state.seated ? 1.04 : 1.44;
-      const boom = bike ? 5.2 : 4.2;
+      const boom = (bike ? 5.2 : 4.2) * touch.boom;
       const bx = -Math.sin(yaw) * boom * Math.cos(pitch),
         bz = Math.cos(yaw) * boom * Math.cos(pitch);
       let hit = overlookDeck ? { t: 1 } : (fallbackObstacles ?? baseObstacles).hit(pos.x, pos.z, bx, bz, 0.18);
@@ -782,7 +707,7 @@ export function createController(
     hop,
     dispose() {
       events.abort();
-      stickEl?.remove();
+      touch.dispose();
       avatar.dispose();
       trail.dispose();
     },

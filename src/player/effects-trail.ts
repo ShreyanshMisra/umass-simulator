@@ -16,6 +16,7 @@ interface Particle {
   sy: number;
   sz: number;
   color: Color;
+  floats?: boolean;
 }
 
 const POOL_SIZE = 128;
@@ -58,13 +59,15 @@ export function createPlayerTrail() {
   let iceTimer = 0;
   let pondWakeTimer = 0;
   let rippleTimer = 0;
+  let smokeTimer = 0;
+  const smokeColor = new Color('#bec4b5');
   let sideFlip = 1;
   const pose = new Object3D();
 
   function spawn(init: Omit<Particle, 'active' | 'age'>) {
     const p = pool[cursor]!;
     cursor = (cursor + 1) % POOL_SIZE;
-    Object.assign(p, init, { active: true, age: 0 });
+    Object.assign(p, init, { active: true, age: 0, floats: init.floats ?? false });
   }
 
   function emitIceStep(dt: number, x: number, y: number, z: number, heading: number, speed: number) {
@@ -206,7 +209,7 @@ export function createPlayerTrail() {
     }
   }
 
-  function emitCelebrationBurst(x: number, y: number, z: number, kind: 'football' | 'hockey') {
+  function emitCelebrationBurst(x: number, y: number, z: number, kind: 'football' | 'hockey' | 'basketball') {
     const palette = kind === 'hockey' ? HOCKEY_CELEBRATE_COLORS : BURST_COLORS;
     for (let i = 0; i < 36; i++) {
       const a = (i / 36) * Math.PI * 2 + (i % 3) * 0.18;
@@ -250,6 +253,16 @@ export function createPlayerTrail() {
     }
   }
 
+  function emitJointSmoke(dt: number, x: number, y: number, z: number) {
+    smokeTimer += dt;
+    if (smokeTimer < 0.13) return;
+    smokeTimer = 0;
+    spawn({
+      life: 0.82, x, y, z, vx: Math.sin(cursor) * 0.048, vy: 0.31, vz: Math.cos(cursor) * 0.042,
+      yaw: cursor * 0.7, sx: 0.028, sy: 0.042, sz: 0.024, color: smokeColor, floats: true,
+    });
+  }
+
   function update(dt: number) {
     let n = 0;
     for (const p of pool) {
@@ -263,7 +276,7 @@ export function createPlayerTrail() {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      if (p.vy > 0 || p.sy > 0.04) p.vy -= 4.2 * dt;
+      if (!p.floats && (p.vy > 0 || p.sy > 0.04)) p.vy -= 4.2 * dt;
       pose.position.set(p.x, p.y, p.z);
       pose.rotation.set(0, p.yaw, 0);
       pose.scale.set(p.sx * k, p.sy * k, p.sz * (0.4 + 0.6 * k));
@@ -285,6 +298,7 @@ export function createPlayerTrail() {
     emitSuitBurst,
     emitCelebrationBurst,
     emitLobsterSplat,
+    emitJointSmoke,
     update,
     dispose() {
       mesh.dispose();

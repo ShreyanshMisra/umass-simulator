@@ -67,22 +67,6 @@ function createLampGeometry(): BufferGeometry {
   ]);
 }
 
-function createBusGeometry(): BufferGeometry {
-  return mergeColored([
-    // PVTA 40ft standard transit coach: white body, UMass maroon skirt, navy stripe, tinted windows, front bike rack
-    [new BoxGeometry(2.55, 1.35, 11.4), 0, 1.95, 0, '#f3f2ed'],
-    [new BoxGeometry(2.57, 0.72, 11.42), 0, 0.92, 0, '#8a1c22'],
-    [new BoxGeometry(2.58, 0.26, 11.44), 0, 1.36, 0, '#1f3c7c'],
-    [new BoxGeometry(2.59, 0.95, 9.6), 0, 2.02, -0.35, '#202d38'],
-    [new BoxGeometry(2.42, 1.05, 0.12), 0, 1.95, 5.72, '#1d2b36'],
-    [new BoxGeometry(1.9, 0.26, 0.14), 0, 2.75, 5.72, '#ffae34', 0.85],
-    [new BoxGeometry(1.8, 0.24, 3.4), 0, 2.74, -0.5, '#d6d4cc'],
-    [new BoxGeometry(1.7, 0.35, 0.45), 0, 0.75, 5.95, '#9ea4ac'],
-    [new CylinderGeometry(0.5, 0.5, 2.66, 10), 0, 0.5, 3.3, '#22252a'],
-    [new CylinderGeometry(0.5, 0.5, 2.66, 10), 0, 0.5, -3.5, '#22252a'],
-  ]);
-}
-
 function createBenchGeometry(): BufferGeometry {
   return mergeColored([
     [new BoxGeometry(1.65, 0.06, 0.44), 0, 0.44, 0, '#8a5938'],
@@ -240,15 +224,10 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
     return mesh;
   }
 
-  const busPos: [number, number, number][] = [
-    [118, 334, -1.87], [608, 822, -0.05], [557, 1198, 0.02], [-470, -74, -2.84], [-110, 405, 1.52],
-  ].filter(([x, z]) => isClear(x!, z!)) as [number, number, number][];
-
   const meshes = [
     buildBatch('Campus lampposts', createLampGeometry(), lampPos, 0, true),
     buildBatch('Campus benches', createBenchGeometry(), benchPos, 0, true),
     buildBatch('Bike racks', createBikeRackGeometry(), rackPos, 0, true),
-    buildBatch('PVTA transit buses', createBusGeometry(), busPos, 0, true),
   ];
 
   // Conversational pairs on Haigis Mall and the open grass bowl at Orchard Hill.

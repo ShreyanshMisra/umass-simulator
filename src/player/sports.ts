@@ -1,3 +1,10 @@
+import type { LiveSports, SportSnapshot } from '../presence/live-sports';
+import {
+  CLAIM_SPORT, FOOTBALL, LAUNCH_SPORT, POND_GOALS, PUCK, QB_PASS, SPORT_GOAL,
+  SPORT_HELD, SPORT_LOOSE, SPORT_MOVING, SPORT_TOUCHDOWN, inSportZone,
+} from '../presence/protocol.js';
+import { createQuarterback, createQuarterbackPass, type QuarterbackCue } from './quarterback';
+import { createBasketball } from './basketball';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -22,10 +29,10 @@ import type { createController } from './controller';
 type Controller = ReturnType<typeof createController>;
 
 export interface SportsPrompt {
-  holdToCharge?: boolean;
   action: string;
   detail: string;
   availableWithBeer?: boolean;
+  accent?: 'catch';
   progress?: number;
   trigger: () => void;
 }
@@ -41,6 +48,7 @@ interface ThrownBall {
   active: boolean;
   resting: boolean;
   spiked: boolean;
+  pass: ReturnType<typeof createQuarterbackPass> | undefined;
   x: number;
   y: number;
   z: number;
@@ -231,6 +239,11 @@ export function createSportsInteractions(
   inputPaused: () => boolean,
   mcguirkAnchor?: LandmarkAnchor,
   extraImpactCheck?: (x: number, y: number, z: number) => boolean,
+  onMcGuirkThrow?: () => void,
+  onEatLobster?: () => void,
+  basketballCourt?: LandmarkAnchor,
+  onBasket?: (points: 2 | 3) => void,
+  getLiveSports?: () => LiveSports | undefined,
 ) {
   const group = new Group();
   group.name = 'Campus Sports';
@@ -265,7 +278,7 @@ export function createSportsInteractions(
   // 2. Thrown football pool + ground shadow ring pool
   const ballGeo = createFootballGeometry();
   const ballMat = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
-  const ballMesh = new InstancedMesh(ballGeo, ballMat, MAX_BALLS);
+  const ballMesh = new InstancedMesh(ballGeo, ballMat, MAX_BALLS + 2);
   ballMesh.castShadow = false;
   ballMesh.receiveShadow = false;
   ballMesh.frustumCulled = false;
@@ -275,7 +288,7 @@ export function createSportsInteractions(
   const ringGeo = new RingGeometry(0.28, 0.44, 16);
   ringGeo.rotateX(-Math.PI / 2);
   const ringMat = new MeshBasicMaterial({ color: '#ffde21', transparent: true, opacity: 0.7, depthWrite: false });
-  const ringMesh = new InstancedMesh(ringGeo, ringMat, MAX_BALLS);
+  const ringMesh = new InstancedMesh(ringGeo, ringMat, MAX_BALLS + 1);
   ringMesh.castShadow = false;
   ringMesh.receiveShadow = false;
   ringMesh.frustumCulled = false;
@@ -283,8 +296,8 @@ export function createSportsInteractions(
   ringMesh.visible = false;
   group.add(ballMesh, ringMesh);
 
-  const balls: ThrownBall[] = Array.from({ length: MAX_BALLS }, () => ({
-    active: false, resting: false, spiked: false,
+  const balls: ThrownBall[] = Array.from({ length: MAX_BALLS + 1 }, () => ({
+    active: false, resting: false, spiked: false, pass: undefined,
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
     age: 0, restAge: 0, spin: 0, bounces: 0,
   }));
@@ -322,11 +335,8 @@ export function createSportsInteractions(
   lampMesh.frustumCulled = false;
   lampMesh.visible = false;
 
-  const goalSpecs: [number, number, number, number, number][] = [
-    [-10, -115, 1, 0, Math.PI / 2],
-    [36, -115, -1, 0, -Math.PI / 2],
-  ];
-  for (const [gx, gz, fx, fz, yaw] of goalSpecs) {
+  for (const [gx, gz, fx] of POND_GOALS) {
+    const fz = 0, yaw = fx * Math.PI / 2;
     const wy = player.waterLevelAt(gx, gz);
     if (wy !== undefined) pondGoals.push({ x: gx, y: wy, z: gz, fx, fz, yaw, flash: 0 });
   }
@@ -336,7 +346,7 @@ export function createSportsInteractions(
   // 4. Sliding hockey puck pool
   const puckGeo = new CylinderGeometry(0.085, 0.085, 0.036, 12);
   const puckMat = patchHorizonFog(new MeshLambertMaterial({ color: '#15171a' }));
-  const puckMesh = new InstancedMesh(puckGeo, puckMat, MAX_PUCKS);
+  const puckMesh = new InstancedMesh(puckGeo, puckMat, MAX_PUCKS + 1);
   puckMesh.castShadow = false;
   puckMesh.receiveShadow = false;
   puckMesh.frustumCulled = false;
@@ -350,7 +360,8 @@ export function createSportsInteractions(
   let puckCursor = 0;
 
   // Interaction & charge state
-  let charging: 'football' | 'lobster' | 'hockey' | undefined;
+  let charging: 'football' | 'lobster' | 'hockey' | 'basketball' | undefined;
+  let basketballRelease = -1;
   let chargeAmount = 0;
   let throwRelease = -1;
   let shotRelease = -1;
@@ -360,12 +371,115 @@ export function createSportsInteractions(
   let goalPop = 0;
   let celebrateBanner: { text: string; detail: string; ttl: number } | undefined;
 
+  const basketball = basketballCourt && createBasketball(basketballCourt, ground, (points, x, y, z) => {
+    player.celebrate(x, y, z, 'basketball');
+    player.celebrate(player.pos.x, player.pos.y, player.pos.z, 'basketball');
+    audio.playCelebration('basketball');
+    celebrateBanner = { text: `+${points}`, detail: 'Southwest Basketball', ttl: 2.3 };
+    onBasket?.(points);
+  });
+  if (basketball) group.add(basketball.mesh);
+
+  function grabBasketball() {
+    if (!player.state.onBasketballCourt || player.state.mode !== 'walk' || player.state.seated ||
+        !basketball?.nearRack(player.pos.x, player.pos.y, player.pos.z)) return;
+    player.state.hasFootball = player.state.hasLobster = false;
+    player.state.hasBasketball = true;
+    audio.playGrabBeer();
+  }
+
   const poseObj = new Object3D();
   const ringObj = new Object3D();
 
+  const onHockeyIce = () => player.state.onPondIce && player.state.character === 'makar';
+  let live: LiveSports | undefined;
+  let sharedFootball: SportSnapshot | undefined;
+  let sharedPuck: SportSnapshot | undefined;
+  const owns = (item?: SportSnapshot) => Boolean(item?.phase === SPORT_HELD && item.owner === live?.slot);
+  function sharedCatch(kind: number, item?: SportSnapshot) {
+    if (!live || !item || item.phase !== SPORT_MOVING || item.event || inputPaused() || player.state.seated) return false;
+    if (kind === FOOTBALL && (!player.state.onFootballField || item.vy >= 3.8 ||
+      Math.abs(item.y - (player.pos.y + 1.2)) > 3.3)) return false;
+    if (kind === PUCK && !onHockeyIce()) return false;
+    return Math.hypot(item.x - player.pos.x, item.z - player.pos.z) < (kind === FOOTBALL ? 3.6 : 2.3);
+  }
+  function sharedPickup(kind: number, item?: SportSnapshot) {
+    if (player.state.mode === 'bike' || player.state.swimming || player.state.seated) return false;
+    if (kind === FOOTBALL ? !player.state.onFootballField : !onHockeyIce()) return false;
+    if (!item) return kind === PUCK || Boolean(nearestCart());
+    return item.phase === SPORT_LOOSE && !item.event &&
+      Math.hypot(item.x - player.pos.x, item.z - player.pos.z) < (kind === FOOTBALL ? 3.6 : 2.5);
+  }
+  function claimShared(kind: number) {
+    if (!inputPaused()) live?.action(kind, CLAIM_SPORT);
+  }
+  function updateSharedSports() {
+    const next = getLiveSports?.();
+    if (next !== live) {
+      live = next;
+      cancelCharge();
+      player.state.hasFootball = false;
+      for (const ball of balls) ball.active = false;
+      for (const puck of pucks) puck.active = false;
+    }
+    const now = performance.now();
+    sharedFootball = live && inSportZone(player.pos, FOOTBALL) ? live.sample(FOOTBALL, now) : undefined;
+    sharedPuck = live && inSportZone(player.pos, PUCK) ? live.sample(PUCK, now) : undefined;
+    if (!live) return;
+    const hasFootball = owns(sharedFootball);
+    if (hasFootball && !player.state.hasFootball) {
+      player.state.hasLobster = player.state.hasBasketball = false;
+      audio.playGrabBeer();
+    }
+    player.state.hasFootball = hasFootball && player.state.onFootballField;
+    for (const frame of live.events()) {
+      if (!inSportZone(player.pos, frame.kind)) continue;
+      if (frame.event === SPORT_TOUCHDOWN) {
+        audio.playCelebration('football');
+        player.celebrate(frame.x, frame.y, frame.z, 'football');
+        celebrateBanner = { text: 'TOUCHDOWN!', detail: 'McGuirk Alumni Stadium', ttl: 2.5 };
+      } else if (frame.event === SPORT_GOAL) {
+        const goal = pondGoals.find(g => Math.abs(g.x - frame.x) < 1);
+        if (goal) goal.flash = 2.4;
+        audio.playCelebration('hockey');
+        player.celebrate(frame.x, frame.y + 0.9, frame.z, 'hockey');
+        celebrateBanner = { text: 'GOAL!', detail: 'Campus Pond Hockey', ttl: 2.5 };
+      }
+    }
+  }
+
+  const quarterbackBall = balls[MAX_BALLS]!;
+  const quarterback = mcguirkAnchor && createQuarterback(mcguirkAnchor, ground, player, audio, origin => {
+    if (live) {
+      live.action(FOOTBALL, QB_PASS);
+      return;
+    }
+    const pass = createQuarterbackPass(origin, player.pos, player.state.velocity);
+    Object.assign(quarterbackBall, origin, {
+      pass, active: true, resting: false, spiked: false, age: 0, restAge: 0, spin: 0, bounces: 0,
+      vx: (player.pos.x - origin.x) / pass.duration, vy: BALL_GRAVITY * pass.duration / 2,
+      vz: (player.pos.z - origin.z) / pass.duration,
+    });
+  });
+  if (quarterback) group.add(quarterback.model);
+
+  function cancelQuarterback() {
+    if (!quarterback) return;
+    quarterback.reset();
+    if (quarterbackBall.pass) quarterbackBall.active = false;
+    quarterbackBall.pass = undefined;
+  }
+
+  function quarterbackCatchable() {
+    const { pass, active, age, x, y, z } = quarterbackBall;
+    if (!active || !pass || !player.state.onFootballField || player.state.seated || inputPaused()) return false;
+    return age >= pass.duration - 0.20 && age <= pass.expires &&
+      Math.hypot(player.pos.x - x, player.pos.z - z) <= CATCH_REACH && Math.abs(player.pos.y + 1.38 - y) < 1.5;
+  }
+
   function grabFootball() {
     if (player.state.mode === 'bike' || player.state.swimming) return;
-    player.state.hasLobster = false;
+    player.state.hasLobster = player.state.hasBasketball = false;
     player.state.hasFootball = true;
     audio.playGrabBeer();
   }
@@ -402,11 +516,12 @@ export function createSportsInteractions(
     player.state.hasLobster = false;
     cancelCharge();
     player.grantSpeedBoost('lobster', 10);
+    onEatLobster?.();
     audio.playGulp();
     player.celebrate(player.pos.x, player.pos.y, player.pos.z, 'football');
   }
 
-  function spawnBall(init: Omit<ThrownBall, 'active' | 'resting' | 'age' | 'restAge' | 'spin' | 'bounces'>) {
+  function spawnBall(init: Omit<ThrownBall, 'active' | 'resting' | 'age' | 'restAge' | 'spin' | 'bounces' | 'pass'>) {
     const b = balls[ballCursor]!;
     ballCursor = (ballCursor + 1) % MAX_BALLS;
     Object.assign(b, init, { active: true, resting: false, age: 0, restAge: 0, spin: 0, bounces: 0 });
@@ -414,6 +529,14 @@ export function createSportsInteractions(
 
   function throwFootball(charge: number) {
     if (!player.state.hasFootball) return;
+    if (live) {
+      if (live.action(FOOTBALL, LAUNCH_SPORT, player.cameraYaw, charge)) {
+        throwRelease = 0;
+        audio.playThrowWhoosh();
+        onMcGuirkThrow?.();
+      }
+      return;
+    }
     player.state.hasFootball = false;
     throwRelease = 0;
     const aim = player.cameraYaw;
@@ -433,10 +556,20 @@ export function createSportsInteractions(
       vz: fz * speed + player.state.velocity.z * 0.35,
     });
     audio.playThrowWhoosh();
+    if (mcguirkAnchor && Math.hypot(player.pos.x - mcguirkAnchor.x, player.pos.z - mcguirkAnchor.z) <= 75) {
+      onMcGuirkThrow?.();
+    }
   }
 
   function shootPuck(charge: number) {
-    if (!player.state.onPondIce || puckReload > 0) return;
+    if (!onHockeyIce() || puckReload > 0) return;
+    if (live) {
+      if (owns(sharedPuck) && live.action(PUCK, LAUNCH_SPORT, player.cameraYaw, charge)) {
+        shotRelease = 0;
+        audio.playSlapshot();
+      }
+      return;
+    }
     const waterY = player.waterLevelAt(player.pos.x, player.pos.z);
     if (waterY === undefined) return;
     shotRelease = 0;
@@ -461,6 +594,18 @@ export function createSportsInteractions(
   }
 
   function catchBall(ball: ThrownBall) {
+    if (ball === quarterbackBall) {
+      if (!quarterbackCatchable()) return;
+      cancelQuarterback();
+      cancelCharge();
+      grabFootball();
+      if (quarterback?.inEndZone()) {
+        audio.playCelebration('football');
+        player.celebrate(player.pos.x, player.pos.y, player.pos.z, 'football');
+        celebrateBanner = { text: 'TOUCHDOWN!', detail: 'McGuirk Alumni Stadium', ttl: 2.5 };
+      }
+      return;
+    }
     ball.active = false;
     player.state.hasFootball = false;
     spikeClock = 0;
@@ -483,11 +628,12 @@ export function createSportsInteractions(
   }
 
   function nearestCatchableBall(): ThrownBall | undefined {
+    if (quarterbackCatchable()) return quarterbackBall;
     const { x, y, z } = player.pos;
     let best = CATCH_REACH * CATCH_REACH;
     let found: ThrownBall | undefined;
     for (const b of balls) {
-      if (!b.active || b.resting || b.spiked) continue;
+      if (b === quarterbackBall || !b.active || b.resting || b.spiked) continue;
       if (b.age < 0.22 || b.vy > 3.5) continue;
       if (Math.abs(b.y - (y + 1.1)) > CATCH_HEIGHT) continue;
       const d = (b.x - x) ** 2 + (b.z - z) ** 2;
@@ -514,18 +660,26 @@ export function createSportsInteractions(
     return found;
   }
 
-  function startCharge() {
+  function chargeMode() {
     if (inputPaused() || player.state.mode === 'bike' || player.state.seated) return;
-    if (player.state.hasFootball && spikeClock < 0) {
-      charging = 'football';
-      chargeAmount = 0;
-    } else if (player.state.hasLobster) {
-      charging = 'lobster';
-      chargeAmount = 0;
-    } else if (player.state.onPondIce && puckReload <= 0) {
-      charging = 'hockey';
-      chargeAmount = 0;
-    }
+    if (player.state.hasBasketball && player.state.onBasketballCourt) return 'basketball';
+    if (player.state.hasFootball && spikeClock < 0) return 'football';
+    if (player.state.hasLobster) return 'lobster';
+    if (onHockeyIce() && (live ? owns(sharedPuck) : puckReload <= 0)) return 'hockey';
+  }
+
+  function touchAction() {
+    if (inputPaused() || player.state.mode === 'bike' || player.state.seated) return;
+    if (sharedCatch(FOOTBALL, sharedFootball) || sharedCatch(PUCK, sharedPuck)) return 'CATCH';
+    if (quarterbackCatchable() || (!charging && !player.state.onBasketballCourt && nearestCatchableBall())) return 'CATCH';
+    const mode = chargeMode();
+    if (mode === 'hockey' || mode === 'basketball') return 'SHOOT';
+    if (mode) return 'THROW';
+  }
+
+  function startCharge() {
+    charging = chargeMode();
+    chargeAmount = 0;
   }
 
   function releaseCharge() {
@@ -534,7 +688,13 @@ export function createSportsInteractions(
     const amt = chargeAmount;
     charging = undefined;
     chargeAmount = 0;
-    if (mode === 'football') throwFootball(amt);
+    if (inputPaused()) return;
+    if (mode === 'basketball' && player.state.hasBasketball && player.state.onBasketballCourt) {
+      player.state.hasBasketball = false;
+      basketballRelease = 0;
+      basketball?.shoot(player.pos.x, player.pos.y, player.pos.z, player.cameraYaw, amt);
+      audio.playThrowWhoosh();
+    } else if (mode === 'football') throwFootball(amt);
     else if (mode === 'lobster') throwLobster(amt);
     else if (mode === 'hockey') shootPuck(amt);
   }
@@ -554,7 +714,7 @@ export function createSportsInteractions(
 
   function onPointerDown(e: PointerEvent) {
     if (e.button !== 2 || inputPaused()) return;
-    if (player.state.hasFootball || player.state.hasLobster || player.state.onPondIce) {
+    if (chargeMode()) {
       e.preventDefault();
       startCharge();
     }
@@ -565,7 +725,7 @@ export function createSportsInteractions(
   }
 
   function onContextMenu(e: Event) {
-    if (player.state.hasFootball || player.state.hasLobster || player.state.onPondIce) e.preventDefault();
+    if (player.state.hasBasketball || player.state.hasFootball || player.state.hasLobster || onHockeyIce()) e.preventDefault();
   }
 
   function cancelCharge() {
@@ -582,7 +742,11 @@ export function createSportsInteractions(
   canvas.addEventListener('contextmenu', onContextMenu);
 
   function update(dt: number) {
+    updateSharedSports();
     if (inputPaused()) cancelCharge();
+
+    if (!player.state.onFootballField || inputPaused()) cancelQuarterback();
+    quarterback?.update(dt);
 
     if (puckReload > 0) puckReload = Math.max(0, puckReload - dt);
     if (celebrateBanner) {
@@ -590,14 +754,17 @@ export function createSportsInteractions(
       if (celebrateBanner.ttl <= 0) celebrateBanner = undefined;
     }
 
-    if (charging === 'football') {
+    if (charging === 'basketball') {
+      if (chargeMode() !== 'basketball') cancelCharge();
+      else chargeAmount = Math.min(1, chargeAmount + dt / 0.85);
+    } else if (charging === 'football') {
       if (!player.state.hasFootball || player.state.mode === 'bike') cancelCharge();
       else chargeAmount = Math.min(1, chargeAmount + dt / CHARGE_TIME_FOOTBALL);
     } else if (charging === 'lobster') {
       if (!player.state.hasLobster || player.state.mode === 'bike') cancelCharge();
       else chargeAmount = Math.min(1, chargeAmount + dt / CHARGE_TIME_LOBSTER);
     } else if (charging === 'hockey') {
-      if (!player.state.onPondIce || player.state.mode === 'bike') cancelCharge();
+      if (chargeMode() !== 'hockey') cancelCharge();
       else chargeAmount = Math.min(1, chargeAmount + dt / CHARGE_TIME_HOCKEY);
     }
 
@@ -629,7 +796,16 @@ export function createSportsInteractions(
       if (spikeClock >= 1) spikeClock = -1;
     }
 
+    if (basketballRelease >= 0) {
+      basketballRelease += dt / 0.32;
+      if (basketballRelease >= 1) basketballRelease = -1;
+    }
+    basketball?.update(dt, player.pos.x, player.pos.z, player.state.hasBasketball);
+
     player.setSportsPose({
+      hasBasketball: player.state.hasBasketball,
+      basketballCharge: charging === 'basketball' ? chargeAmount : 0,
+      basketballRelease: Math.max(0, basketballRelease),
       hasFootball: player.state.hasFootball,
       hasLobster: player.state.hasLobster,
       throwCharge: charging === 'football' || charging === 'lobster' ? chargeAmount : 0,
@@ -637,7 +813,7 @@ export function createSportsInteractions(
       spikeAnim: spikeClock >= 0 ? Math.min(1, spikeClock) : 0,
       shotCharge: charging === 'hockey' ? chargeAmount : 0,
       shotRelease: shotRelease >= 0 ? shotRelease : 0,
-      hasPuck: puckReload <= 0,
+      hasPuck: live ? owns(sharedPuck) && onHockeyIce() : puckReload <= 0,
     });
 
     // Update active thrown / spiked footballs
@@ -646,7 +822,17 @@ export function createSportsInteractions(
     for (const b of balls) {
       if (!b.active) continue;
       b.age += dt;
-      if (!b.resting) {
+      if (b.pass && b.age <= b.pass.expires) {
+        const sample = b.pass.sample(b.age, player.pos);
+        if (dt > 0) {
+          b.vx = (sample.x - b.x) / dt;
+          b.vy = (sample.y - b.y) / dt;
+          b.vz = (sample.z - b.z) / dt;
+        }
+        Object.assign(b, sample);
+        b.spin += dt * 19;
+      } else if (!b.resting) {
+        b.pass = undefined;
         b.vy -= BALL_GRAVITY * dt;
         b.x += b.vx * dt;
         b.y += b.vy * dt;
@@ -707,6 +893,15 @@ export function createSportsInteractions(
         ringMesh.setMatrixAt(ringCount++, ringObj.matrix);
       }
     }
+    if (sharedFootball && !owns(sharedFootball)) {
+      const ball = sharedFootball;
+      poseObj.position.set(ball.x, ball.y, ball.z);
+      poseObj.rotation.set(-Math.atan2(ball.vy, Math.max(0.1, Math.hypot(ball.vx, ball.vz))),
+        Math.atan2(ball.vx, ball.vz), ball.phase === SPORT_MOVING ? performance.now() * 0.018 : 0, 'YXZ');
+      poseObj.scale.setScalar(1);
+      poseObj.updateMatrix();
+      ballMesh.setMatrixAt(ballCount++, poseObj.matrix);
+    }
     ballMesh.count = ballCount;
     ballMesh.visible = ballCount > 0;
     if (ballMesh.visible) ballMesh.instanceMatrix.needsUpdate = true;
@@ -748,7 +943,7 @@ export function createSportsInteractions(
     if (lobsterMesh.visible) lobsterMesh.instanceMatrix.needsUpdate = true;
 
     // Update Campus Pond hockey goals
-    const showGoals = pondGoals.length > 0 && player.state.onPondIce;
+    const showGoals = pondGoals.length > 0 && (onHockeyIce() || Boolean(live && inSportZone(player.pos, PUCK)));
     goalPop = showGoals ? Math.min(1, goalPop + dt * 5.5) : Math.max(0, goalPop - dt * 6.5);
     goalMesh.visible = goalPop > 0.01;
     let litLamps = 0;
@@ -857,13 +1052,65 @@ export function createSportsInteractions(
       poseObj.updateMatrix();
       puckMesh.setMatrixAt(puckCount++, poseObj.matrix);
     }
+    if (sharedPuck && !owns(sharedPuck)) {
+      poseObj.position.set(sharedPuck.x, sharedPuck.y, sharedPuck.z);
+      poseObj.rotation.set(0, 0, 0);
+      poseObj.scale.setScalar(1);
+      poseObj.updateMatrix();
+      puckMesh.setMatrixAt(puckCount++, poseObj.matrix);
+    }
     puckMesh.count = puckCount;
     puckMesh.visible = puckCount > 0;
     if (puckMesh.visible) puckMesh.instanceMatrix.needsUpdate = true;
   }
 
   function getPrompt(touch: boolean): SportsPrompt | undefined {
-    if (celebrateBanner) {
+    const catchKind = sharedCatch(FOOTBALL, sharedFootball) ? FOOTBALL : sharedCatch(PUCK, sharedPuck) ? PUCK : undefined;
+    if (!touch && catchKind !== undefined) return {
+      action: catchKind === FOOTBALL ? '[E] Catch Football' : '[E] Intercept Puck',
+      detail: catchKind === FOOTBALL ? 'McGuirk Football' : 'Campus Pond Hockey', accent: 'catch',
+      availableWithBeer: true, trigger: () => claimShared(catchKind),
+    };
+    if (live) {
+      const kind = sharedPickup(FOOTBALL, sharedFootball) ? FOOTBALL : sharedPickup(PUCK, sharedPuck) ? PUCK : undefined;
+      if (kind !== undefined) {
+        const label = kind === FOOTBALL ? 'Grab Football' : 'Take Puck';
+        return { action: touch ? label : `[E] ${label}`, detail: kind === FOOTBALL ? 'McGuirk Football' : 'Campus Pond Hockey',
+          availableWithBeer: true, trigger: () => claimShared(kind) };
+      }
+    }
+    if (!touch && quarterbackCatchable()) return {
+      action: '[E] CATCH',
+      detail: 'McGuirk Pass',
+      availableWithBeer: true,
+      accent: 'catch',
+      trigger: () => catchBall(quarterbackBall),
+    };
+    if (quarterback?.near() && !quarterback.cue && !quarterbackBall.pass && !sharedFootball) return {
+      action: touch ? 'Call for Pass' : '[E] Call for Pass',
+      detail: 'Quarterback #5',
+      availableWithBeer: true,
+      trigger: () => { if (!inputPaused() && quarterback.near()) quarterback.start(); },
+    };
+    if (player.state.onBasketballCourt && basketball) {
+      if (player.state.hasBasketball) {
+        if (touch) return;
+        return {
+          action: charging === 'basketball' ? 'Release [F] Shoot' : 'Hold [F] / RMB Shoot',
+          detail: charging === 'basketball' ? `${Math.round(chargeAmount * 100)}% Power` : 'Aim at the nearest hoop',
+          progress: charging === 'basketball' ? chargeAmount : 0,
+          availableWithBeer: true,
+          trigger: () => {},
+        };
+      }
+      if (basketball.nearRack(player.pos.x, player.pos.y, player.pos.z)) return {
+        action: touch ? 'Grab Basketball' : '[E] Grab Basketball',
+        detail: 'Southwest Basketball',
+        availableWithBeer: true,
+        trigger: grabBasketball,
+      };
+    }
+    if (!touch && celebrateBanner && celebrateBanner.text !== 'TOUCHDOWN!' && celebrateBanner.text !== 'GOAL!' && !celebrateBanner.text.startsWith('+')) {
       return {
         action: celebrateBanner.text,
         detail: celebrateBanner.detail,
@@ -872,7 +1119,7 @@ export function createSportsInteractions(
         trigger: () => {},
       };
     }
-    if (charging === 'football') {
+    if (!touch && charging === 'football') {
       return {
         action: touch ? 'Charging Throw' : 'Release [F] Throw Football',
         detail: `${Math.round(chargeAmount * 100)}% Power`,
@@ -881,7 +1128,7 @@ export function createSportsInteractions(
         trigger: releaseCharge,
       };
     }
-    if (charging === 'lobster') {
+    if (!touch && charging === 'lobster') {
       return {
         action: touch ? 'Charging Throw' : 'Release [F] Throw Lobster',
         detail: `${Math.round(chargeAmount * 100)}% Power`,
@@ -890,7 +1137,7 @@ export function createSportsInteractions(
         trigger: releaseCharge,
       };
     }
-    if (charging === 'hockey') {
+    if (!touch && charging === 'hockey') {
       return {
         action: touch ? 'Charging Slapshot' : 'Release [F] Shoot Puck',
         detail: `${Math.round(chargeAmount * 100)}% Power`,
@@ -899,16 +1146,17 @@ export function createSportsInteractions(
         trigger: releaseCharge,
       };
     }
-    const catchable = nearestCatchableBall();
+    const catchable = !touch && nearestCatchableBall();
     if (catchable) {
       return {
         action: touch ? 'Catch Football' : '[E] Catch Football',
         detail: 'Spike on Catch!',
+        accent: 'catch',
         availableWithBeer: true,
         trigger: () => catchBall(catchable),
       };
     }
-    if (!player.state.hasFootball && player.state.mode === 'walk' && !player.state.swimming) {
+    if (!live && !player.state.hasFootball && player.state.mode === 'walk' && !player.state.swimming) {
       const cart = nearestCart();
       if (cart) {
         return {
@@ -933,25 +1181,22 @@ export function createSportsInteractions(
     }
     if (player.state.hasLobster) {
       return {
-        holdToCharge: true,
-        action: touch ? 'Tap to eat · Hold to throw' : '[E] Eat Lobster · Hold [F] Throw',
+        action: touch ? 'Eat Lobster' : '[E] Eat Lobster · Hold [F] Throw',
         detail: '1.5× Speed for 10s (or throw it!)',
         availableWithBeer: true,
         trigger: eatHeldLobster,
       };
     }
-    if (player.state.hasFootball) {
+    if (!touch && player.state.hasFootball) {
       return {
-        holdToCharge: true,
         action: touch ? 'Hold to Throw Football' : 'Hold [F] / RMB Throw',
         detail: 'Aim with camera, release to throw',
         availableWithBeer: false,
         trigger: () => {},
       };
     }
-    if (player.state.onPondIce && puckReload <= 0) {
+    if (!touch && onHockeyIce() && (live ? owns(sharedPuck) : puckReload <= 0)) {
       return {
-        holdToCharge: true,
         action: touch ? 'Hold to Shoot Puck' : 'Hold [F] / RMB Shoot',
         detail: 'Aim across pond at hockey goals',
         availableWithBeer: false,
@@ -968,14 +1213,23 @@ export function createSportsInteractions(
     activeBalls: () => balls.filter(b => b.active).map(({ x, y, z, vy, resting, spiked }) => ({ x, y, z, vy, resting, spiked })),
     activeLobsters: () => lobsters.filter(l => l.active).map(({ x, y, z, vy }) => ({ x, y, z, vy })),
     activePucks: () => pucks.filter(p => p.active).map(({ x, y, z, scored }) => ({ x, y, z, scored })),
+    get quarterbackCue(): QuarterbackCue | 'goal' | undefined {
+      if (celebrateBanner?.text === 'GOAL!') return 'goal';
+      if (celebrateBanner?.text === 'TOUCHDOWN!') return 'touchdown';
+      return quarterback?.cue;
+    },
+    cancelQuarterback,
     get charging() { return charging; },
     get chargeAmount() { return chargeAmount; },
     get celebration() { return celebrateBanner?.text; },
+    touchAction,
     startCharge,
     releaseCharge,
     cancelCharge,
-    grabFootball,
+    grabFootball: () => { if (live) claimShared(FOOTBALL); else grabFootball(); },
     catchNearby: () => {
+      if (sharedCatch(FOOTBALL, sharedFootball)) return Boolean(live?.action(FOOTBALL, CLAIM_SPORT));
+      if (sharedCatch(PUCK, sharedPuck)) return Boolean(live?.action(PUCK, CLAIM_SPORT));
       const b = nearestCatchableBall();
       if (!b) return false;
       catchBall(b);
@@ -997,6 +1251,8 @@ export function createSportsInteractions(
         m.geometry.dispose();
         (m.material as { dispose: () => void }).dispose();
       }
+      basketball?.dispose();
+      quarterback?.dispose();
       group.clear();
     },
   };

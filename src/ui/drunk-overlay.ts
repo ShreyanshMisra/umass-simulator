@@ -1,3 +1,4 @@
+import { bindTouchButton } from '../player/touch-controls';
 /**
  * Screen layers for the beer and drunk loop: the contextual grab/drink
  * prompt, the warm drunk vignette and the blackout card.
@@ -5,7 +6,7 @@
 export function mountDrunkOverlay(
   container: HTMLElement,
   onPromptAction: () => void,
-  onPromptHold?: { start: () => boolean; end: () => void; cancel: () => void },
+  onPromptHold?: { start: () => void; end: () => void; cancel: () => void },
 ) {
   const touch = matchMedia('(pointer: coarse)').matches;
 
@@ -27,39 +28,13 @@ export function mountDrunkOverlay(
   const progressFill = document.createElement('i');
   progressBar.append(progressFill);
   prompt.append(action, place, progressBar);
-  let chargeable = false;
-  let pointer: number | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let holding = false, suppressClick = false;
   const events = new AbortController();
   const options = { signal: events.signal };
-  function finish(cancel: boolean) {
-    clearTimeout(timer);
-    pointer = undefined;
-    if (holding) {
-      if (cancel) onPromptHold?.cancel();
-      else onPromptHold?.end();
-    }
-    suppressClick = cancel || holding;
-    holding = false;
-  }
-  prompt.addEventListener('pointerdown', event => {
-    if (pointer !== undefined || event.button !== 0) return;
-    suppressClick = false;
-    if (!chargeable || !onPromptHold) return;
-    pointer = event.pointerId;
-    prompt.setPointerCapture(pointer);
-    timer = setTimeout(() => { holding = chargeable && onPromptHold.start(); }, 300);
-  }, options);
-  prompt.addEventListener('pointerup', event => {
-    if (event.pointerId === pointer) finish(false);
-  }, options);
-  for (const type of ['pointercancel', 'lostpointercapture'] as const) {
-    prompt.addEventListener(type, event => { if (event.pointerId === pointer) finish(true); }, options);
-  }
-  window.addEventListener('blur', () => { if (pointer !== undefined) finish(true); }, options);
+  const reset = touch && onPromptHold
+    ? bindTouchButton(prompt, events.signal, onPromptHold.start, onPromptHold.end, onPromptHold.cancel)
+    : undefined;
   prompt.addEventListener('click', event => {
-    if (pointer === undefined && (!suppressClick || event.detail === 0)) onPromptAction();
+    if (!reset || event.detail === 0) onPromptAction();
   }, options);
 
   const blackout = document.createElement('div');
@@ -83,7 +58,31 @@ export function mountDrunkOverlay(
   dialogue.append(dialogueSpeaker, dialogueLine);
   let dialogueTimer: ReturnType<typeof setTimeout> | undefined;
 
-  container.append(vignette, blackout, dialogue, prompt);
+  const shotOffer = document.createElement('dialog');
+  shotOffer.className = 'shot-offer';
+  shotOffer.setAttribute('aria-labelledby', 'shot-offer-title');
+  shotOffer.setAttribute('aria-describedby', 'shot-offer-line');
+  shotOffer.innerHTML = `<h2 id="shot-offer-title">Monkey Bar Bartender</h2>
+    <p id="shot-offer-line">You bored of beer yet? Here's a green tea shot</p>
+    <div class="shot-offer-actions">
+      <button type="button" data-accept>[ Accept ]</button>
+      <button type="button" data-decline autofocus>[ Decline ]</button>
+    </div>`;
+  let shotActions: { accept: () => void; decline: () => void } | undefined;
+  function resolveOffer(choice: 'accept' | 'decline') {
+    const action = shotActions?.[choice];
+    shotActions = undefined;
+    shotOffer.close();
+    action?.();
+  }
+  shotOffer.querySelector('[data-accept]')!.addEventListener('click', () => resolveOffer('accept'), options);
+  shotOffer.querySelector('[data-decline]')!.addEventListener('click', () => resolveOffer('decline'), options);
+  shotOffer.addEventListener('cancel', event => {
+    event.preventDefault();
+    resolveOffer('decline');
+  }, options);
+
+  container.append(vignette, blackout, dialogue, prompt, shotOffer);
   let vignetteOpacity = '0',
     lastAction = '',
     lastDetail = '',
@@ -91,8 +90,14 @@ export function mountDrunkOverlay(
 
   return {
     touch,
-    showPrompt(actionLabel: string, detail = '', drinkProgress = 0, holdToCharge = false) {
-      chargeable = holdToCharge;
+    get shotOfferOpen() { return shotOffer.open; },
+    offerShot(actions: { accept: () => void; decline: () => void }) {
+      if (shotOffer.open) return;
+      shotActions = actions;
+      shotOffer.showModal();
+    },
+    showPrompt(actionLabel: string, detail = '', drinkProgress = 0, accent?: 'catch') {
+      prompt.classList.toggle('catch', accent === 'catch');
       if (prompt.hidden) prompt.hidden = false;
       if (actionLabel !== lastAction) action.textContent = lastAction = actionLabel;
       if (detail !== lastDetail) {
@@ -108,18 +113,19 @@ export function mountDrunkOverlay(
       }
     },
     hidePrompt() {
-      chargeable = false;
-      if (pointer !== undefined) finish(true);
+      reset?.();
       if (!prompt.hidden) prompt.hidden = true;
       lastProgress = -1;
       progressBar.hidden = true;
     },
-    setVignette(opacity: number) {
+    setVignette(opacity: number, green = false) {
+      vignette.classList.toggle('green-haze', green);
       const value = opacity.toFixed(2);
       if (value !== vignetteOpacity) vignette.style.opacity = vignetteOpacity = value;
     },
     /** Black fade, 0 to 1. */
-    setBlackout(opacity: number) {
+    setBlackout(opacity: number, green = false) {
+      blackout.classList.toggle('greenout', green);
       blackout.style.opacity = opacity.toFixed(3);
     },
     showMessage(lines: [string, string] | undefined) {
@@ -139,12 +145,13 @@ export function mountDrunkOverlay(
     },
     dispose() {
       clearTimeout(dialogueTimer);
-      finish(true);
       events.abort();
       vignette.remove();
       blackout.remove();
       dialogue.remove();
       prompt.remove();
+      shotActions = undefined;
+      shotOffer.remove();
     },
   };
 }

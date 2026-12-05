@@ -64,6 +64,7 @@ test('stats store aggregates sessions, distances, zones, actions, peaks, and per
         zones: ['southwest', 'du-bois', 'du-bois', 'mcguirk-stadium'],
         hops: 5,
         postcards: 1,
+        busThanks: 2,
         beersGrabbed: 2,
         beersDrunk: 2,
         coolers: { 'The Spoke Cooler': { grabbed: 2, drunk: 2, blackouts: 0 } },
@@ -130,6 +131,8 @@ test('stats store aggregates sessions, distances, zones, actions, peaks, and per
     assert.equal(snap.actions.blackouts, 1);
     assert.equal(snap.actions.postcards, 1);
     assert.equal(snap.actions.hops, 5);
+    assert.equal(snap.actions.busThanks, 2);
+    assert.match(snap.text, /Riders thanked the PVTA driver 2 times/);
     assert.equal(snap.actions.stadiumLights, 1);
     // 30 + 60 + 90 (clamped from 120) = 180s = 3.0 min total, avg 1.0 min
     assert.equal(snap.longestVisitMin, 1.5);
@@ -149,6 +152,7 @@ test('stats store aggregates sessions, distances, zones, actions, peaks, and per
     const snap2 = reloaded.getSnapshot();
     assert.equal(snap2.uniquePeople, 2);
     assert.equal(snap2.totalVisits, 3);
+    assert.equal(snap2.actions.busThanks, 2);
     assert.equal(snap2.peakOnline, 2);
     assert.equal(snap2.topSpot?.id, 'du-bois');
   } finally {

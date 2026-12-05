@@ -18,6 +18,41 @@ export function shapeStick(x: number, y: number): [number, number] {
   return [(x / mag) * out, (y / mag) * out];
 }
 
+/** Each button owns one pointer independently of the canvas and other buttons. */
+export function bindTouchButton(button: HTMLButtonElement, signal: AbortSignal,
+  press: () => void, release?: () => void, cancel?: () => void) {
+  let owner: number | undefined;
+  const options = { signal };
+  function reset() {
+    if (owner === undefined) return;
+    owner = undefined;
+    cancel?.();
+  }
+  button.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (owner !== undefined) return;
+    owner = event.pointerId;
+    button.setPointerCapture(owner);
+    press();
+  }, options);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    button.addEventListener(type, event => {
+      if (owner !== event.pointerId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (type === 'pointerup') {
+        owner = undefined;
+        release?.();
+      } else reset();
+    }, options);
+  }
+  window.addEventListener('blur', reset, options);
+  signal.addEventListener('abort', reset, { once: true });
+  return reset;
+}
+
 export interface TouchControlsOptions {
   inputPaused: () => boolean;
   onOrbit: (dx: number, dy: number) => void;

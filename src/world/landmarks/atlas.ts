@@ -706,7 +706,7 @@ function patchSurface(material: MeshLambertMaterial, tiled: boolean) {
            totalEmissiveRadiance += diffuseColor.rgb * (vSurface.y * (1.0 + uNight * 1.3) + uNight * 0.12);`);
   };
   material.customProgramCacheKey = () => tiled ? 'landmark-tiled' : 'landmark-decal';
-  patchHorizonFog(material);
+  patchHorizonFog(material, tiled ? 'raised-roof' : undefined);
 }
 
 export interface LandmarkMaterials {

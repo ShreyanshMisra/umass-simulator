@@ -1,9 +1,15 @@
+import { loadSeason, saveSeason, type Season } from './season';
+import { createPvtaBusLoop } from '../world/pvta-bus';
+import { createVendingMachines } from '../world/vending-machines';
+import { COURT_ID } from '../world/landmarks/basketball-layout';
+import { createLectureTrial, LECTURE_START } from '../player/time-trial';
 import { deliverPostcard } from '../ui/postcard-share';
 import { Mesh, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { createDrunkPass } from './drunk-pass';
 import { createCampusMap, type MapTravelTarget } from '../ui/campus-map';
 import { createPauseMenu } from '../ui/pause-menu';
 import type { HudStateInput } from '../ui';
+import { createPassport } from '../world/passport';
 import { createDiscovery } from '../world/discovery';
 import { createController, DEFAULT_PITCH, UPWARD_SPAWN_PITCH } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
@@ -25,7 +31,7 @@ import type { LawnMaps } from '../world/terrain-palette';
 import type { TerrainData } from '../world/load-terrain';
 import type { HeightmapMetadata, Point } from '../world/geodata';
 import { createAutumnLighting } from './lighting';
-import { TIME_LABELS, type TimeOfDay } from './horizon-fog';
+import { HORIZON_FOG_UNIFORMS, TIME_LABELS, type TimeOfDay } from './horizon-fog';
 import { readDebugView } from './debug-views';
 import type { SelectableCharacterId } from '../player';
 import { createIntro, type CameraPose } from './intro';
@@ -79,6 +85,10 @@ export function createEngine(
   const animatePreview = Boolean(debugView && previewOptions.get('animate') === '1');
   const previewQuality = debugView && QUALITY_ORDER.find(mode => mode === previewOptions.get('quality'));
 
+  let season = loadSeason();
+  HORIZON_FOG_UNIFORMS.uSnow.value = season === 'winter' ? 1 : 0;
+  let seasonRedraw = false;
+
   const scene = new Scene();
   const camera = new PerspectiveCamera(58, 1, 0.5, 10000);
   const perf = createPerfMonitor(container, renderer, () => renderer.render(scene, camera));
@@ -92,6 +102,8 @@ export function createEngine(
   let geese: ReturnType<typeof createPondGeese> | undefined;
   let birds: ReturnType<typeof createSkyBirds> | undefined;
   let foliage: ReturnType<typeof createFoliage> | undefined;
+  let vending: ReturnType<typeof createVendingMachines> | undefined;
+  let busLoop: ReturnType<typeof createPvtaBusLoop> | undefined;
   let props: ReturnType<typeof createStreetProps> | undefined;
   let signs: ReturnType<typeof createSignboards> | undefined;
   let groundOrtho: Texture | undefined;
@@ -123,11 +135,14 @@ export function createEngine(
   let discovery: ReturnType<typeof createDiscovery> | undefined;
   let map: ReturnType<typeof createCampusMap> | undefined;
   const mapOpen = () => map?.open === true;
+  let lecture: ReturnType<typeof createLectureTrial> | undefined;
+  const interactionOpen = () => lecture?.open === true || drunkOverlay?.shotOfferOpen === true;
   let pauseMenu: ReturnType<typeof createPauseMenu> | undefined;
   const menuOpen = () => pauseMenu?.open === true;
   let intro: ReturnType<typeof createIntro> | undefined;
   let presence: ReturnType<typeof import('../presence/client').connectPresence>;
   const stats = createStatsTracker();
+  const passport = createPassport(title => discovery?.stampEarned(title));
   let disposed = false;
   let title: ReturnType<typeof mountTitle> | undefined;
   const introActive = () => intro !== undefined && intro.phase !== 'done';
@@ -158,7 +173,9 @@ export function createEngine(
     ctx.textBaseline = 'middle';
     ctx.fillText(stamp, bx + pad * 0.6, by + Math.round(10.5 * scale));
     shot.toBlob(blob => {
-      if (blob) void deliverPostcard(blob, `umass-simulator-${lighting.timeOfDay}.png`, container);
+      if (!blob || disposed) return;
+      if (!debugView) passport.award('postcard');
+      void deliverPostcard(blob, `umass-simulator-${lighting.timeOfDay}.png`, container);
     }, 'image/png');
   }
   function snapPostcard() {
@@ -177,22 +194,36 @@ export function createEngine(
     requestRender();
   }
   function toggleRecord() {
+    if (lecture?.active || interactionOpen()) return;
     if (!player || introActive() || mapOpen()) return;
     setRecording(!recording);
   }
   function toggleMap() {
+    if (interactionOpen()) return;
     if (!map || !player || introActive() || bar?.blackoutActive || recording || menuOpen()) return;
     player.resetInput();
     map.update(player.pos.x, player.pos.z, player.state.heading);
     map.toggle();
   }
   function toggleMenu(graphics = false) {
+    if (interactionOpen()) return;
     if (!pauseMenu || !player || introActive() || bar?.blackoutActive || recording || mapOpen()) return;
     player.resetInput();
     if (graphics) pauseMenu.openGraphics();
     else pauseMenu.toggle();
     requestRender();
   }
+  function setSeason(next: Season) {
+    if (next === season) return;
+    season = next;
+    saveSeason(season);
+    HORIZON_FOG_UNIFORMS.uSnow.value = season === 'winter' ? 1 : 0;
+    player?.setWinterSnow(season === 'winter');
+    if (!busLoop?.riding) player?.update(0);
+    seasonRedraw = true;
+    requestRender();
+  }
+
   function setQuality(mode: QualityMode) {
     quality.setMode(mode);
     menuSync?.syncQualityLabel(quality.label);
@@ -201,6 +232,9 @@ export function createEngine(
   function fastTravel(target: MapTravelTarget, fromDeepLink = false) {
     if (!player || (!fromDeepLink && introActive()) || bar?.blackoutActive || !world) return;
     stats.markTeleport();
+    lecture?.stop();
+    busLoop?.clearRide();
+    sports?.cancelQuarterback();
     if (!fromDeepLink) stats.recordFastTravel();
     if (target.id === 'du-bois-overlook') {
       const groundBase = world.sampler.getTerrainHeight(-126.4, -138.7);
@@ -242,19 +276,36 @@ export function createEngine(
     lighting.update(player.pos, performance.now() / 1000, true);
     requestRender();
   }
+  function react(id: 'bell' | 'wave' | 'cheers') {
+    if (!presence || !player || mapOpen() || menuOpen() || introActive()) return false;
+    if (!presence.react(id)) return false;
+    const { x, y, z } = player.pos;
+    if (id !== 'cheers' && !passport.has('reaction') && presence.hasNearbyPlayer(x, y, z)) {
+      passport.award('reaction');
+    }
+    requestRender();
+    return true;
+  }
+  function thankDriver() {
+    if (!mapOpen() && !menuOpen() && !interactionOpen() && !introActive()) busLoop?.thankDriver();
+  }
+
   function mapKey(event: KeyboardEvent) {
+    if (interactionOpen()) return;
     if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
         event.target instanceof HTMLInputElement) return;
-    if (map && event.code === 'KeyM' && !recording && !menuOpen()) {
+    if (event.code === 'KeyG' && busLoop?.riding) {
+      event.preventDefault();
+      thankDriver();
+    } else if (map && event.code === 'KeyM' && !recording && !menuOpen()) {
       event.preventDefault();
       toggleMap();
     } else if (/^Digit[123]$/.test(event.code) && presence && !introActive() && !mapOpen() && !menuOpen() &&
         !event.repeat && !(event.target instanceof HTMLInputElement)) {
-      presence.react((['bell', 'wave', 'cheers'] as const)[Number(event.code.slice(5)) - 1]!);
-      requestRender();
+      react((['bell', 'wave', 'cheers'] as const)[Number(event.code.slice(5)) - 1]!);
     } else if (event.code === 'KeyR' && !introActive() && !mapOpen() && !menuOpen()) {
       event.preventDefault();
-      toggleRecord();
+      if (!lecture?.retry()) toggleRecord();
     } else if (event.code === 'KeyP' && !introActive() && !mapOpen() && !menuOpen()) {
       event.preventDefault();
       snapPostcard();
@@ -337,6 +388,7 @@ export function createEngine(
     const seconds = now / 1000;
     lastTime = now;
     if (intro && introActive()) {
+      busLoop?.update(dt);
       intro.update(dt);
       lighting.update(intro.focus(introFocus), seconds);
       geese?.update(dt, seconds, introFocus, camera.position, false);
@@ -344,27 +396,46 @@ export function createEngine(
       intro.afterRender();
       return;
     }
-    if (mapOpen() || menuOpen()) {
+    if (mapOpen() || menuOpen() || interactionOpen()) {
+      lecture?.update(now, false);
+      if (seasonRedraw) {
+        seasonRedraw = false;
+        lighting.update(player.pos, seconds);
+        draw(player.pos);
+      }
       presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
       requestRender();
       return;
     }
+    seasonRedraw = false;
+    busLoop?.update(dt, player);
     sports?.update(dt);
     npcs?.update(dt, camera.position);
     bar?.update(dt);
-    player.update(dt);
+    if (busLoop?.riding) busLoop.carryPlayer(player, dt);
+    else player.update(dt);
+    lecture?.update(now);
+    if (!bar?.blackoutActive) {
+      if (player.overlook?.id === 'du-bois-overlook') passport.award('overlook');
+      if (player.state.onPondIce && player.state.character === 'makar') passport.award('skating');
+      if (!passport.has('crest') && Math.hypot(player.pos.x - 554, player.pos.z + 246) <= 12) {
+        passport.award('crest');
+      }
+    }
     presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
     geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
     if (!bar?.blackoutActive) {
       discovery?.update(player.pos.x, player.pos.z);
       if (discovery) stats.syncDiscovered(discovery.discovered);
     }
-    stats.tick(dt, player.pos, player.state.mode, player.state.character, player.overlook?.id);
-    const { drunkLevel, beers, carriedBeers, onFootballField, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity } = player.state;
+    stats.tick(dt, player.pos, player.state.mode, player.state.character, player.overlook?.id, player.state.ridingBus);
+    const { drunkLevel, beers, carriedBeers, onFootballField, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity, character } = player.state;
+    const onHockeyIce = onPondIce && character === 'makar';
     const motionIntensity = onFootballField || onPondIce || speedBoostTimer > 0
       ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0)
       : 0;
-    updateHud?.({ drunkLevel, beers, carriedBeers, onFootballField, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
+    updateHud?.({ ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
+      sportCharge: sports?.charging ? sports.chargeAmount : undefined, drunkLevel, beers, carriedBeers, onFootballField, onPondIce: onHockeyIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
     draw(player.pos);
   }
@@ -383,9 +454,10 @@ export function createEngine(
 
   const mpUrl: string | undefined = import.meta.env.VITE_MP_URL;
   let presenceLoading = false;
+  let playingMultiplayer = false;
   function ensurePresence() {
     if (presence) { presence.rejoin(); return; }
-    if (!mpUrl || presenceLoading) return;
+    if (!playingMultiplayer || !mpUrl || presenceLoading) return;
     presenceLoading = true;
     void import('../presence/client').then(({ connectPresence }) => {
       if (!disposed) presence = connectPresence(mpUrl, scene, stats.visitId);
@@ -436,7 +508,8 @@ export function createEngine(
   function startPlay(mode: 'play' | 'explore') {
     if (!intro || !player || intro.phase !== 'attract') return;
     stats.start(mode, player.state.selectedCharacter, lighting.timeOfDay);
-    if (mode === 'play' || new URLSearchParams(location.search).has('room')) ensurePresence();
+    playingMultiplayer = mode === 'play';
+    if (playingMultiplayer) ensurePresence();
     const active = player;
     active.model.visible = true;
     active.resetInput();
@@ -470,14 +543,21 @@ export function createEngine(
     toggleRecord,
     snapPostcard,
     inviteFriend,
-    react: (id: 'bell' | 'wave' | 'cheers') => {
-      if (!presence || mapOpen() || menuOpen() || introActive()) return false;
-      requestRender();
-      return presence.react(id);
-    },
+    thankDriver,
+    react,
     hasPresence: () => Boolean(presence),
     toggleBike: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
     toggleView: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleView(); },
+    sportPress(action: NonNullable<HudStateInput['sportAction']>) {
+      if (sports?.touchAction() !== action) return;
+      if (action === 'CATCH') sports.catchNearby();
+      else sports.startCharge();
+    },
+    sportRelease() {
+      if (sports?.charging && sports.touchAction()) sports.releaseCharge();
+      else sports?.cancelCharge();
+    },
+    sportCancel: () => sports?.cancelCharge(),
     hop: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.hop(); },
     cycleTimeOfDay: () => {
       const tod = lighting.cycleTimeOfDay();
@@ -497,6 +577,8 @@ export function createEngine(
     landmarkMarkers: () => landmarks?.markers ?? [],
     teleport: (x: number, z: number, heading: number, pitch?: number) => {
       if (!player) return;
+      lecture?.stop();
+      busLoop?.clearRide();
       stats.markTeleport();
       const spot = player.clearSpot(x, z, 40) ?? [x, z];
       player.teleport(spot[0], spot[1], heading, pitch);
@@ -506,6 +588,8 @@ export function createEngine(
     },
     teleportExact: (x: number, z: number, heading: number, pitch?: number) => {
       if (!player) return;
+      lecture?.stop();
+      busLoop?.clearRide();
       stats.markTeleport();
       player.teleport(x, z, heading, pitch);
       discovery?.update(x, z);
@@ -569,47 +653,84 @@ export function createEngine(
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
         player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
-          () => mapOpen() || menuOpen() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles.concat(props.vehicleObstacles));
+          () => mapOpen() || menuOpen() || interactionOpen() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles.concat(props.vehicleObstacles),
+          () => passport.award('double-jump'));
+        player.setWinterSnow(season === 'winter');
         scene.add(player.model, player.trailMesh);
         player.model.visible = false;
         intro = createIntro(camera, world.sampler.getTerrainHeight, canvas, container);
         title = mountTitle(container, startPlay, new URLSearchParams(location.search).has('room'));
         void fetchOnline().then(n => { if (n !== undefined) title?.setOnline(n); });
         drunkOverlay = mountDrunkOverlay(container, () => bar?.promptAction(), {
-          start: () => { sports?.startCharge(); return Boolean(sports?.charging); },
-          cancel: () => sports?.cancelCharge(),
-          end: () => sports?.releaseCharge(),
+          start: () => bar?.beginInteraction(),
+          end: () => bar?.endInteraction(true),
+          cancel: () => bar?.cancelHold(),
         });
+        const ground = world.sampler.getTerrainHeight;
+        lecture = createLectureTrial(container, scene, player, ground, () => stats.markTeleport(), ms => {
+          passport.recordLectureFinish(ms);
+          soundscape.playCelebration('hockey');
+        }, () => drunkOverlay?.showDialogue('Calc Student', 'Bold strategy. See you next semester.'));
+        const studentSpot = player.clearSpot(LECTURE_START[0] + 2, LECTURE_START[1] + 2, 10) ?? LECTURE_START;
         npcs = createNpcSystem(
           player,
           zones.landmarks,
           world.sampler.getTerrainHeight,
           soundscape,
           (speaker, line) => drunkOverlay?.showDialogue(speaker, line),
+          () => passport.award('pizza'),
+          () => passport.award('lobster'),
+          {
+            x: studentSpot[0], z: studentSpot[1],
+            open: () => lecture?.offer(),
+            available: () => !lecture?.active && !recording && !bar?.blackoutActive,
+          },
+          () => {
+            if (interactionOpen() || !player || !bar || bar.blackoutActive) return;
+            player.resetInput();
+            drunkOverlay?.offerShot({
+              accept: () => {
+                if (bar?.drinkGreenTeaShot() && !bar.blackoutActive) {
+                  drunkOverlay?.showDialogue('Green Tea Shot!', 'Monkey Bar', 2400);
+                }
+              },
+              decline: () => drunkOverlay?.showDialogue('Monkey Bar Bartender', 'Fair enough.'),
+            });
+          },
         );
         sports = createSportsInteractions(
           player,
           canvas,
           world.sampler.getTerrainHeight,
           soundscape,
-          () => mapOpen() || menuOpen() || introActive() || Boolean(bar?.blackoutActive),
+          () => mapOpen() || menuOpen() || interactionOpen() || introActive() || Boolean(busLoop?.riding || bar?.blackoutActive),
           zones.landmarks.find(l => l.id === 'mcguirk-stadium'),
           (x, y, z) => Boolean(npcs?.hitTarget(x, y, z) || presence?.hitPlayer(x, y, z)),
+          () => passport.award('football'),
+          () => passport.award('lobster'),
+          zones.landmarks.find(l => l.id === COURT_ID),
+          points => discovery?.showBasket(points),
+          () => presence?.sports.slot !== undefined ? presence.sports : undefined,
         );
         scene.add(sports.group, npcs.group);
+        busLoop = createPvtaBusLoop(ground, soundscape, stats.recordBusThanks,
+          (speaker, line) => drunkOverlay?.showDialogue(speaker, line, 2700));
+        vending = createVendingMachines(player, ground);
         bar = createBarInteractions(
           player,
           landmarks.markers,
           world.sampler.getTerrainHeight,
           soundscape,
           drunkOverlay,
-          () => mapOpen() || menuOpen(),
+          () => mapOpen() || menuOpen() || interactionOpen(),
           zones.landmarks,
           () => {
             if (!player || introActive()) return undefined;
+            const bus = !lecture?.active && !bar?.blackoutActive && busLoop?.getPrompt(player, drunkOverlay?.touch ?? false);
+            if (bus) return bus;
             if (player.state.seated) return { action: '[E] Stand up', detail: '', availableWithBeer: true, trigger: player.stand };
             const sportPrompt = sports?.getPrompt(drunkOverlay?.touch ?? false);
-            if (sportPrompt && (sports?.charging || sportPrompt.action.includes('Catch') || sportPrompt.action.includes('TOUCHDOWN') || sportPrompt.action.includes('GOAL!'))) {
+            if (sportPrompt && (sportPrompt.accent === 'catch' || sports?.charging || sportPrompt.action.includes('Catch') || sportPrompt.action.includes('TOUCHDOWN') || sportPrompt.action.includes('GOAL!'))) {
               return sportPrompt;
             }
             const npcPrompt = npcs?.getPrompt(drunkOverlay?.touch ?? false);
@@ -671,14 +792,17 @@ export function createEngine(
             onDrink: spot => stats.recordBeerDrink(spot),
             onBlackout: spot => stats.recordBlackout(spot),
             onRespawn: () => stats.markTeleport(),
+            onDowntownRecovery: () => passport.award('blackout'),
           },
+          vending.nearby,
         );
-        scene.add(bar.object);
+        scene.add(bar.object, vending.root, busLoop.group);
         discovery = createDiscovery(container, zones.discoveryZones ?? []);
         map = createCampusMap(
           container,
           data,
           discovery.discovered,
+          passport,
           fastTravel,
           inviteFriend,
           (nearestId) => {
@@ -722,6 +846,8 @@ export function createEngine(
         }
         pauseMenu = createPauseMenu(container, {
           getSelectedCharacter: () => player?.state.selectedCharacter ?? 'sam',
+          getSeason: () => season,
+          onSetSeason: setSeason,
           isOnFootballField: () => player?.state.onFootballField ?? false,
           onSelectCharacter: (id) => {
             if (player && player.state.selectedCharacter !== id) stats.recordCharacterSwitch(id);
@@ -739,6 +865,8 @@ export function createEngine(
           onSnap: () => snapPostcard(),
           onRespawnPond: () => {
             if (!player) return;
+            lecture?.stop();
+            busLoop?.clearRide();
             stats.markTeleport();
             const spot = player.clearSpot(-20, -14, 40) ?? [-20, -14];
             player.teleport(spot[0], spot[1], -1.18, UPWARD_SPAWN_PITCH);
@@ -775,9 +903,12 @@ export function createEngine(
       intro?.dispose();
       map?.dispose();
       pauseMenu?.dispose();
+      lecture?.dispose();
       discovery?.dispose();
       observer.disconnect();
       bar?.dispose();
+      busLoop?.dispose();
+      vending?.dispose();
       sports?.dispose();
       npcs?.dispose();
       drunkOverlay?.dispose();

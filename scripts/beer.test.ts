@@ -1,3 +1,4 @@
+import { BEER_MIN, DECAY_PER_SECOND } from '../src/player/drunk';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { InstancedMesh, PerspectiveCamera } from 'three';
@@ -23,6 +24,8 @@ function mockEnvironment(t: test.TestContext) {
 function mockOverlay(): DrunkOverlay & { lastAction: string; lastDetail: string; lastProgress: number } {
   const state = {
     touch: false,
+    shotOfferOpen: false,
+    offerShot() {},
     lastAction: '',
     lastDetail: '',
     lastProgress: 0,
@@ -64,7 +67,12 @@ test('coolers spawn around campus landmarks and outside every bar in one Instanc
     { landmark: 'monkey-bar', kind: 'beer', position: [577, 0, 1323] as [number, number, number] },
     { landmark: 'mcmurphys', kind: 'beer', position: [538, 0, 1380] as [number, number, number] },
   ];
-  const bar = createBarInteractions(player, markers, () => 0, audio, overlay);
+  const blackouts: string[] = [];
+  let downtownRecoveries = 0;
+  const bar = createBarInteractions(player, markers, () => 0, audio, overlay, () => false, [], undefined, {
+    onBlackout: spot => blackouts.push(spot),
+    onDowntownRecovery: () => { downtownRecoveries++; },
+  });
 
   const key = (type: string, code: string) =>
     keyboard.dispatchEvent(Object.assign(new Event(type), { code, preventDefault() {} }));
@@ -117,7 +125,7 @@ test('coolers spawn around campus landmarks and outside every bar in one Instanc
     key('keyup', 'KeyE');
     assert.equal(player.state.carriedBeers, 6);
     assert.equal(player.state.beers, 1);
-    assert.ok(player.state.drunkLevel >= 14);
+    assert.ok(player.state.drunkLevel >= BEER_MIN - 0.70 * DECAY_PER_SECOND);
 
     // Walk away, sprint + hop while holding E: early release aborts drink without consuming.
     player.teleport(0, 0, 0);
@@ -142,6 +150,102 @@ test('coolers spawn around campus landmarks and outside every bar in one Instanc
     assert.equal(player.state.mode, 'bike');
     assert.equal(player.state.carriedBeers, 5);
     assert.equal(player.state.beers, 2);
+
+    player.teleport(571, 1323, 0);
+    player.state.drunkLevel = 0;
+    player.state.beers = 0;
+    assert.equal(bar.drinkGreenTeaShot(), true);
+    assert.ok(player.state.drunkLevel >= 48 && player.state.drunkLevel <= 54);
+    assert.equal(player.state.beers, 3);
+    assert.equal(player.state.carriedBeers, 5);
+    player.state.drunkLevel = 54;
+    assert.equal(bar.drinkGreenTeaShot(), true);
+    assert.equal(player.state.drunkLevel, 100);
+    assert.equal(bar.blackoutActive, true);
+    assert.equal(bar.drinkGreenTeaShot(), false);
+    assert.deepEqual(blackouts, ['Monkey Bar Cooler']);
+    step(10);
+    assert.equal(bar.blackoutActive, false);
+    assert.equal(downtownRecoveries, 1);
+    assert.equal(player.state.drunkLevel, 0);
+  } finally {
+    bar.dispose();
+    player.dispose();
+    audio.dispose();
+  }
+});
+
+test('mystery machine puffs require separate holds and share the greenout respawn timeline', t => {
+  const keyboard = mockEnvironment(t);
+  const audio = createSoundscape();
+  const data = {
+    buildings: [],
+    zones: { landmarkFootprints: [] },
+    roadsPaths: { pond: [] },
+    campus: { metadata: { xMin: -1000, zMin: -1200, width: 241, height: 281, stepX: 10, stepZ: 10 } },
+  } as unknown as TerrainData;
+  const player = createController(new EventTarget() as HTMLCanvasElement, new PerspectiveCamera(), data, () => 0, audio);
+  const overlay = mockOverlay();
+  let headline = '', green = false;
+  overlay.showMessage = lines => { if (lines) headline = lines[0]; };
+  overlay.setBlackout = (opacity, tint) => { if (opacity > 0) green = tint ?? false; };
+  let recoveries = 0;
+  const bar = createBarInteractions(player, [], () => 0, audio, overlay, () => false, [], undefined, {
+    onDowntownRecovery: () => { recoveries++; },
+  }, () => true);
+  const key = (type: 'keydown' | 'keyup') => keyboard.dispatchEvent(Object.assign(new Event(type), { code: 'KeyE' }));
+  const step = (frames: number) => {
+    for (let i = 0; i < frames; i++) {
+      bar.update(1 / 60);
+      player.update(1 / 60);
+    }
+  };
+  try {
+    step(1);
+    assert.equal(overlay.lastAction, '[E] Mystery Machine');
+    key('keydown');
+    step(70);
+    assert.equal(player.state.puffsRemaining, 3);
+    assert.ok(player.trailMesh.count > 0, 'held joint emits pooled smoke');
+    key('keyup');
+
+    bar.beginInteraction();
+    step(30);
+    assert.ok(overlay.lastProgress > 0);
+    bar.endInteraction(true);
+    assert.equal(player.state.puffsRemaining, 3);
+    for (const remaining of [2, 1]) {
+      key('keydown');
+      step(54);
+      assert.equal(player.state.puffsRemaining, remaining);
+      step(70);
+      assert.equal(player.state.puffsRemaining, remaining, 'holding longer does not repeat');
+      key('keyup');
+    }
+    assert.ok(player.state.drunkLevel > 29 && player.state.drunkLevel <= 32);
+    assert.equal(player.state.beers, 0);
+    key('keydown');
+    step(54);
+    assert.equal(player.state.puffsRemaining, 0);
+    assert.equal(bar.blackoutActive, true);
+    key('keyup');
+    step(130);
+    assert.equal(headline, 'GREENED OUT...');
+    assert.equal(green, true);
+    step(400);
+    assert.equal(bar.blackoutActive, false);
+    assert.equal(player.state.drunkLevel, 0);
+    assert.equal(recoveries, 0);
+
+    bar.beginInteraction();
+    bar.endInteraction(true);
+    assert.equal(player.state.puffsRemaining, 3);
+    player.state.drunkLevel = 87;
+    bar.beginInteraction();
+    step(54);
+    assert.equal(player.state.drunkLevel, 100);
+    assert.equal(player.state.puffsRemaining, 0);
+    assert.equal(bar.blackoutActive, true);
   } finally {
     bar.dispose();
     player.dispose();

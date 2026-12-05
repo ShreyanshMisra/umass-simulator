@@ -163,6 +163,7 @@ export function createStatsStore(options = {}) {
       postcards: 0,
       fastTravels: 0,
       stadiumLights: 0,
+      busThanks: 0,
     },
     characters: { sam: 0, minuteman: 0, makar: 0, cady: 0 },
     coolers: new Map(), // spotName -> { grabbed, drunk, blackouts }
@@ -608,14 +609,16 @@ export function createStatsStore(options = {}) {
     const postcards = clampNonNegInt(payload.postcards, 50);
     const fastTravels = clampNonNegInt(payload.fastTravels, 50);
     const stadiumLights = clampNonNegInt(payload.stadiumLights, 50);
+    const busThanks = clampNonNegInt(payload.busThanks, 50);
     const beersGrabbed = clampNonNegInt(payload.beersGrabbed, 50);
     const beersDrunk = clampNonNegInt(payload.beersDrunk, 50);
     const blackouts = clampNonNegInt(payload.blackouts, 20);
-    if (hops || postcards || fastTravels || stadiumLights || beersGrabbed || beersDrunk || blackouts) {
+    if (hops || postcards || fastTravels || stadiumLights || busThanks || beersGrabbed || beersDrunk || blackouts) {
       state.actions.hops += hops;
       state.actions.postcards += postcards;
       state.actions.fastTravels += fastTravels;
       state.actions.stadiumLights += stadiumLights;
+      state.actions.busThanks += busThanks;
       state.actions.beersGrabbed += beersGrabbed;
       state.actions.beersDrunk += beersDrunk;
       state.actions.blackouts += blackouts;
@@ -855,6 +858,7 @@ export function formatStatsReport(s) {
     if (s.topCharacter) {
       lines.push(`* The favorite character is ${s.topCharacter.name} (${s.topCharacter.picks} ${s.topCharacter.picks === 1 ? 'pick' : 'picks'}).`);
     }
+    if (s.actions.busThanks > 0) lines.push(`* Riders thanked the PVTA driver ${s.actions.busThanks} times.`);
     if (s.actions.postcards > 0 || s.actions.hops > 0) {
       lines.push(`* Players snapped ${s.actions.postcards} postcards and jumped ${s.actions.hops} times.`);
     }

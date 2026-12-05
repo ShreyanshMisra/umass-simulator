@@ -208,7 +208,24 @@ test('Athletic fields, fences, patio railings, and projecting towers behave as p
   const [ciX, ciZ] = toWorld(courts, [2, 20]);
   player.teleport(cgX, cgZ, Math.atan2(ciX - cgX, cgZ - ciZ));
   walkSteps(keyboard, player, 240);
-  assert.ok(Math.hypot(player.pos.x - ciX, player.pos.z - ciZ) < 4, 'player climbs south gate ramp onto SW Basketball Courts');
+  assert.equal(player.state.character, 'basketball', 'player climbs south gate and transforms');
+  assert.ok(Math.hypot(player.pos.x - cgX, player.pos.z - cgZ) > 10, 'player traverses the ramp and enters the court');
+  function jumpHeight() {
+    const base = player.pos.y;
+    let peak = base;
+    player.hop();
+    for (let frame = 0; frame < 120; frame++) {
+      player.update(1 / 120);
+      peak = Math.max(peak, player.pos.y);
+    }
+    return peak - base;
+  }
+  player.teleport(ciX, ciZ, 0);
+  const courtHop = jumpHeight();
+  player.teleport(cgX, cgZ, 0);
+  assert.equal(player.state.character, 'sam', 'leaving the court restores the selected character');
+  const ordinaryHop = jumpHeight();
+  assert.ok(Math.abs(courtHop / ordinaryHop - 1.5) < 0.05, 'court jump height is 1.5× the land jump');
   const [cfOutX, cfOutZ] = toWorld(courts, [-6, 33]);
   const [cfInX, cfInZ] = toWorld(courts, [-6, 25]);
   player.teleport(cfOutX, cfOutZ, Math.atan2(cfInX - cfOutX, cfOutZ - cfInZ));

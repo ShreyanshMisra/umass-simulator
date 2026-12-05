@@ -12,7 +12,7 @@ export interface Pose {
 
 export function createAvatars(scene: Scene) {
   const material = new MeshLambertMaterial();
-  const parts = new InstancedMesh(new BoxGeometry(), material, MAX_VISIBLE * 12);
+  const parts = new InstancedMesh(new BoxGeometry(), material, MAX_VISIBLE * 14);
   const wheels = new InstancedMesh(new TorusGeometry(0.33, 0.035, 4, 12), material, MAX_VISIBLE * 2);
   for (const mesh of [parts, wheels]) {
     mesh.count = 0;
@@ -22,10 +22,11 @@ export function createAvatars(scene: Scene) {
   }
   const root = new Object3D(), piece = new Object3D();
   const coats = { sam: new Color('#852d35'), minuteman: new Color('#344459'), makar: new Color('#971e35'),
-    cady: new Color('#db763d'), football: new Color('#f0e7dc') };
+    cady: new Color('#db763d'), football: new Color('#f0e7dc'), basketball: new Color('#881c1c') };
   const hats = { sam: new Color('#312e2c'), minuteman: new Color('#392d25'), makar: new Color('#faf4e7'),
-    cady: new Color('#e5dbcd'), football: new Color('#881c1c') };
+    cady: new Color('#e5dbcd'), football: new Color('#881c1c'), basketball: new Color('#241b18') };
   const trousers = new Color('#39404a'), skin = new Color('#c29171');
+  const basketballSkin = new Color('#77452e');
   const rubber = new Color('#312e2c'), frame = new Color('#798477');
   root.add(piece);
 
@@ -59,7 +60,7 @@ export function createAvatars(scene: Scene) {
     add(p: Pose, id: number, detailed: boolean, strideAmp: number, distanceSq = 0) {
       const swim = Boolean(p.swim);
       const pondIce = Boolean(p.pondIce);
-      if (!mobile && distanceSq <= 30 ** 2 && (detailed || p.seated || swim || pondIce)) {
+      if (!mobile && distanceSq <= 30 ** 2 && (detailed || p.seated || swim || pondIce && p.character === 'makar')) {
         active.add(id);
         let skin = skins.get(id);
         if (!skin) {
@@ -84,20 +85,28 @@ export function createAvatars(scene: Scene) {
         return;
       }
       const coat = coats[p.character];
+      const basketball = p.character === 'basketball';
+      const skinColor = basketball ? basketballSkin : skin;
+      root.scale.setScalar(basketball ? 1.16 : 1);
       root.position.set(p.x, p.y, p.z);
       root.rotation.y = -p.heading;
       root.updateMatrixWorld();
       const lean = p.bike ? -0.32 : 0;
       const offset = p.bike ? -0.14 : 0;
       part(0, 1.14, offset, 0.46, 0.60, 0.30, lean, coat);
-      part(0, 1.60, offset * 1.7, 0.29, 0.32, 0.28, 0, skin);
-      part(0, 1.75, offset * 1.7, 0.31, 0.10, 0.30, 0, hats[p.character]);
+      part(0, 1.60, offset * 1.7, 0.29, 0.32, 0.28, 0, skinColor);
+      part(0, basketball ? 1.78 : 1.75, offset * 1.7, 0.31, basketball ? 0.19 : 0.10, 0.30, 0, hats[p.character]);
       for (const side of [-1, 1]) {
         const swing = Math.sin(p.phase) * side;
         const leg = p.bike ? 0.36 + swing * 0.48 : swing * 0.48;
-        part(side * 0.12, 0.88 - 0.42 * Math.cos(leg), -0.42 * Math.sin(leg), 0.16, 0.84, 0.18, leg, trousers);
+        if (basketball) {
+          part(side * 0.12, 0.88 - 0.18 * Math.cos(leg), -0.18 * Math.sin(leg), 0.17, 0.36, 0.19, leg, coat);
+          part(side * 0.12, 0.88 - 0.60 * Math.cos(leg), -0.60 * Math.sin(leg), 0.13, 0.48, 0.15, leg, skinColor);
+        } else {
+          part(side * 0.12, 0.88 - 0.42 * Math.cos(leg), -0.42 * Math.sin(leg), 0.16, 0.84, 0.18, leg, trousers);
+        }
         const arm = p.bike ? 0.85 : -leg;
-        part(side * 0.28, 1.36 - 0.26 * Math.cos(arm), offset - 0.26 * Math.sin(arm), 0.13, 0.52, 0.15, arm, coat);
+        part(side * 0.28, 1.36 - 0.26 * Math.cos(arm), offset - 0.26 * Math.sin(arm), 0.13, 0.52, 0.15, arm, basketball ? skinColor : coat);
       }
       if (!p.bike) return;
       part(0, 0.53, 0, 0.08, 0.08, 1.15, 0.23, frame);

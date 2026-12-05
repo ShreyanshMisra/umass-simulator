@@ -17,6 +17,12 @@ test('atmosphere presets drive shared uniforms and patch twoTone + horizon fog o
   applyAtmospherePreset('night');
   assert.equal(HORIZON_FOG_UNIFORMS.uNight.value, 1);
 
+  HORIZON_FOG_UNIFORMS.uSnow.value = 1;
+  for (const preset of ['golden', 'sunset', 'night'] as const) {
+    applyAtmospherePreset(preset);
+    assert.equal(HORIZON_FOG_UNIFORMS.uSnow.value, 1);
+  }
+  HORIZON_FOG_UNIFORMS.uSnow.value = 0;
   applyAtmospherePreset('golden');
 
   const mat = patchHorizonFog(new MeshLambertMaterial({ color: '#881c1c' }));
@@ -29,6 +35,7 @@ test('atmosphere presets drive shared uniforms and patch twoTone + horizon fog o
   assert.match(shader.fragmentShader, /twoTone\(/);
   assert.match(shader.fragmentShader, /applyHorizonFog\(/);
   assert.ok('uSunTint' in shader.uniforms && 'uFogHorizon' in shader.uniforms);
+  assert.equal(shader.uniforms.uSnow, HORIZON_FOG_UNIFORMS.uSnow);
   mat.dispose();
 });
 

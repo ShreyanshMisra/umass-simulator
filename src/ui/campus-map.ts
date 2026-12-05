@@ -1,3 +1,6 @@
+import { PASSPORT_STAMPS, type Passport } from '../world/passport';
+import { renderPassportCard } from './passport-card';
+import { deliverPostcard } from './postcard-share';
 import type { Point, Polygon } from '../world/geodata';
 import type { TerrainData } from '../world/load-terrain';
 import { BANKS } from '../world/pond-fires';
@@ -87,6 +90,7 @@ export function createCampusMap(
   container: HTMLElement,
   data: TerrainData,
   discovered: ReadonlySet<string>,
+  experiences: Passport,
   onTravel?: (target: MapTravelTarget) => void,
   onInvite?: () => Promise<string>,
   onShareLink?: (nearestId: string) => string,
@@ -96,7 +100,7 @@ export function createCampusMap(
   dialog.setAttribute('aria-label', 'Campus and downtown map');
   dialog.innerHTML = `<header><h2>Amherst field map</h2><div class="map-header-actions"><button type="button" data-invite>Invite Friend</button><button type="button" data-share title="Copy shareable link to your current spot &amp; time">Share Link</button><button type="button" data-close aria-label="Close map">Close ×</button></div></header>
     <nav aria-label="Map sheets"><button type="button" data-sheet="campus">UMass campus</button><button type="button" data-sheet="downtown">Downtown</button><button type="button" data-tab="passport">Passport</button></nav>
-    <section class="map-passport" hidden aria-label="Campus Passport"><h3></h3><div class="passport-stamps"></div></section>
+    <section class="map-passport" hidden aria-label="Campus Passport"><div class="passport-heading"><h3></h3><button type="button" data-share-passport>[ Share Passport ]</button></div><div class="passport-stamps"></div></section>
     <div class="map-quick" role="group" aria-label="Quick fast travel"></div>
     <div class="map-frame"><canvas role="img"></canvas><i class="map-player" aria-hidden="true"></i>
     <span class="map-north" aria-label="North is up">▲<br>N</span></div>
@@ -307,28 +311,46 @@ export function createCampusMap(
     };
     quick.append(button);
   }
-  // Campus Passport: progress + 10 iconic stamps, all derived from discovered zones.
-  const STAMPS: [string, string][] = [
-    ['campus-pond', 'Campus Pond'], ['du-bois', 'Du Bois Library'], ['old-chapel', 'Old Chapel'],
-    ['sam-minuteman-statue', 'Sam the Minuteman'], ['mcguirk-stadium', 'McGuirk Stadium'], ['garber-field', 'Garber Field'],
-    ['southwest', 'Southwest'], ['orchard-hill', 'Orchard Hill'], ['the-spoke', 'The Spoke'], ['antonios', "Antonio's Pizza"],
-  ];
   const passport = dialog.querySelector<HTMLElement>('.map-passport')!;
   const passportTab = dialog.querySelector<HTMLButtonElement>('[data-tab="passport"]')!;
   const legend = dialog.querySelector<HTMLElement>('footer')!;
-  const total = data.zones.discoveryZones.length;
+  const share = passport.querySelector<HTMLButtonElement>('[data-share-passport]')!;
+  let card: Blob | null = null;
+  let cardVersion = '';
   function drawPassport() {
-    passport.querySelector('h3')!.textContent = `${data.zones.discoveryZones.filter(z => discovered.has(z.id)).length} / ${total} SPOTS`;
-    passport.querySelector('.passport-stamps')!.replaceChildren(...STAMPS.map(([id, name]) => {
+    experiences.refresh();
+    const version = PASSPORT_STAMPS.map(([id]) => Number(experiences.has(id))).join('') + '/' + experiences.lectureBestMs;
+    if (version !== cardVersion) {
+      cardVersion = version;
+      share.disabled = true;
+      renderPassportCard(experiences, png => {
+        if (version !== cardVersion) return;
+        card = png;
+        share.disabled = !png;
+        if (!png) cardVersion = '';
+      });
+    }
+    passport.querySelector('h3')!.textContent = `${experiences.count} / ${PASSPORT_STAMPS.length} Stamps Earned`;
+    passport.querySelector('.passport-stamps')!.replaceChildren(...PASSPORT_STAMPS.map(([id, title, hint]) => {
       const stamp = document.createElement('div');
-      const got = discovered.has(id);
-      stamp.className = got ? 'stamp got' : 'stamp';
-      stamp.innerHTML = `<b>${got ? 'UMASS' : '?'}</b><span></span>`;
-      stamp.querySelector('span')!.textContent = name;
-      stamp.setAttribute('aria-label', `${name}, ${got ? 'stamped' : 'not yet visited'}`);
+      const earned = experiences.has(id);
+      stamp.className = earned ? 'stamp got' : 'stamp';
+      const badge = document.createElement('b');
+      badge.textContent = earned ? '✓ EARNED' : 'LOCKED';
+      const name = document.createElement('strong');
+      name.textContent = title;
+      stamp.append(badge, name);
+      if (!earned) {
+        const detail = document.createElement('span');
+        detail.textContent = hint;
+        stamp.append(detail);
+      }
       return stamp;
     }));
   }
+  share.onclick = () => {
+    if (card) void deliverPostcard(card, 'umass-experience-passport.png', dialog, 'UMass Experience Passport');
+  };
   function showPassport(on: boolean) {
     passport.hidden = !on;
     frame.hidden = legend.hidden = on;
@@ -339,6 +361,10 @@ export function createCampusMap(
       for (const button of buttons) button.setAttribute('aria-pressed', 'false');
     }
   }
+  function refreshOpenPassport(event: StorageEvent) {
+    if (dialog.open && !passport.hidden && event.key?.startsWith('umass-experience-passport')) drawPassport();
+  }
+  window.addEventListener('storage', refreshOpenPassport);
   passportTab.onclick = () => showPassport(true);
   function nearestPlaceId() {
     layers ??= prepare(data);
@@ -388,6 +414,6 @@ export function createCampusMap(
       if (drawnCount !== discovered.size) draw();
       else if (moved) moveArrow();
     },
-    dispose() { cancelAnimationFrame(wheelFrame); clearTimeout(shareTimer); clearTimeout(inviteTimer); resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
+    dispose() { window.removeEventListener('storage', refreshOpenPassport); cancelAnimationFrame(wheelFrame); clearTimeout(shareTimer); clearTimeout(inviteTimer); resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
   };
 }

@@ -54,6 +54,7 @@ export function createStatsTracker() {
   let postcards = 0;
   let fastTravels = 0;
   let stadiumLights = 0;
+  let busThanks = 0;
   let beersGrabbed = 0;
   let beersDrunk = 0;
   let blackouts = 0;
@@ -72,6 +73,7 @@ export function createStatsTracker() {
       postcards > 0 ||
       fastTravels > 0 ||
       stadiumLights > 0 ||
+      busThanks > 0 ||
       beersGrabbed > 0 ||
       beersDrunk > 0 ||
       blackouts > 0 ||
@@ -101,6 +103,7 @@ export function createStatsTracker() {
       postcards,
       fastTravels,
       stadiumLights,
+      busThanks,
       beersGrabbed,
       beersDrunk,
       blackouts,
@@ -110,7 +113,7 @@ export function createStatsTracker() {
     };
     activeSec = 0;
     walkM = bikeM = skateM = 0;
-    hops = postcards = fastTravels = stadiumLights = 0;
+    hops = postcards = fastTravels = stadiumLights = busThanks = 0;
     beersGrabbed = beersDrunk = blackouts = 0;
     pendingZones.clear();
     coolerDeltas.clear();
@@ -178,6 +181,7 @@ export function createStatsTracker() {
     mode: 'walk' | 'bike',
     character: CharacterId,
     overlookId?: string,
+    ridingBus = false,
   ) {
     if (disabled || !started || disposed) return;
     if (document.visibilityState === 'visible' && dt > 0 && dt <= 0.1) {
@@ -191,7 +195,7 @@ export function createStatsTracker() {
       const dist = Math.hypot(pos.x - lastX, pos.z - lastZ);
       lastX = pos.x;
       lastZ = pos.z;
-      if (dist > 0 && dist <= 5) {
+      if (!ridingBus && dist > 0 && dist <= 5) {
         if (mode === 'bike') bikeM += dist;
         else if (character === 'makar') skateM += dist;
         else walkM += dist;
@@ -219,6 +223,7 @@ export function createStatsTracker() {
     recordHop() { if (!disabled && started) hops++; },
     recordPostcard() { if (!disabled && started) postcards++; },
     recordFastTravel() { if (!disabled && started) fastTravels++; },
+    recordBusThanks() { if (!disabled && started) busThanks++; },
     recordStadiumLights() { if (!disabled && started) stadiumLights++; },
     recordBeerGrab(spot: string) {
       if (disabled || !started) return;

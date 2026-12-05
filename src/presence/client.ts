@@ -1,3 +1,5 @@
+import { SPORTS_ACK, SPORT_STATE_BYTES, NO_SPORT_OWNER, decodeSportState } from './protocol.js';
+import { createLiveSports } from './live-sports';
 import type { Scene } from 'three';
 import type { PlayerState } from '../player';
 import { createAvatars, type Pose } from './avatars';
@@ -31,8 +33,14 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
   let target: URL;
   try { target = new URL(url, location.href); } catch { return; }
   target.searchParams.set('appearance', '2');
+  target.searchParams.set('sports', '1');
   if (visitId) target.searchParams.set('v', visitId);
   let socket: WebSocket | undefined;
+  const sports = createLiveSports(frame => {
+    if (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 2048) return false;
+    socket.send(frame);
+    return true;
+  });
   const delays = [2000, 5000, 15000];
   let attempt = 0;
   let timer: number | undefined;
@@ -56,6 +64,7 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
     avatars?.dispose();
     icons.dispose();
     tracks.clear();
+    sports.reset();
     window.removeEventListener('pagehide', dispose);
   }
   function retry() {
@@ -72,6 +81,7 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
     socket.onclose = event => {
       socket = undefined;
       tracks.clear();
+      sports.reset();
       avatars?.begin();
       avatars?.end();
       if (![1000, 1003, 1008].includes(event.code)) retry();
@@ -83,6 +93,16 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
     if (data === APPEARANCE_ACK || data === REACTIONS_ACK) {
       appearanceConfirmed = true;
       reactionsConfirmed = data === REACTIONS_ACK;
+      return;
+    }
+    if (typeof data === 'string' && data.startsWith(SPORTS_ACK)) {
+      const id = Number(data.slice(SPORTS_ACK.length));
+      if (Number.isInteger(id) && id >= 0 && id < NO_SPORT_OWNER) sports.connect(id);
+      return;
+    }
+    if (data instanceof ArrayBuffer && data.byteLength === SPORT_STATE_BYTES) {
+      const frame = decodeSportState(new DataView(data));
+      if (frame) sports.receive(frame, performance.now());
       return;
     }
     if (!(data instanceof ArrayBuffer) || data.byteLength % RECORD_BYTES || data.byteLength > MAX_VISIBLE * RECORD_BYTES) return;
@@ -112,9 +132,11 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
   }
   connect();
   return {
+    sports,
     update(now: number, state: PlayerState, phase: number, detailed = true) {
       if (closed || document.visibilityState === 'hidden' || socket?.readyState !== WebSocket.OPEN) return;
       const { x, y, z } = state.position;
+      sports.update(state.position);
       if (now - lastSend >= TICK_MS && !socket.bufferedAmount) {
         outbound.setInt16(0, Math.round(x * 10), true);
         outbound.setInt16(2, Math.round(y * 10), true);
@@ -159,6 +181,16 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
       myReactionAt = now;
       return true;
     },
+    hasNearbyPlayer(x: number, y: number, z: number) {
+      if (socket?.readyState !== WebSocket.OPEN) return false;
+      const now = performance.now();
+      for (const track of tracks.values()) {
+        if (now - track.time > 2000) continue;
+        const pose = sample(track, now);
+        if ((pose.x - x) ** 2 + (pose.y - y) ** 2 + (pose.z - z) ** 2 <= 15 ** 2) return true;
+      }
+      return false;
+    },
     get connected() { return socket?.readyState === WebSocket.OPEN; },
     /** Reconnect so a changed ?room= in the URL takes effect. */
     rejoin() {
@@ -171,6 +203,7 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
         socket = undefined;
       }
       tracks.clear();
+      sports.reset();
       connect();
     },
     hitPlayer(x: number, y: number, z: number) {

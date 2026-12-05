@@ -177,10 +177,14 @@ body.recording .motion-fx { display: none; }
     border: 2px solid;
     border-color: #c9b593 #151813 #151813 #c9b593;
     border-radius: 1px;
-    touch-action: manipulation;
+    touch-action: none;
     cursor: pointer;
   }
   .touch-pad button:active { border-color: #151813 #c9b593 #c9b593 #151813; background: #614438; }
+  .touch-pad .touch-sport { position: relative; min-width: 68px; min-height: 54px; }
+  .touch-pad .touch-sport.catch { color: #30220a; background: #edc45f; }
+  .touch-sport progress { position: absolute; left: 6%; bottom: 4px; width: 88%; height: 6px; accent-color: #eac365; }
+  .touch-pad button { user-select: none; -webkit-touch-callout: none; }
   .touch-bike { min-width: 56px; min-height: 46px; }
   .touch-hop { min-width: 68px; min-height: 68px; font-size: 13px; background: rgb(136 28 28 / 88%) !important; }
   .beer-prompt {
@@ -399,7 +403,7 @@ body.recording .perf-hud {
   animation: rec-hint-fade 1.5s linear forwards;
 }
 button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; bottom: max(10px, env(safe-area-inset-bottom)); }
-.beer-prompt { touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
+.beer-prompt { touch-action: none; user-select: none; -webkit-touch-callout: none; }
 .rec-hint[hidden] { display: none; }
 @keyframes rec-hint-fade {
   0%, 65% { opacity: 1; }
@@ -461,3 +465,66 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
 .touch-pad .touch-react-toggle { min-width: 56px; min-height: 40px; }
 .react-tray { position: absolute; bottom: calc(100% + 6px); left: 0; display: flex; flex-direction: column; gap: 4px; }
 .touch-pad .react-tray button { min-width: 64px; min-height: 40px; background: rgb(136 28 28 / 90%); border-color: #c25a4c #3f0a0a #3f0a0a #c25a4c; }
+
+.pass-cue {
+  position: absolute;
+  z-index: 4;
+  top: max(72px, calc(54px + env(safe-area-inset-top)));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 10px;
+  border: 2px solid;
+  border-color: #d1b879 #402311 #402311 #d1b879;
+  border-radius: 1px;
+  background: #541918;
+  color: #ffdd76;
+  font: bold 13px Tahoma, Verdana, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pass-cue.urgent { color: #fff4ce; background: #881c1c; }
+.beer-prompt.catch, .touch-pad .touch-sport.catch {
+  background: #edc45f;
+  color: #30220a;
+  border-color: #fff0b2 #77521c #77521c #fff0b2;
+  animation: catch-flash .48s ease-in-out alternate infinite;
+}
+.beer-prompt.catch .beer-prompt-place { color: #4e3716; }
+@keyframes catch-flash { to { background: #fff0a6; } }
+@media (prefers-reduced-motion: reduce) {
+  .beer-prompt.catch, .touch-pad .touch-sport.catch { animation: none; }
+}
+
+.shot-offer {
+  width: min(340px, calc(100% - 36px));
+  box-sizing: border-box;
+  padding: 11px;
+  border: 2px solid;
+  border-color: #c9b593 #151813 #151813 #c9b593;
+  border-radius: 1px;
+  background: #292720;
+  color: #f4ebd9;
+  font: 12px/1.4 Tahoma, Verdana, sans-serif;
+}
+.shot-offer::backdrop { background: rgb(26 20 16 / 40%); }
+.shot-offer h2 { margin: 0; color: #f4d179; font: bold 18px Georgia, serif; }
+.shot-offer-actions { display: flex; gap: 6px; }
+.shot-offer button {
+  padding: 6px 10px;
+  border: 1px solid;
+  border-color: #cf796a #371411 #371411 #cf796a;
+  border-radius: 1px;
+  background: #881c1c;
+  color: #f4ebd9;
+  cursor: pointer;
+  font: inherit;
+}
+@media (pointer: coarse) { .shot-offer button { min-height: 44px; } }
+
+.drunk-vignette.green-haze {
+  background: radial-gradient(ellipse at center, transparent 28%, rgb(73 113 61 / 45%) 67%, rgb(16 52 27 / 92%) 100%);
+}
+.blackout.greenout { background: #0b2210; }
+.blackout.greenout .blackout-card strong { border-color: #758f60; }
+
+.touch-pad .touch-bus-action { min-height: 44px; padding: 5px 11px; }

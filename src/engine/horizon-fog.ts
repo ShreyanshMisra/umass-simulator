@@ -91,6 +91,7 @@ export const HORIZON_FOG_UNIFORMS = {
   uFogHorizonSun: { value: new Color(TIME_OF_DAY.golden.horizonSun) },
   uFogParams: { value: new Vector4(...TIME_OF_DAY.golden.fogParams) },
   uFogDesat: { value: TIME_OF_DAY.golden.fogDesat },
+  uSnow: { value: 0 },
   uNight: { value: TIME_OF_DAY.golden.night },
   uWaterSky: { value: new Color(TIME_OF_DAY.golden.waterSky) },
   uShadowCenter: { value: new Vector3() },
@@ -119,7 +120,7 @@ export function applyAtmospherePreset(tod: TimeOfDay): AtmospherePreset {
 export const HORIZON_FOG_GLSL = `
   uniform vec3 uSunDir, uFogHorizon, uFogHorizonSun;
   uniform vec4 uFogParams;
-  uniform float uFogDesat;
+  uniform float uFogDesat, uSnow;
   varying vec3 vFogWorldPos;
   vec3 horizonFogColor(vec3 dir) {
     vec2 hDir = normalize(dir.xz + vec2(1e-5));
@@ -155,9 +156,10 @@ const TWO_TONE_GLSL = `
     float lit = smoothstep(-0.16, 0.22, ndl) * shadow;
     float wall = 1.0 - abs(n.y);
     vec3 sun = albedo * uSunTint;
-    vec3 openSky = mix(uShadeMul, mix(vec3(0.84, 0.85, 0.90), uSunTint * 0.90 + vec3(0.10), uNight), 0.58);
+    vec3 shadowTint = mix(uShadeMul, uShadeMul * vec3(0.79, 0.94, 1.17), uSnow);
+    vec3 openSky = mix(shadowTint, mix(vec3(0.84, 0.85, 0.90), uSunTint * 0.90 + vec3(0.10), uNight), 0.58);
     vec3 form = albedo * openSky + albedo * uBounce * wall;
-    vec3 castCol = albedo * uShadeMul + albedo * uBounce * wall * 0.55;
+    vec3 castCol = albedo * shadowTint + albedo * uBounce * wall * 0.55;
     vec3 shade = ndl < 0.0 ? form : mix(form, castCol, 0.78);
     float cap = 0.76 * umassLuma(sun) / max(umassLuma(shade), 1e-4);
     shade *= min(1.0, cap);
@@ -177,13 +179,13 @@ const TWO_TONE_GLSL = `
  * (fading cast shadow softly before the frustum rim so distant buildings don't pop)
  * + analytic height & horizon-directional fog.
  */
-export function patchHorizonFog<T extends Material>(material: T): T {
+export function patchHorizonFog<T extends Material>(material: T, snow?: 'roof' | 'raised-roof'): T {
   const prevCompile = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey?.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     prevCompile?.(shader, renderer);
     Object.assign(shader.uniforms, HORIZON_FOG_UNIFORMS);
-    shader.vertexShader = 'varying vec3 vFogWorldPos;\n' + shader.vertexShader.replace(
+    shader.vertexShader = 'varying vec3 vFogWorldPos;\n' + (snow === 'raised-roof' ? 'varying float vSnowLocalY;\n' : '') + shader.vertexShader.replace(
       '#include <worldpos_vertex>',
       `#include <worldpos_vertex>
       {
@@ -195,11 +197,13 @@ export function patchHorizonFog<T extends Material>(material: T): T {
           fogWp = instanceMatrix * fogWp;
         #endif
         vFogWorldPos = (modelMatrix * fogWp).xyz;
+        ${snow === 'raised-roof' ? 'vSnowLocalY = position.y;' : ''}
       }`,
     );
     shader.fragmentShader =
       HORIZON_FOG_GLSL +
       TWO_TONE_GLSL +
+      (snow === 'raised-roof' ? 'varying float vSnowLocalY;\n' : '') +
       shader.fragmentShader
         .replace(
           '#include <lights_fragment_end>',
@@ -218,6 +222,12 @@ export function patchHorizonFog<T extends Material>(material: T): T {
               dot(normal, viewMatrix[1].xyz),
               dot(normal, viewMatrix[2].xyz)
             ));
+            ${snow ? `if (uSnow > 0.0 && nWorld.y > 0.65) {
+              float cover = smoothstep(0.65, 0.84, nWorld.y) * uSnow;
+              ${snow === 'raised-roof' ? 'cover *= smoothstep(1.8, 3.0, vSnowLocalY);' : ''}
+              float grain = sin(dot(vFogWorldPos.xz, vec2(.43, -.61))) * .035;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.82, .89, .94) + grain, cover);
+            }` : ''}
             vec3 tt = twoTone(diffuseColor.rgb, nWorld, twoToneShadow);
             #if ( NUM_POINT_LIGHTS > 0 )
               vec3 ptAcc = vec3(0.0);
@@ -241,6 +251,6 @@ export function patchHorizonFog<T extends Material>(material: T): T {
           'vec3 outgoingLight = applyHorizonFog(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, vFogWorldPos) + totalEmissiveRadiance;',
         );
   };
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|two-tone-fog`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|two-tone-fog|${snow ?? ''}`;
   return material;
 }

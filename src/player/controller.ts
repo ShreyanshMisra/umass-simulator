@@ -1,3 +1,5 @@
+import { COURT_ID, COURT_HALF_WIDTH, COURT_HALF_LENGTH } from '../world/landmarks/basketball-layout';
+import { toLocal } from '../world/landmarks';
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import type { AudioSystem } from '../audio';
 import type { Point, Polygon } from '../world/geodata';
@@ -45,6 +47,7 @@ export function createController(
   landmarkPhysics?: LandmarkPhysics,
   onHop?: () => void,
   extraObstacles: Polygon[] = [],
+  onDoubleJump?: () => void,
 ) {
   const {
     buildings,
@@ -52,6 +55,7 @@ export function createController(
     roadsPaths,
     campus: { metadata: m },
   } = data;
+  const basketballCourt = zones.landmarks?.find(anchor => anchor.id === COURT_ID);
   const maxX = m.xMin + m.stepX * (m.width - 1),
     maxZ = m.zMin + m.stepZ * (m.height - 1);
   const bounds: Point[] = [
@@ -68,6 +72,7 @@ export function createController(
     bounds,
   );
   const pondObstacles = new SpatialHash(roadsPaths.pond);
+  let winterSnow = false;
   const waterLevelAt = createPondWaterSampler(roadsPaths.pond, data.campus.samples, data.campus.metadata);
   const fallbackObstacles = landmarkPhysics
     ? undefined
@@ -126,6 +131,9 @@ export function createController(
     beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 },
     sportsPose = {
       hasFootball: false,
+      hasBasketball: false,
+      basketballCharge: 0,
+      basketballRelease: 0,
       hasLobster: false,
       throwCharge: 0,
       throwRelease: 0,
@@ -134,6 +142,8 @@ export function createController(
       shotRelease: 0,
       hasPuck: true,
     };
+  const smokeOrigin = new Vector3();
+  let puffAnim = 0;
   let overlookDeck: OverlookDeck | undefined;
   state.heading = yaw;
   const touch = createTouchControls(canvas, {
@@ -163,9 +173,9 @@ export function createController(
   }
   function hop() {
     if (state.seated) { stand(); return; }
-    if (frozen) return;
+    if (frozen || state.ridingBus) return;
     if (hopY <= 0.02 && hopVy <= 0) {
-      hopVy = state.mode === 'bike' ? 4.1 : 4.6;
+      hopVy = state.mode === 'bike' ? 4.1 : 4.6 * (state.onBasketballCourt ? Math.sqrt(1.5) : 1);
       airJumps = 1;
       onHop?.();
     } else if (state.mode === 'walk' && state.character === 'cady' && airJumps === 1) {
@@ -173,6 +183,7 @@ export function createController(
       hopVy = 4.9;
       airJumps = 2;
       trail.emitSuitBurst(pos.x, pos.y - 0.55, pos.z);
+      onDoubleJump?.();
       onHop?.();
     }
   }
@@ -184,14 +195,16 @@ export function createController(
   }
   function setCharacter(id: SelectableCharacterId) {
     state.selectedCharacter = id;
-    if (!state.onFootballField) triggerTransform(id);
+    if (!state.onFootballField && !state.onBasketballCourt) triggerTransform(id);
   }
+  let bikeRaceMultiplier = 1;
   function toggleBike() {
+    if (state.ridingBus) return;
     if (state.seated) stand();
     if (state.mode === 'walk') {
-      if (state.swimming || state.onPondIce) return;
+      if (state.swimming || state.onPondIce || state.onBasketballCourt) return;
       state.mode = 'bike';
-      state.hasFootball = false;
+      state.hasFootball = state.hasBasketball = false;
       state.hasLobster = false;
       speed = Math.hypot(state.velocity.x, state.velocity.z);
     } else {
@@ -205,7 +218,7 @@ export function createController(
   }
   function toggleView() {
     first = !first;
-    avatar.model.visible = !first;
+    avatar.model.visible = !first && !state.ridingBus;
   }
   function reset() {
     keys.clear();
@@ -285,6 +298,10 @@ export function createController(
   /** Drop the player on foot at (x, z), facing `heading`, with the camera snapped behind. */
   function teleport(x: number, z: number, heading: number, initialPitch = DEFAULT_PITCH, overlook?: OverlookDeck) {
     seatApproach = undefined;
+    if (state.ridingBus) {
+      state.ridingBus = false;
+      avatar.model.visible = !first;
+    }
     state.seated = false;
     state.mode = 'walk';
     Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
@@ -294,17 +311,13 @@ export function createController(
     beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
     state.heading = yaw = heading;
     pitch = MathUtils.clamp(initialPitch, -0.28, 1);
-    const onField = !overlook && pointInRing(x, z, mcguirkRing);
-    if (onField !== state.onFootballField) {
-      state.onFootballField = onField;
-      triggerTransform(onField ? 'football' : state.selectedCharacter);
-    }
+    updateSportsZone(x, z);
     const sampled = overlook
       ? { y: overlook.deckY, elevated: true }
       : sampleWalkable(x, z, ground(x, z), 0);
     const waterY = overlook || sampled.elevated ? undefined : waterLevelAt(x, z);
     const depth = waterY !== undefined ? waterY - sampled.y : 0;
-    if (waterY !== undefined && state.character === 'makar' && depth > 0.02) {
+    if (waterY !== undefined && (winterSnow || state.character === 'makar') && depth > 0.02) {
       state.onPondIce = true;
       state.swimming = false;
       groundY = Math.max(sampled.y, waterY);
@@ -322,18 +335,68 @@ export function createController(
     Object.assign(state.position, { x, y: pos.y, z });
     initialized = false;
   }
+  let previousBusHeading = 0;
+  function followBus(position: Vector3, heading: number, dt: number) {
+    const turn = heading - previousBusHeading;
+    yaw += Math.atan2(Math.sin(turn), Math.cos(turn));
+    previousBusHeading = heading;
+    state.heading = heading;
+    pos.copy(position);
+    pos.y += 1.24;
+    Object.assign(state.position, pos);
+    const originY = position.y + (first ? 2.40 : 3.0);
+    const fx = Math.sin(heading), fz = -Math.cos(heading);
+    if (first) {
+      camera.position.set(position.x + fx * 5.80, originY, position.z + fz * 5.80);
+      camera.lookAt(look.set(Math.sin(yaw), -Math.tan(pitch - DEFAULT_PITCH), -Math.cos(yaw)).add(camera.position));
+    } else {
+      const boom = 10.8 * touch.boom;
+      const dx = -Math.sin(yaw) * boom, dz = Math.cos(yaw) * boom;
+      let hit = (fallbackObstacles ?? baseObstacles).hit(position.x, position.z, dx, dz, 0.24).t;
+      if (landmarkPhysics) {
+        hit = Math.min(hit, landmarkPhysics.hitWalls(position.x, position.z, originY - 0.3, originY + 0.4, dx, dz, 0.24).t);
+      }
+      const x = position.x + dx * hit, z = position.z + dz * hit;
+      const y = Math.max(ground(x, z) + 1.2, originY + 2.4 + Math.sin(pitch) * 3);
+      camera.position.set(x, y, z);
+      camera.lookAt(look.set(position.x + fx * 1.5, originY - 1.2, position.z + fz * 1.5));
+    }
+    camera.fov = MathUtils.damp(camera.fov, portrait || camera.aspect < 0.85 ? 74 : 58, 5, dt);
+    camera.updateProjectionMatrix();
+    trail.update(dt);
+  }
+
+  function boardBus(position: Vector3, heading: number) {
+    teleport(position.x, position.z, heading);
+    reset();
+    state.ridingBus = state.seated = true;
+    state.hasFootball = state.hasBasketball = state.hasLobster = false;
+    avatar.model.visible = false;
+    previousBusHeading = heading;
+    followBus(position, heading, 0);
+  }
+
+  function updateSportsZone(x: number, z: number) {
+    const football = !overlookDeck && pointInRing(x, z, mcguirkRing);
+    let basketball = false;
+    if (!overlookDeck && basketballCourt && Math.abs(x - basketballCourt.x) < 32 && Math.abs(z - basketballCourt.z) < 32) {
+      const [localX, localZ] = toLocal(basketballCourt, [x, z]);
+      basketball = Math.abs(localX) <= COURT_HALF_WIDTH && Math.abs(localZ) <= COURT_HALF_LENGTH;
+    }
+    if (football === state.onFootballField && basketball === state.onBasketballCourt) return;
+    state.onFootballField = football;
+    state.onBasketballCourt = basketball;
+    if ((football || basketball) && state.mode === 'bike') toggleBike();
+    if (!football) state.hasFootball = false;
+    if (!basketball) state.hasBasketball = false;
+    triggerTransform(football ? 'football' : basketball ? 'basketball' : state.selectedCharacter);
+  }
+
   function update(dt: number) {
     clock += dt;
     if (state.speedBoostTimer > 0) {
       state.speedBoostTimer = Math.max(0, state.speedBoostTimer - dt);
       if (state.speedBoostTimer === 0) state.speedBoostKind = '';
-    }
-    const onField = pointInRing(pos.x, pos.z, mcguirkRing);
-    if (onField !== state.onFootballField) {
-      state.onFootballField = onField;
-      if (onField && state.mode === 'bike') toggleBike();
-      if (!onField) state.hasFootball = false;
-      triggerTransform(onField ? 'football' : state.selectedCharacter);
     }
     if (transformClock > 0) transformClock = Math.max(0, transformClock - dt);
     const transformNorm = transformClock / 0.55;
@@ -374,8 +437,8 @@ export function createController(
         reverseHold = 0;
         const brake = frozen || reversingInput ? 1 : 0;
         const drive = forward > 0 ? forward * (sprinting ? 1.48 : 0.68) : 0;
-        const acceleration = bikeAcceleration(speed, grade, drive, brake);
-        speed = MathUtils.clamp(speed + acceleration * dt, 0, 22);
+        const acceleration = bikeAcceleration(speed / bikeRaceMultiplier, grade, drive, brake) * bikeRaceMultiplier;
+        speed = MathUtils.clamp(speed + acceleration * dt, 0, 22 * bikeRaceMultiplier);
       } else if (reversingInput) {
         // Pause briefly at zero after braking so stopping never snaps straight into reverse.
         reverseHold += dt;
@@ -390,8 +453,8 @@ export function createController(
           speed = Math.min(0, speed + 5.5 * dt);
         } else {
           const drive = !frozen && forward > 0 ? forward * (sprinting ? 1.48 : 0.68) : 0;
-          const acceleration = bikeAcceleration(speed, grade, drive, frozen ? 1 : 0);
-          speed = MathUtils.clamp(speed + acceleration * dt, 0, 22);
+          const acceleration = bikeAcceleration(speed / bikeRaceMultiplier, grade, drive, frozen ? 1 : 0) * bikeRaceMultiplier;
+          speed = MathUtils.clamp(speed + acceleration * dt, 0, 22 * bikeRaceMultiplier);
         }
       }
       v.x = sx * speed;
@@ -405,7 +468,8 @@ export function createController(
         grade = (sampleWalkable(pos.x + ux, pos.z + uz, groundY, 0).y - sampleWalkable(pos.x - ux, pos.z - uz, groundY, 0).y) / 2;
       }
       const slopeDrag = state.swimming || state.onPondIce ? 1 : MathUtils.clamp(1 - Math.max(0, grade) * 0.65, 0.78, 1);
-      const boosted = state.character === 'football' || state.onPondIce || state.speedBoostTimer > 0;
+      const boosted = state.onFootballField || state.onBasketballCourt ||
+        (state.onPondIce && state.character === 'makar') || state.speedBoostTimer > 0;
       const fieldBoost = boosted ? 1.5 : 1;
       const pace = state.swimming
         ? sprinting ? 4.3 : 2.7
@@ -416,10 +480,11 @@ export function createController(
       const lurch = fx.wobble * moving * (Math.sin(phase * 0.5) * 0.6 + wander * 0.4);
       const rx = Math.cos(state.heading),
         rz = Math.sin(state.heading);
-      const dampRate = state.onPondIce ? 9 : state.swimming ? 6.5 : 10;
+      const ordinaryIce = state.onPondIce && state.character !== 'makar';
+      const dampRate = ordinaryIce ? (moving > 0.05 ? 4.3 : 1.85) : state.onPondIce ? 9 : state.swimming ? 6.5 : 10;
       v.x = MathUtils.damp(v.x, scale * moveX + rx * lurch, dampRate, dt);
       v.z = MathUtils.damp(v.z, scale * moveZ + rz * lurch, dampRate, dt);
-      const aiming = sportsPose.throwCharge > 0 || sportsPose.shotCharge > 0;
+      const aiming = sportsPose.throwCharge > 0 || sportsPose.shotCharge > 0 || sportsPose.basketballCharge > 0;
       if (aiming) {
         const aimAngle = Math.atan2(Math.sin(yaw - state.heading), Math.cos(yaw - state.heading));
         state.heading += aimAngle * (1 - Math.exp(-16 * dt));
@@ -476,7 +541,7 @@ export function createController(
     let nextPondIce = false;
     let nextSwimming = false;
     if (waterY !== undefined) {
-      if (state.character === 'makar') {
+      if (winterSnow || state.character === 'makar') {
         nextPondIce = state.onPondIce ? waterDepth > -0.04 : (nearSurface && waterDepth > 0.02);
       } else {
         nextSwimming = state.swimming ? waterDepth > 0.55 : (nearSurface && waterDepth > 0.65);
@@ -514,6 +579,7 @@ export function createController(
     const y = groundY + hopY;
     if (dt > 0) v.y = (y - pos.y) / dt;
     pos.set(x, y, z);
+    updateSportsZone(x, z);
     Object.assign(state.position, { x, y, z });
     const horizSpeed = dt > 0 ? distance / dt : Math.hypot(v.x, v.z);
     const wading = !state.swimming && !state.onPondIce && waterY !== undefined && waterDepth > 0.05 && hopY <= 0.02;
@@ -549,7 +615,7 @@ export function createController(
     } else if ((state.swimming || wading) && waterY !== undefined) {
       trail.emitWaterRipple(dt, pos.x, waterY, pos.z, state.heading, horizSpeed);
     }
-    trail.update(dt);
+
     if (state.onFootballField || state.onPondIce || state.speedBoostTimer > 0) {
       const ratio = Math.min(1, horizSpeed / 12.3);
       pulsePhase += dt * (4 + 8 * ratio);
@@ -584,7 +650,13 @@ export function createController(
       transformPop,
       ...beerPose,
       ...sportsPose,
+      hasJoint: state.puffsRemaining > 0,
+      puffAnim,
     });
+    if (state.puffsRemaining > 0 && avatar.sampleJointTip(smokeOrigin)) {
+      trail.emitJointSmoke(dt, smokeOrigin.x, smokeOrigin.y, smokeOrigin.z);
+    }
+    trail.update(dt);
 
     // Gentle camera auto-follow behind moving player when not actively orbiting.
     if (!touch.orbiting && clock - lastOrbitAt > 1.4 && (bike ? speed > 1.5 : forward > 0.3 && Math.abs(side) < 0.25)) {
@@ -598,7 +670,7 @@ export function createController(
     if (!initialized) follow.set(pos.x, groundY + hopY * 0.45, pos.z);
 
     const wide = portrait || camera.aspect < 0.85;
-    const speedFov = state.character === 'football' || state.onPondIce || state.speedBoostTimer > 0
+    const speedFov = state.onFootballField || state.onBasketballCourt || state.onPondIce || state.speedBoostTimer > 0
       ? Math.min(9, horizSpeed * 0.72)
       : sprinting ? 4 : 0;
     const fov = (wide ? 74 : 58) + (bike ? Math.max(0, speed) * 0.65 : speedFov);
@@ -606,12 +678,12 @@ export function createController(
     camera.updateProjectionMatrix();
     if (first) {
       camera.position.copy(pos);
-      camera.position.y += state.seated ? 1.08 : bike ? 1.68 : 1.52;
+      camera.position.y += state.seated ? 1.08 : bike ? 1.68 : state.onBasketballCourt ? 1.90 : 1.52;
       look.set(Math.sin(yaw), -Math.tan(pitch - 0.20), -Math.cos(yaw)).add(camera.position);
     } else {
       look.copy(follow);
       // Slightly higher look-at target frames the smaller student gently closer to the bottom edge.
-      look.y += state.seated ? 1.04 : 1.44;
+      look.y += state.seated ? 1.04 : state.onBasketballCourt ? 1.68 : 1.44;
       const boom = (bike ? 5.2 : 4.2) * touch.boom;
       const bx = -Math.sin(yaw) * boom * Math.cos(pitch),
         bz = Math.cos(yaw) * boom * Math.cos(pitch);
@@ -640,7 +712,7 @@ export function createController(
     get cameraYaw() { return yaw; },
     get cameraPitch() { return pitch; },
     waterLevelAt,
-    celebrate(x: number, y: number, z: number, kind: 'football' | 'hockey') {
+    celebrate(x: number, y: number, z: number, kind: 'football' | 'hockey' | 'basketball') {
       trail.emitCelebrationBurst(x, y, z, kind);
     },
     splatLobster(x: number, y: number, z: number) {
@@ -660,6 +732,9 @@ export function createController(
     },
     setSportsPose(pose: {
       hasFootball: boolean;
+      hasBasketball: boolean;
+      basketballCharge: number;
+      basketballRelease: number;
       hasLobster: boolean;
       throwCharge: number;
       throwRelease: number;
@@ -680,6 +755,8 @@ export function createController(
     trailMesh: trail.mesh,
     update,
     clearSpot,
+    boardBus,
+    followBus,
     sit,
     stand,
     resetInput: reset,
@@ -695,14 +772,17 @@ export function createController(
       stagger = value;
     },
     /** Use wider vertical FOV for 9:16 portrait recording framing. */
+    setWinterSnow(value: boolean) { winterSnow = value; },
     setPortrait(value: boolean) {
       portrait = value;
     },
-    setBeerPose(pose: { hasBeer: boolean; grabAnim: number; drinkAnim: number; drinkFinish: number }) {
+    setBeerPose(pose: { hasBeer: boolean; grabAnim: number; drinkAnim: number; drinkFinish: number; puffAnim?: number }) {
       beerPose = pose;
+      puffAnim = pose.puffAnim ?? 0;
     },
     randomizeBikeColor: avatar.randomizeBikeColor,
     toggleBike,
+    setBikeRaceActive(active: boolean) { bikeRaceMultiplier = active ? 1.5 : 1; },
     toggleView,
     hop,
     dispose() {

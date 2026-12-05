@@ -160,7 +160,7 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground){
           totalEmissiveRadiance += vec3(1.0, 0.76, 0.38) * inGlass * mullion * litChance * uNight * 0.95;
         }`);
   };
-  patchHorizonFog(material);
+  patchHorizonFog(material, 'roof');
   const chunks=new Map<string,BufferGeometry[]>();
   const originX=Math.min(...buildings.map(b=>b.polygon[0]![0]![0]));
   const originZ=Math.min(...buildings.map(b=>b.polygon[0]![0]![1]));

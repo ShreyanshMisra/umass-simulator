@@ -2,7 +2,7 @@
 export type SelectableCharacterId = 'sam' | 'minuteman' | 'makar' | 'cady';
 
 /** All rendered character forms, including automatic McGuirk Stadium football gear. */
-export type CharacterId = SelectableCharacterId | 'football';
+export type CharacterId = SelectableCharacterId | 'football' | 'basketball';
 
 /** Local meter coordinates: +x east, +z south, +y up. */
 export interface PlayerState {
@@ -11,9 +11,12 @@ export interface PlayerState {
   heading: number;
   mode: 'walk' | 'bike';
   seated: boolean;
+  ridingBus: boolean;
   swimming: boolean;
   onPondIce: boolean;
   hasFootball: boolean;
+  hasBasketball: boolean;
+  onBasketballCourt: boolean;
   hasLobster: boolean;
   speedBoostTimer: number;
   speedBoostKind: 'lobster' | 'pizza' | '';
@@ -24,6 +27,7 @@ export interface PlayerState {
   drunkLevel: number;
   beers: number;
   carriedBeers: number;
+  puffsRemaining: number;
 }
 
 export function createPlayerState(): PlayerState {
@@ -33,9 +37,12 @@ export function createPlayerState(): PlayerState {
     heading: 0,
     mode: 'walk',
     seated: false,
+    ridingBus: false,
     swimming: false,
     onPondIce: false,
     hasFootball: false,
+    hasBasketball: false,
+    onBasketballCourt: false,
     hasLobster: false,
     speedBoostTimer: 0,
     speedBoostKind: '',
@@ -46,5 +53,6 @@ export function createPlayerState(): PlayerState {
     drunkLevel: 0,
     beers: 0,
     carriedBeers: 0,
+    puffsRemaining: 0,
   };
 }

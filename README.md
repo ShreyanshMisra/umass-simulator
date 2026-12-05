@@ -6,10 +6,6 @@ A peaceful, browser-based 3D exploration of UMass Amherst and Downtown Amherst i
 
 <img width="1280" height="720" alt="Campus Pond and Old Chapel" src="https://github.com/user-attachments/assets/1fdf8f86-ed3c-4793-a70e-06d97f1794ec" />
 
-<p>
-  <img src="public/og-image.jpg" alt="UMass Simulator preview" width="480" />
-</p>
-
 Not affiliated with or endorsed by UMass. Just a cool project.
 
 ## Features

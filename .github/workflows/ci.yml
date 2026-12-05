@@ -15,6 +15,7 @@ jobs:
           node-version: 20.11
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix server
       - name: Typecheck and build
         run: npm run build
       - name: Unit tests (triangle budgets, physics, protocol)

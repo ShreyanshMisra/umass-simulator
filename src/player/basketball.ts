@@ -56,7 +56,8 @@ export function createBasketball(
     resolved: true, launchX: 0, launchZ: 0,
   }));
   let cursor = 0;
-  let rackDirty = true;
+  let rackDirty = false;
+  let wasVisible = false;
   let lastHolding = false;
 
   function shoot(x: number, y: number, z: number, yaw: number, charge: number) {
@@ -146,10 +147,11 @@ export function createBasketball(
     activeShots: () => shots.filter(shot => shot.age < BALL_LIFETIME),
     update(dt: number, x: number, z: number, holding: boolean) {
       mesh.visible = Math.hypot(x - anchor.x, z - anchor.z) < 125;
-      if (!mesh.visible || holding !== lastHolding) rackDirty = true;
+      if (mesh.visible !== wasVisible || holding !== lastHolding) rackDirty = true;
+      wasVisible = mesh.visible;
       lastHolding = holding;
       if (!rackDirty) return;
-      rackDirty = !mesh.visible;
+      rackDirty = false;
       let count = 0;
       if (mesh.visible) {
         for (let i = 0; i < RACK_BALLS - Number(holding); i++) {

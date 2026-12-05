@@ -119,7 +119,7 @@ export function createPvtaBusLoop(
   const pose = new Object3D(), detail = new Object3D(), matrix = new Matrix4();
   const curbVector = new Vector3();
   const buses = [0, route.secondPhase].map(phase => ({
-    phase, x: 0, y: 0, z: 0, fx: 0, fz: 1, speed: 0, stop: undefined as string | undefined,
+    phase, detailsVisible: false, x: 0, y: 0, z: 0, fx: 0, fz: 1, speed: 0, stop: undefined as string | undefined,
   }));
   let elapsed = 0;
   const hiddenDetail = new Matrix4().makeScale(0, 0, 0);
@@ -155,6 +155,7 @@ export function createPvtaBusLoop(
     elapsed += dt;
     const clock = nowSeconds() % route.cycle;
     if (rider && player && !player.state.ridingBus) clearRide();
+    let detailsChanged = false;
     for (const [i, bus] of buses.entries()) {
       const trip = route.atTime(clock + bus.phase);
       const p = route.positionAt(trip.distance);
@@ -168,11 +169,15 @@ export function createPvtaBusLoop(
       pose.rotation.set(-pitch, Math.atan2(p.fx, p.fz), roll, 'YXZ');
       pose.updateMatrix();
       busesMesh.setMatrixAt(i, pose.matrix);
+      if (close || bus.detailsVisible) detailsChanged = true;
       if (!close) {
+        if (!bus.detailsVisible) continue;
+        bus.detailsVisible = false;
         signs.setMatrixAt(i, hiddenDetail);
         for (let j = i * 4; j < i * 4 + 4; j++) wheelMesh.setMatrixAt(j, hiddenDetail);
         continue;
       }
+      bus.detailsVisible = true;
       detail.position.set(0, 2.69, 5.745);
       detail.rotation.set(0, 0, 0);
       detail.updateMatrix();
@@ -185,7 +190,11 @@ export function createPvtaBusLoop(
         wheelMesh.setMatrixAt(wheelIndex++, matrix.multiplyMatrices(pose.matrix, detail.matrix));
       }
     }
-    for (const mesh of [busesMesh, wheelMesh, signs]) mesh.instanceMatrix.needsUpdate = true;
+    busesMesh.instanceMatrix.needsUpdate = true;
+    if (detailsChanged) {
+      wheelMesh.instanceMatrix.needsUpdate = true;
+      signs.instanceMatrix.needsUpdate = true;
+    }
     if (rider && player && elapsed - curbSearchAt >= 0.65) {
       curbSearchAt = elapsed;
       priorCurb = findCurb(rider, player) ?? priorCurb;

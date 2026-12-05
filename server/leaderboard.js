@@ -24,7 +24,12 @@ export async function createLectureLeaderboard({
 } = {}) {
   const key = 'lecture-leaderboard';
   let saved;
-  const stored = await db?.loadKey(key);
+  let stored;
+  try {
+    stored = await db?.loadKey(key);
+  } catch (error) {
+    console.error('[lecture] Could not load Postgres leaderboard:', error);
+  }
   try {
     const data = stored ?? JSON.parse(await readFile(file, 'utf8'));
     if (typeof data?.day === 'string' && Array.isArray(data.entries)) {

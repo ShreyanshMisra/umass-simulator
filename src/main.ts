@@ -47,18 +47,28 @@ function onPreloadError(event: Event & { payload?: unknown }) {
   recoverChunk(event.payload);
 }
 
+function clearChunkReload() {
+  try {
+    sessionStorage.removeItem(reloadKey);
+  } catch {
+    // Storage may be blocked.
+  }
+}
+
 window.addEventListener('vite:preloadError', onPreloadError);
 
 if (isStatsRoute()) {
   void import('./stats/page').then(({ mountStatsPage }) => {
-    if (disposed) return;
+    if (disposed || recovering) return;
     const view = mountStatsPage(container);
     cleanup = () => view.dispose();
+    clearChunkReload();
   }).catch(recoverChunk);
 } else {
   void import('./game').then(({ bootGame }) => {
-    if (disposed) return;
+    if (disposed || recovering) return;
     cleanup = bootGame(container);
+    clearChunkReload();
   }).catch(recoverChunk);
 }
 

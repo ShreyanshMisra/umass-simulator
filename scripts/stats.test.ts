@@ -165,7 +165,7 @@ test('server exposes /stats, /stats.json, /api/stats, and /health over HTTP', as
   const statsFile = join(dir, 'stats.json');
   const port = 18787 + Math.floor(Math.random() * 1000);
   const child = spawn(process.execPath, ['server/index.js'], {
-    env: { ...process.env, PORT: String(port), STATS_FILE: statsFile },
+    env: { ...process.env, PORT: String(port), STATS_FILE: statsFile, ALLOWED_ORIGINS: 'https://preview.vercel.app' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -186,7 +186,25 @@ test('server exposes /stats, /stats.json, /api/stats, and /health over HTTP', as
 
     const health = await fetch(`http://127.0.0.1:${port}/health`);
     assert.equal(health.status, 200);
+    assert.equal(health.headers.get('Vary'), 'Origin');
+    assert.equal(health.headers.get('Access-Control-Allow-Origin'), null);
     assert.equal((await health.text()).trim(), 'ok');
+
+    for (const path of ['/api/stats', '/api/leaderboard/lecture']) {
+      const rejected = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method: 'POST',
+        headers: { Origin: 'https://unlisted.vercel.app' },
+      });
+      assert.equal(rejected.status, 403);
+      assert.equal(rejected.headers.get('Vary'), 'Origin');
+      assert.equal(rejected.headers.get('Access-Control-Allow-Origin'), null);
+      const preflight = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://preview.vercel.app', 'Access-Control-Request-Method': 'POST' },
+      });
+      assert.equal(preflight.status, 204);
+      assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), 'https://preview.vercel.app');
+    }
 
     const post = await fetch(`http://127.0.0.1:${port}/api/stats`, {
       method: 'POST',

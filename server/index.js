@@ -5,9 +5,12 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { APPEARANCE_ACK, REACTIONS_ACK, REACTION_HI_BIT, BIKE_BIT, validAppearance, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
 import { createLectureLeaderboard } from './leaderboard.js';
 import { createStatsStore } from './stats.js';
+import { createOriginAllowlist } from './origins.js';
+import { isValidPose } from './terrain.js';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const MAX_BODY_BYTES = 16 * 1024;
+const isAllowedOrigin = createOriginAllowlist(process.env.ALLOWED_ORIGINS);
 let statsDb;
 if (process.env.DATABASE_URL) {
   try {
@@ -31,12 +34,6 @@ function extractCountry(headers) {
   );
 }
 
-function setCors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-}
-
 function readBody(req, limit = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -56,14 +53,30 @@ function readBody(req, limit = MAX_BODY_BYTES) {
 }
 
 const httpServer = createServer(async (req, res) => {
-  setCors(res);
+  const { origin } = req.headers;
+  const allowedOrigin = isAllowedOrigin(origin);
+  res.setHeader('Vary', 'Origin');
+  if (allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  }
+
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (origin !== undefined && !allowedOrigin &&
+      (req.method === 'POST' || req.method === 'OPTIONS') &&
+      (url.pathname === '/api/leaderboard/lecture' || url.pathname === '/api/stats')) {
+    res.writeHead(403);
+    res.end();
+    return;
+  }
+
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
     return;
   }
 
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   if (url.pathname === '/api/leaderboard/lecture') {
     const json = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -139,6 +152,11 @@ const server = new WebSocketServer({
   server: httpServer,
   maxPayload: POSE_BYTES,
   perMessageDeflate: false,
+  verifyClient: ({ req }, done) => {
+    const { origin } = req.headers;
+    if (origin === undefined || isAllowedOrigin(origin)) done(true);
+    else done(false, 403);
+  },
 });
 
 const rooms = new Map();
@@ -195,6 +213,8 @@ server.on('connection', (socket, req) => {
     if (!binary || data.length !== POSE_BYTES || (peer.appearance ? !validAppearance(data[8]) || (!peer.reactions && data[8] & REACTION_HI_BIT) : data[8] > BIKE_BIT)) return socket.close(1003);
     if (now - peer.last < TICK_MS / 2) return;
     const x = data.readInt16LE(0) / 10, z = data.readInt16LE(4) / 10;
+    const y = data.readInt16LE(2) / 10;
+    if (!isValidPose(x, y, z)) return;
     const dt = (now - peer.last) / 1000;
     const speed = Math.hypot(x - peer.x, z - peer.z) / dt;
     peer.vx = peer.pose && speed <= 16 ? (x - peer.x) / dt : 0;
@@ -203,7 +223,7 @@ server.on('connection', (socket, req) => {
     peer.pose = data;
     peer.x = x;
     peer.z = z;
-    peer.y = data.readInt16LE(2) / 10;
+    peer.y = y;
     peer.heading = data[6] * Math.PI * 2 / 256;
     peer.flags = data[8];
   });

@@ -75,3 +75,7 @@ Three.js, TypeScript, Vite, OpenStreetMap, USGS 3DEP elevation data, and a tiny 
 ## Feedback
 - Open an issue to report bugs, request features, or share ideas.
 - Open a PR if you'd like to contribute.
+
+## License
+
+Copyright © 2026 Shreyansh Misra. UMass Simulator is licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only). If you run a modified version over a network, offer its corresponding source code to the users who interact with it. See [LICENSE](LICENSE).

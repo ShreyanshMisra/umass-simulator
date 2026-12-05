@@ -84,6 +84,7 @@ export function createPvtaBusLoop(
   audio: AudioSystem,
   onThanks: () => void,
   reply: (speaker: string, line: string) => void,
+  nowSeconds = () => Date.now() / 1000,
 ) {
   const route = createPvtaRoute();
   const group = new Group();
@@ -120,7 +121,8 @@ export function createPvtaBusLoop(
   const buses = [0, route.secondPhase].map(phase => ({
     phase, x: 0, y: 0, z: 0, fx: 0, fz: 1, speed: 0, stop: undefined as string | undefined,
   }));
-  let time = 0;
+  let elapsed = 0;
+  const hiddenDetail = new Matrix4().makeScale(0, 0, 0);
   let rider: typeof buses[number] | undefined;
   let priorCurb: [number, number] | undefined;
   let curbSearchAt = -Infinity;
@@ -150,20 +152,27 @@ export function createPvtaBusLoop(
   }
 
   function update(dt: number, player?: ReturnType<typeof createController>) {
-    time += dt;
+    elapsed += dt;
+    const clock = nowSeconds() % route.cycle;
     if (rider && player && !player.state.ridingBus) clearRide();
     for (const [i, bus] of buses.entries()) {
-      const trip = route.atTime(time + bus.phase);
+      const trip = route.atTime(clock + bus.phase);
       const p = route.positionAt(trip.distance);
       const y = ground(p.x, p.z);
       if (trip.stop && trip.stop !== bus.stop && player && Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < 18) audio.playBusChime();
       Object.assign(bus, p, { y, stop: trip.stop, speed: trip.speed });
-      const pitch = Math.atan2(ground(p.x + p.fx * 3, p.z + p.fz * 3) - ground(p.x - p.fx * 3, p.z - p.fz * 3), 6);
-      const roll = Math.atan2(ground(p.x + p.fz * 1.16, p.z - p.fx * 1.16) - ground(p.x - p.fz * 1.16, p.z + p.fx * 1.16), 2.32);
+      const close = !player || (p.x - player.pos.x) ** 2 + (p.z - player.pos.z) ** 2 <= 260 ** 2;
+      const pitch = close ? Math.atan2(ground(p.x + p.fx * 3, p.z + p.fz * 3) - ground(p.x - p.fx * 3, p.z - p.fz * 3), 6) : 0;
+      const roll = close ? Math.atan2(ground(p.x + p.fz * 1.16, p.z - p.fx * 1.16) - ground(p.x - p.fz * 1.16, p.z + p.fx * 1.16), 2.32) : 0;
       pose.position.set(p.x, y + 0.035, p.z);
       pose.rotation.set(-pitch, Math.atan2(p.fx, p.fz), roll, 'YXZ');
       pose.updateMatrix();
       busesMesh.setMatrixAt(i, pose.matrix);
+      if (!close) {
+        signs.setMatrixAt(i, hiddenDetail);
+        for (let j = i * 4; j < i * 4 + 4; j++) wheelMesh.setMatrixAt(j, hiddenDetail);
+        continue;
+      }
       detail.position.set(0, 2.69, 5.745);
       detail.rotation.set(0, 0, 0);
       detail.updateMatrix();
@@ -177,8 +186,8 @@ export function createPvtaBusLoop(
       }
     }
     for (const mesh of [busesMesh, wheelMesh, signs]) mesh.instanceMatrix.needsUpdate = true;
-    if (rider && player && time - curbSearchAt >= 0.65) {
-      curbSearchAt = time;
+    if (rider && player && elapsed - curbSearchAt >= 0.65) {
+      curbSearchAt = elapsed;
       priorCurb = findCurb(rider, player) ?? priorCurb;
     }
     audio.setBusEngine(rider?.speed);
@@ -240,8 +249,8 @@ export function createPvtaBusLoop(
       player.followBus(curbVector.set(rider.x, rider.y, rider.z), Math.atan2(rider.fx, -rider.fz), dt);
     },
     thankDriver() {
-      if (!rider || time - lastThanks < 2.8) return false;
-      lastThanks = time;
+      if (!rider || elapsed - lastThanks < 2.8) return false;
+      lastThanks = elapsed;
       audio.playBusThanks();
       reply('PVTA Driver', 'Have a great day, Minuteman!');
       onThanks();

@@ -172,8 +172,23 @@ export async function loadGroundOrtho(signal: AbortSignal, anisotropy = 4): Prom
   try {
     const response = await fetch(url, { signal });
     if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return undefined;
-    const bitmap = await createImageBitmap(await response.blob(), { imageOrientation: 'from-image' });
-    const texture = new Texture(bitmap);
+    const blob = await response.blob();
+    let texture: Texture;
+    if (typeof createImageBitmap === 'function') {
+      try {
+        texture = new Texture(await createImageBitmap(blob, { imageOrientation: 'from-image' }));
+      } catch (error) {
+        if (signal.aborted) throw error;
+        texture = new Texture(await createImageBitmap(blob));
+      }
+    } else {
+      const objectUrl = URL.createObjectURL(blob);
+      try {
+        texture = await new TextureLoader().loadAsync(objectUrl);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
     texture.flipY = false;
     texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = anisotropy;

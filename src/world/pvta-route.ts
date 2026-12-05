@@ -27,7 +27,7 @@ export function createPvtaRoute() {
   });
   const lengths = [0];
   for (let i = 0; i < points.length; i++) lengths.push(lengths[i]! + span(points[i]!, points[(i + 1) % points.length]!));
-  const length = lengths.at(-1)!;
+  const length = lengths[lengths.length - 1]!;
   const stops = PVTA_STOPS.map(({ name, vertex }) => ({ name, distance: lengths[stopSamples.get(vertex)!]! }));
 
   function centerAt(distance: number) {
@@ -65,7 +65,13 @@ export function createPvtaRoute() {
 
   function atTime(seconds: number) {
     const time = wrap(seconds, cycle);
-    const leg = legs.reduce((last, entry) => time >= entry.start ? entry : last, legs[0]!);
+    let lo = 0, hi = legs.length;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (time >= legs[mid]!.start) lo = mid;
+      else hi = mid;
+    }
+    const leg = legs[lo]!;
     const t = time - leg.start - DWELL;
     if (t < 0) return { distance: leg.stop.distance, speed: 0, stop: leg.stop.name };
     if (t < leg.ramp) return { distance: leg.stop.distance + 0.5 * ACCEL * t ** 2, speed: ACCEL * t };

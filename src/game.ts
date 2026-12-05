@@ -1,4 +1,4 @@
-import { createEngine } from './engine';
+import { createEngine, createRenderer } from './engine';
 import { mountTerrainUI } from './ui';
 import { loadGroundOrtho, loadLawnMaps, loadTerrainData } from './world/load-terrain';
 
@@ -34,17 +34,23 @@ export function bootGame(container: HTMLElement): () => void {
   let engine: ReturnType<typeof createEngine> | undefined;
 
   async function start(mount: HTMLElement) {
+    let phase: 'webgl' | 'download' | 'init' = 'webgl';
+    const webglMessage = 'WebGL 2 is required. On desktop, enable Hardware Acceleration in your browser settings or try Chrome/Edge/Safari.';
     if (!supportsWebGL2()) {
-      ui.error('WebGL 2 is required to explore UMass Simulator.');
+      ui.error(webglMessage);
       return;
     }
+    let renderer: ReturnType<typeof createRenderer> | undefined;
     try {
-      engine = createEngine(mount, ui.update, ui.setRecording, ui.setContextLost, {
+      renderer = createRenderer();
+      phase = 'init';
+      engine = createEngine(renderer, mount, ui.update, ui.setRecording, ui.setContextLost, {
         cycleTime: () => {
           const label = engine?.cycleTimeOfDay();
           if (label) ui.setTimeLabel(label);
           return label;
         },
+        onEnterGame: ui.onEnterGame,
         toggleMute: ui.toggleMute,
         syncTimeLabel: ui.setTimeLabel,
         getTimeLabel: ui.getTimeLabel,
@@ -53,14 +59,15 @@ export function bootGame(container: HTMLElement): () => void {
       });
       ui.setQualityLabel(engine.qualityLabel());
       ui.setProgress(0.06, 'Downloading UMass terrain...');
+      phase = 'download';
       const data = await loadTerrainData(controller.signal, (frac, label) => {
         ui.setProgress(0.06 + frac * 0.66, label);
       });
+      phase = 'init';
       if (controller.signal.aborted) return;
       ui.setProgress(0.80, 'Building campus landmarks and foliage...');
       engine.setTerrain(data);
       ui.setProgress(0.95, 'Preparing golden-hour light...');
-      requestAnimationFrame(() => ui.ready());
       const active = engine;
       const anisotropy = active.renderer.capabilities.getMaxAnisotropy();
       const ortho = loadGroundOrtho(controller.signal, Math.min(4, anisotropy))
@@ -73,11 +80,18 @@ export function bootGame(container: HTMLElement): () => void {
       const groundAssets = Promise.all([ortho, lawn]).then(() => undefined);
       if (engine.debugView) exposeDebugHooks(engine, groundAssets);
       else if (new URLSearchParams(location.search).get('launch') === '1') exposeLaunchHooks(engine, groundAssets);
+      requestAnimationFrame(() => { if (!controller.signal.aborted) ui.ready(); });
     } catch (error) {
       if (controller.signal.aborted) return;
       controller.abort();
-      ui.error(engine ? 'Terrain data unavailable. Check your connection.' : 'WebGL unavailable.');
-      engine?.dispose();
+      const messages = {
+        webgl: webglMessage,
+        download: 'Terrain data unavailable. Check your connection.',
+        init: 'Could not start the 3D view on this browser.',
+      };
+      ui.error(messages[phase]);
+      if (engine) engine.dispose();
+      else renderer?.dispose();
       engine = undefined;
       console.error(error);
     }

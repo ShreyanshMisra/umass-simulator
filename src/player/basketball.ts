@@ -56,6 +56,8 @@ export function createBasketball(
     resolved: true, launchX: 0, launchZ: 0,
   }));
   let cursor = 0;
+  let rackDirty = true;
+  let lastHolding = false;
 
   function shoot(x: number, y: number, z: number, yaw: number, charge: number) {
     const [localX, localZ] = toLocal(anchor, [x, z]);
@@ -83,6 +85,7 @@ export function createBasketball(
       age: 0, spin: 0, resolved: false,
       launchX: localX, launchZ: localZ,
     });
+    rackDirty = true;
     cursor = (cursor + 1) % shots.length;
   }
 
@@ -143,6 +146,10 @@ export function createBasketball(
     activeShots: () => shots.filter(shot => shot.age < BALL_LIFETIME),
     update(dt: number, x: number, z: number, holding: boolean) {
       mesh.visible = Math.hypot(x - anchor.x, z - anchor.z) < 125;
+      if (!mesh.visible || holding !== lastHolding) rackDirty = true;
+      lastHolding = holding;
+      if (!rackDirty) return;
+      rackDirty = !mesh.visible;
       let count = 0;
       if (mesh.visible) {
         for (let i = 0; i < RACK_BALLS - Number(holding); i++) {
@@ -156,7 +163,9 @@ export function createBasketball(
         if (ball.age >= BALL_LIFETIME) continue;
         const steps = Math.ceil(dt * 120);
         for (let i = 0; i < steps && ball.age < BALL_LIFETIME; i++) step(ball, dt / steps);
-        if (!mesh.visible || ball.age >= BALL_LIFETIME) continue;
+        if (ball.age >= BALL_LIFETIME) continue;
+        rackDirty = true;
+        if (!mesh.visible) continue;
         pose.position.set(ball.x, ball.y, ball.z);
         pose.rotation.set(ball.spin, 0, 0.35);
         pose.updateMatrix();

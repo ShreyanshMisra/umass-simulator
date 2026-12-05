@@ -85,7 +85,6 @@ const GREEN_RESPAWN_LINES = [
 ];
 
 const PUFF_DURATION = 0.9;
-const PUFF_STRENGTH = 16;
 const REACH = 3.0;
 const TAP_GRAB_WINDOW = 0.16;
 const DRINK_HOLD_TIME = 0.44;
@@ -259,9 +258,10 @@ export function createBarInteractions(
   function finishPuff() {
     puffClock = -1;
     eFinishedThisHold = true;
+    const strength = state.puffsRemaining === 3 ? 36 : 34;
     state.puffsRemaining--;
-    state.drunkLevel = Math.min(BLACKOUT_LEVEL, state.drunkLevel + PUFF_STRENGTH);
-    haze = Math.min(state.drunkLevel, haze + PUFF_STRENGTH);
+    state.drunkLevel = Math.min(BLACKOUT_LEVEL, state.drunkLevel + strength);
+    haze = Math.min(state.drunkLevel, haze + strength);
     audio.playPuff(false);
     if (state.puffsRemaining === 0 || state.drunkLevel >= BLACKOUT_LEVEL) startBlackout(true);
   }
@@ -349,6 +349,11 @@ export function createBarInteractions(
     beginInteraction();
   }
 
+  function hasPriority(extra: SecondaryPrompt) {
+    return Boolean(extra && (extra.transport || extra.accent === 'catch' ||
+      (state.puffsRemaining > 0 && extra.availableWithBeer)));
+  }
+
   function beginInteraction() {
     if (inputPaused() || blackoutClock >= 0 || eHeld) return;
     eHeld = true;
@@ -357,8 +362,8 @@ export function createBarInteractions(
     eConsumedByGrab = false;
     eFinishedThisHold = false;
     const extra = secondaryInteract?.();
-    if (extra?.transport || extra?.accent === 'catch') {
-      extra?.trigger();
+    if (extra && hasPriority(extra)) {
+      extra.trigger();
       eConsumedByGrab = true;
     } else if (canUseJoint() && state.puffsRemaining > 0) {
       autoDrinking = false;
@@ -413,7 +418,7 @@ export function createBarInteractions(
   function promptAction() {
     if (inputPaused() || blackoutClock >= 0) return;
     const extra = secondaryInteract?.();
-    if (extra?.transport || extra?.accent === 'catch') extra?.trigger();
+    if (extra && hasPriority(extra)) extra.trigger();
     else if (canUseJoint() && state.puffsRemaining > 0) return;
     else if (dispenseJoint()) return;
     else if (extra?.availableWithBeer) extra.trigger();
@@ -522,7 +527,7 @@ export function createBarInteractions(
 
     if (blackoutClock >= 0) return;
     const extra = secondaryInteract?.();
-    if (extra?.transport || extra?.accent === 'catch') {
+    if (extra && hasPriority(extra)) {
       overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0, extra.accent);
     } else if (canUseJoint() && state.puffsRemaining > 0) {
       overlay.showPrompt(overlay.touch ? 'Hold to Puff' : 'Hold [E] Puff',

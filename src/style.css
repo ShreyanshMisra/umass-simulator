@@ -213,7 +213,7 @@ body.recording .motion-fx { display: none; }
   border-color: #918673 #302e26 #302e26 #918673;
   pointer-events: none;
   white-space: nowrap;
-  animation: touch-hint-fade 2.5s linear forwards;
+  animation: touch-hint-fade 3.2s linear forwards;
 }
 .touch-hint[hidden], body.intro .touch-hint { display: none; }
 @keyframes touch-hint-fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
@@ -253,14 +253,30 @@ body.recording .touch-stick { display: none; }
   position: absolute;
   width: 96px;
   height: 96px;
-  margin: -48px 0 0 -48px;
+  display: none;
+  left: max(20px, env(safe-area-inset-left));
+  top: calc(100% - 96px - max(22px, calc(12px + env(safe-area-inset-bottom))));
+  opacity: 0.45;
+  transition: left 160ms ease-out, top 160ms ease-out, opacity 160ms ease-out;
   border: 2px solid;
   border-color: rgb(244 235 217 / 65%) rgb(21 24 19 / 75%) rgb(21 24 19 / 75%) rgb(244 235 217 / 65%);
   background: rgb(32 28 24 / 36%);
   pointer-events: none;
   z-index: 2;
 }
-.touch-stick[hidden] { display: none; }
+@media (pointer: coarse) { .touch-stick { display: block; } }
+.touch-stick.active { display: block; opacity: 1; transition: none; }
+.touch-stick::after {
+  content: 'WALK';
+  position: absolute;
+  inset: auto 0 4px;
+  text-align: center;
+  font: bold 10px Tahoma, Verdana, sans-serif;
+  color: #f4ebd9;
+}
+.touch-stick.active::after { display: none; }
+.touch-stick[hidden], body.intro .touch-stick, .debug-cam .touch-stick { display: none; }
+body:has(dialog[open]) .touch-stick { display: none; }
 .touch-stick.sprint { border-color: #e2b04a #881c1c #881c1c #e2b04a; box-shadow: 0 0 0 2px rgb(136 28 28 / 70%); }
 .touch-stick i {
   position: absolute;

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
   CLAIM_SPORT, FOOTBALL, LAUNCH_SPORT, NO_SPORT_OWNER, POND_GOALS, PUCK, QB_PASS,
-  SPORT_GOAL, SPORT_HELD, SPORT_HOME, SPORT_LOOSE, SPORT_MOVING, SPORT_TOUCHDOWN,
+  SPORT_GOAL, SPORT_HELD, SPORT_HOME, SPORT_LOOSE, SPORT_MOVING, SPORT_QB_CATCH, SPORT_TOUCHDOWN,
   ICE_BIT, SEATED_BIT, SWIM_BIT, BIKE_BIT, SKIN_IDS, skinIndex, inSportZone, encodeSportState,
 } from '../src/presence/protocol.js';
 
@@ -53,12 +53,12 @@ function eligible(peer, kind, now) {
 
 const initial = () => ({
   phase: SPORT_HOME, owner: NO_SPORT_OWNER, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
-  revision: 0, seq: 0, event: 0, changed: 0, age: 0, bounces: 0, target: undefined,
+  revision: 0, seq: 0, event: 0, changed: 0, age: 0, bounces: 0, target: undefined, qbPass: false,
 });
 function change(state, phase, now, owner = NO_SPORT_OWNER, event = 0) {
   state.revision++;
   state.seq = (state.seq + 1) & 65535;
-  Object.assign(state, { phase, owner, event, changed: now, age: 0, bounces: 0, target: undefined });
+  Object.assign(state, { phase, owner, event, changed: now, age: 0, bounces: 0, target: undefined, qbPass: false });
 }
 
 function heldPosition(state, peer, kind) {
@@ -90,6 +90,11 @@ export function createRoomSports() {
         reach(state, peer, kind === FOOTBALL ? 4.4 : 2.8) &&
         (kind === PUCK || (state.vy < 4 && Math.abs(state.y - (peer.y + 1.2)) < 3.5));
       if (!home && !loose && !intercept) return false;
+      if (intercept && state.qbPass) {
+        change(state, SPORT_LOOSE, now, peer.id, SPORT_QB_CATCH);
+        heldPosition(state, peer, FOOTBALL);
+        return true;
+      }
       const endZone = Math.abs((peer.x - stadium.x) * sin + (peer.z - stadium.z) * cos) >= 45.72;
       change(state, SPORT_HELD, now, peer.id, kind === FOOTBALL && intercept && endZone ? SPORT_TOUCHDOWN : 0);
       heldPosition(state, peer, kind);
@@ -98,6 +103,7 @@ export function createRoomSports() {
     if (action === QB_PASS) {
       if (state.phase !== SPORT_HOME) return false;
       change(state, SPORT_MOVING, now);
+      state.qbPass = true;
       state.x = qb.x; state.y = floor(qb.x, qb.z) + 1.65; state.z = qb.z;
       const duration = Math.max(0.85, Math.min(3.4, Math.hypot(peer.x - qb.x, peer.z - qb.z) / 26));
       const vx = peer.vx ?? 0, vz = peer.vz ?? 0;
@@ -200,7 +206,7 @@ export function createRoomSports() {
         if (!inSportZone(state, kind) || state.age > 10) change(state, SPORT_HOME, now);
         else if (kind === FOOTBALL) moveFootball(state, dt, peers, now);
         else movePuck(state, dt, now);
-      } else if (state.phase === SPORT_LOOSE && now - state.changed > (state.event === SPORT_GOAL ? 2100 : 14000)) {
+      } else if (state.phase === SPORT_LOOSE && now - state.changed > (state.event === SPORT_QB_CATCH ? 420 : state.event === SPORT_GOAL ? 2100 : 14000)) {
         change(state, SPORT_HOME, now);
       }
       if (state.event === SPORT_TOUCHDOWN && now - state.changed > 350) state.event = 0;

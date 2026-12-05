@@ -1,7 +1,7 @@
 import type { LiveSports, SportSnapshot } from '../presence/live-sports';
 import {
   CLAIM_SPORT, FOOTBALL, LAUNCH_SPORT, POND_GOALS, PUCK, QB_PASS, SPORT_GOAL,
-  SPORT_HELD, SPORT_LOOSE, SPORT_MOVING, SPORT_TOUCHDOWN, inSportZone,
+  SPORT_HELD, SPORT_LOOSE, SPORT_MOVING, SPORT_QB_CATCH, SPORT_TOUCHDOWN, inSportZone,
 } from '../presence/protocol.js';
 import { createQuarterback, createQuarterbackPass, type QuarterbackCue } from './quarterback';
 import { createBasketball } from './basketball';
@@ -394,6 +394,7 @@ export function createSportsInteractions(
   const onHockeyIce = () => player.state.onPondIce && player.state.character === 'makar';
   let live: LiveSports | undefined;
   let sharedFootball: SportSnapshot | undefined;
+  let lastPuckClaim = -Infinity;
   let sharedPuck: SportSnapshot | undefined;
   const owns = (item?: SportSnapshot) => Boolean(item?.phase === SPORT_HELD && item.owner === live?.slot);
   function sharedCatch(kind: number, item?: SportSnapshot) {
@@ -417,6 +418,7 @@ export function createSportsInteractions(
     const next = getLiveSports?.();
     if (next !== live) {
       live = next;
+      lastPuckClaim = -Infinity;
       cancelCharge();
       player.state.hasFootball = false;
       for (const ball of balls) ball.active = false;
@@ -426,6 +428,10 @@ export function createSportsInteractions(
     sharedFootball = live && inSportZone(player.pos, FOOTBALL) ? live.sample(FOOTBALL, now) : undefined;
     sharedPuck = live && inSportZone(player.pos, PUCK) ? live.sample(PUCK, now) : undefined;
     if (!live) return;
+    if (!sharedPuck && sharedPickup(PUCK) && !inputPaused() && now - lastPuckClaim >= 600) {
+      lastPuckClaim = now;
+      live.action(PUCK, CLAIM_SPORT);
+    }
     const hasFootball = owns(sharedFootball);
     if (hasFootball && !player.state.hasFootball) {
       player.state.hasLobster = player.state.hasBasketball = false;
@@ -434,7 +440,13 @@ export function createSportsInteractions(
     player.state.hasFootball = hasFootball && player.state.onFootballField;
     for (const frame of live.events()) {
       if (!inSportZone(player.pos, frame.kind)) continue;
-      if (frame.event === SPORT_TOUCHDOWN) {
+      if (frame.event === SPORT_QB_CATCH) {
+        if (frame.owner === live.slot) celebrateQuarterbackCatch();
+        else {
+          audio.playCelebration('football');
+          player.celebrate(frame.x, frame.y, frame.z, 'football');
+        }
+      } else if (frame.event === SPORT_TOUCHDOWN) {
         audio.playCelebration('football');
         player.celebrate(frame.x, frame.y, frame.z, 'football');
         celebrateBanner = { text: 'TOUCHDOWN!', detail: 'McGuirk Alumni Stadium', ttl: 2.5 };
@@ -451,8 +463,7 @@ export function createSportsInteractions(
   const quarterbackBall = balls[MAX_BALLS]!;
   const quarterback = mcguirkAnchor && createQuarterback(mcguirkAnchor, ground, player, audio, origin => {
     if (live) {
-      live.action(FOOTBALL, QB_PASS);
-      return;
+      return live.action(FOOTBALL, QB_PASS);
     }
     const pass = createQuarterbackPass(origin, player.pos, player.state.velocity);
     Object.assign(quarterbackBall, origin, {
@@ -460,6 +471,7 @@ export function createSportsInteractions(
       vx: (player.pos.x - origin.x) / pass.duration, vy: BALL_GRAVITY * pass.duration / 2,
       vz: (player.pos.z - origin.z) / pass.duration,
     });
+    return true;
   });
   if (quarterback) group.add(quarterback.model);
 
@@ -593,24 +605,33 @@ export function createSportsInteractions(
     audio.playSlapshot();
   }
 
-  function catchBall(ball: ThrownBall) {
-    if (ball === quarterbackBall) {
-      if (!quarterbackCatchable()) return;
-      cancelQuarterback();
-      cancelCharge();
-      grabFootball();
-      if (quarterback?.inEndZone()) {
-        audio.playCelebration('football');
-        player.celebrate(player.pos.x, player.pos.y, player.pos.z, 'football');
-        celebrateBanner = { text: 'TOUCHDOWN!', detail: 'McGuirk Alumni Stadium', ttl: 2.5 };
-      }
-      return;
-    }
-    ball.active = false;
+  function startSpike() {
     player.state.hasFootball = false;
     spikeClock = 0;
     spikeSlammed = false;
     player.triggerSpikeHop();
+  }
+
+  function celebrateQuarterbackCatch() {
+    cancelQuarterback();
+    cancelCharge();
+    audio.playCelebration('football');
+    player.celebrate(player.pos.x, player.pos.y, player.pos.z, 'football');
+    celebrateBanner = {
+      text: quarterback?.inEndZone() ? 'TOUCHDOWN!' : 'PASS CAUGHT!',
+      detail: 'McGuirk Alumni Stadium',
+      ttl: 2.5,
+    };
+    startSpike();
+  }
+
+  function catchBall(ball: ThrownBall) {
+    if (ball === quarterbackBall) {
+      if (quarterbackCatchable()) celebrateQuarterbackCatch();
+      return;
+    }
+    ball.active = false;
+    startSpike();
   }
 
   function nearestCart(): CartSpot | undefined {
@@ -745,7 +766,7 @@ export function createSportsInteractions(
     updateSharedSports();
     if (inputPaused()) cancelCharge();
 
-    if (!player.state.onFootballField || inputPaused()) cancelQuarterback();
+    if (!player.state.onFootballField || inputPaused() || (sharedFootball && typeof quarterback?.cue === 'number')) cancelQuarterback();
     quarterback?.update(dt);
 
     if (puckReload > 0) puckReload = Math.max(0, puckReload - dt);
@@ -893,7 +914,7 @@ export function createSportsInteractions(
         ringMesh.setMatrixAt(ringCount++, ringObj.matrix);
       }
     }
-    if (sharedFootball && !owns(sharedFootball)) {
+    if (sharedFootball && sharedFootball.event !== SPORT_QB_CATCH && !owns(sharedFootball)) {
       const ball = sharedFootball;
       poseObj.position.set(ball.x, ball.y, ball.z);
       poseObj.rotation.set(-Math.atan2(ball.vy, Math.max(0.1, Math.hypot(ball.vx, ball.vz))),

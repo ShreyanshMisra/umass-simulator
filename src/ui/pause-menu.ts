@@ -5,6 +5,7 @@ import './pause-menu.css';
 
 export interface PauseMenuActions {
   getSelectedCharacter: () => SelectableCharacterId;
+  isOnBasketballCourt: () => boolean;
   isOnFootballField: () => boolean;
   onSelectCharacter: (id: SelectableCharacterId) => void;
   onOpenMap: () => void;
@@ -69,7 +70,8 @@ const CONTROLS: [string, string][] = [
   ['B', 'Bike (Hold S to Reverse Slowly)'],
   ['V', 'First / Third-Person View'],
   ['E', 'Beer · NPCs / Food · Sports · Lights · Sit'],
-  ['F / Right-Click', 'Hold & Release to Throw Football / Shoot Puck'],
+  ['F / Right-Click', 'Hold & Release to Throw Football / Shoot Puck or Basketball'],
+  ['G', 'Thank PVTA Bus Driver (while riding)'],
   ['M', 'Campus Map, Passport & Share Link'],
   ['1 / 2 / 3', 'Bike Bell · Wave · Cheers (Play mode)'],
   ['P', 'Save Postcard PNG Snapshot'],
@@ -83,7 +85,8 @@ const TOUCH_CONTROLS: [string, string][] = [
   ['Two Fingers', 'Pinch to Zoom Camera'],
   ['Jump', 'Jump (2× = Double Jump w/ Cady)'],
   ['Bike', 'Ride or Hop Off Bike'],
-  ['Action', 'Tap to Use · Hold to Throw'],
+  ['Action', 'Tap to Interact · Hold to Drink / Puff'],
+  ['Throw / Shoot / Catch', 'Hold & Release to Throw / Shoot · Tap to Catch'],
   ['React', 'Bike Bell · Wave · Cheers (Play mode)'],
   ['Map', 'Campus Map, Passport & Fast Travel'],
   ['Menu', 'View · Time · Audio · 9:16 · Snap'],
@@ -130,7 +133,7 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
       </section>
       <section>
         <h3>Choose Character</h3>
-        <p class="pause-field-note" hidden>McGuirk Field Gameday Suit Active (1.5× Speed) — selected character resumes when leaving the turf.</p>
+        <p class="pause-field-note" hidden></p>
         <div class="char-grid"></div>
       </section>
       <section>
@@ -212,7 +215,10 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
     for (const [id, btn] of charButtons) {
       btn.setAttribute('aria-pressed', String(id === selected));
     }
-    fieldNote.hidden = !actions.isOnFootballField();
+    const onCourt = actions.isOnBasketballCourt();
+    fieldNote.hidden = !actions.isOnFootballField() && !onCourt;
+    fieldNote.textContent = onCourt ? 'Southwest Basketball Courts · Court #32 Active — 1.5× Speed & Jump'
+      : 'McGuirk Field Gameday Suit Active (1.5× Speed) — selected character resumes when leaving the turf.';
     timeBtn.textContent = `Time: ${actions.getTimeLabel()}`;
     syncGraphics();
     for (const input of seasons) input.checked = input.value === actions.getSeason();

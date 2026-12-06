@@ -20,8 +20,8 @@ export function mountAbout(parent: HTMLElement, id: string) {
       </section>
       <section>
         <h3>License</h3>
-        <p>UMass Simulator — Copyright (C) 2026 Shreyansh Misra</p>
-        <p>GNU AFFERO GENERAL PUBLIC LICENSE, Version 3</p>
+        <p>UMass Simulator<br>Copyright © 2026 Shreyansh Misra</p>
+        <p>GNU Affero General Public License, version 3</p>
       </section>
     </div>`;
   parent.append(dialog);

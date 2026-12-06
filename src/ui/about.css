@@ -13,6 +13,28 @@
 }
 .about-dialog::backdrop { background: rgb(26 24 20 / 42%); }
 .about-dialog header { gap: 8px; }
+.title-lockup .about-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 8px 14px;
+  color: #f8f0dd;
+  background: #782525;
+  border-bottom: 2px solid #532323;
+}
+.title-lockup .about-dialog h2 { margin: 0; font: bold 20px/1.1 Georgia, serif; }
+.title-lockup .about-dialog button {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid;
+  border-color: #fff5e4 #736858 #736858 #fff5e4;
+  border-radius: 1px;
+  color: #3d362c;
+  background: #e5dac4;
+  font: inherit;
+  cursor: pointer;
+}
+.title-lockup .about-dialog button:focus-visible { outline: 2px solid #9b5943; outline-offset: 2px; }
 .about-copy { padding: 12px 14px 14px; }
 .about-copy p { margin: 0; }
 .about-copy section { margin-top: 12px; }

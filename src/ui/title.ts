@@ -1,4 +1,3 @@
-import { createWordmark } from './brand';
 import './title.css';
 import { mountAbout } from './about';
 
@@ -6,7 +5,7 @@ export function mountTitle(container: HTMLElement, onPlay: (mode: 'play' | 'expl
   const lockup = document.createElement('div');
   lockup.className = 'title-lockup';
   const heading = document.createElement('h1');
-  heading.append(createWordmark());
+  heading.textContent = 'UMASS SIMULATOR';
   const choices = document.createElement('div');
   choices.className = 'title-choices';
   let playCaption: HTMLElement | undefined;

@@ -62,12 +62,15 @@ export function mountDrunkOverlay(
   shotOffer.className = 'shot-offer';
   shotOffer.setAttribute('aria-labelledby', 'shot-offer-title');
   shotOffer.setAttribute('aria-describedby', 'shot-offer-line');
-  shotOffer.innerHTML = `<h2 id="shot-offer-title">Monkey Bar Bartender</h2>
-    <p id="shot-offer-line">You bored of beer yet? Here's a green tea shot</p>
+  shotOffer.innerHTML = `<h2 id="shot-offer-title"></h2>
+    <p id="shot-offer-line"></p>
     <div class="shot-offer-actions">
-      <button type="button" data-accept>[ Accept ]</button>
+      <button type="button" data-accept></button>
       <button type="button" data-decline autofocus>[ Decline ]</button>
     </div>`;
+  const offerTitle = shotOffer.querySelector('h2')!;
+  const offerLine = shotOffer.querySelector('p')!;
+  const acceptButton = shotOffer.querySelector<HTMLButtonElement>('[data-accept]')!;
   let shotActions: { accept: () => void; decline: () => void } | undefined;
   function resolveOffer(choice: 'accept' | 'decline') {
     const action = shotActions?.[choice];
@@ -75,7 +78,7 @@ export function mountDrunkOverlay(
     shotOffer.close();
     action?.();
   }
-  shotOffer.querySelector('[data-accept]')!.addEventListener('click', () => resolveOffer('accept'), options);
+  acceptButton.addEventListener('click', () => resolveOffer('accept'), options);
   shotOffer.querySelector('[data-decline]')!.addEventListener('click', () => resolveOffer('decline'), options);
   shotOffer.addEventListener('cancel', event => {
     event.preventDefault();
@@ -90,9 +93,15 @@ export function mountDrunkOverlay(
 
   return {
     touch,
-    get shotOfferOpen() { return shotOffer.open; },
-    offerShot(actions: { accept: () => void; decline: () => void }) {
+    get offerOpen() { return shotOffer.open; },
+    offer(
+      speaker: string, line: string, acceptLabel: string,
+      actions: { accept: () => void; decline: () => void },
+    ) {
       if (shotOffer.open) return;
+      offerTitle.textContent = speaker;
+      offerLine.textContent = line;
+      acceptButton.textContent = `[ ${acceptLabel} ]`;
       shotActions = actions;
       shotOffer.showModal();
     },

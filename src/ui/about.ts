@@ -9,6 +9,7 @@ export function mountAbout(parent: HTMLElement, id: string) {
     <header><h2 id="${id}">About UMass Simulator</h2><button type="button" autofocus>Close ×</button></header>
     <div class="about-copy">
       <p>Thank you for playing! To the UMass community, I hope this brings back good memories of being on campus. To future Minutemen, you’re going to have an unforgettable time.</p>
+      <p>UMass Simulator is an independent project and is neither affiliated with nor endorsed by the University of Massachusetts Amherst.</p>
       <section>
         <h3>Send Feedback, Feature Requests, or Report Bugs</h3>
         <p>Reach out on <a href="https://x.com/shreyanshmisra6" target="_blank" rel="noopener">Twitter</a> or <a href="https://github.com/ShreyanshMisra" target="_blank" rel="noopener">GitHub</a>.</p>

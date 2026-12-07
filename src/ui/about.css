@@ -38,6 +38,6 @@
 .about-copy { padding: 12px 14px 14px; }
 .about-copy p { margin: 0; }
 .about-copy section { margin-top: 12px; }
-.about-copy section p + p { margin-top: 6px; }
+.about-copy p + p { margin-top: 6px; }
 .about-copy h3 { margin: 0 0 4px; color: #782525; font: bold 14px/1.2 Georgia, serif; }
 .about-copy a { color: #782525; }

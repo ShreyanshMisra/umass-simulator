@@ -76,8 +76,8 @@ try {
   // 2. Boot normal play with ?perf=1, verify Phase 5 title, enter play, bike, discover a zone, open map, run GPU bench, and toggle 9:16 mode.
   await page.goto(`http://localhost:${port}/?perf=1`);
   await page.waitForSelector('.title-play', { timeout: 60000 });
-  const titleText = await page.textContent('.title-lockup h1');
-  if (titleText?.trim() !== 'UMASS SIMULATOR') throw new Error(`Unexpected title: ${titleText}`);
+  const titleText = await page.locator('.title-lockup h1 img').getAttribute('alt');
+  if (titleText?.trim() !== 'UMass Simulator') throw new Error(`Unexpected title: ${titleText}`);
   await page.click('.title-play');
   await page.waitForTimeout(80);
   await page.keyboard.press('Space');

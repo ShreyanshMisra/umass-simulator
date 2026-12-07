@@ -1,6 +1,7 @@
+import { createWordmark } from './brand';
 import { PASSPORT_STAMPS, type Passport } from '../world/passport';
 
-export function renderPassportCard(passport: Passport, ready: BlobCallback) {
+export async function renderPassportCard(passport: Passport, ready: BlobCallback) {
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
   canvas.height = 1350;
@@ -17,8 +18,9 @@ export function renderPassportCard(passport: Passport, ready: BlobCallback) {
   ctx.strokeRect(45, 45, 990, 1260);
   ctx.textAlign = 'center';
   ctx.fillStyle = maroon;
-  ctx.font = 'bold 72px Georgia, serif';
-  ctx.fillText('UMASS SIMULATOR', 540, 151);
+  const logo = createWordmark();
+  try { await logo.decode(); } catch { return ready(null); }
+  ctx.drawImage(logo, 396, 55, 288, 110);
   ctx.font = 'bold 30px Tahoma, Verdana, sans-serif';
   ctx.fillText('OFFICIAL PASSPORT', 540, 200);
   ctx.fillRect(90, 225, 900, 2);

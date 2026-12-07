@@ -1,3 +1,4 @@
+import { createWordmark } from '../ui/brand';
 import { loadSeason, saveSeason, type Season } from './season';
 import { createPvtaBusLoop } from '../world/pvta-bus';
 import { createVendingMachines } from '../world/vending-machines';
@@ -163,7 +164,7 @@ export function createEngine(
   let recording = false;
   let snapRequested = false;
 
-  function capturePostcard(source: HTMLCanvasElement) {
+  async function capturePostcard(source: HTMLCanvasElement) {
     const shot = document.createElement('canvas');
     shot.width = source.width;
     shot.height = source.height;
@@ -173,18 +174,14 @@ export function createEngine(
     const scale = Math.max(1, source.height / 720);
     const pad = Math.round(14 * scale);
     ctx.font = `bold ${Math.round(13 * scale)}px Tahoma, Verdana, sans-serif`;
-    const stamp = 'UMASS SIMULATOR • AMHERST, MA';
-    const tw = ctx.measureText(stamp).width;
-    const bx = shot.width - tw - pad * 2.2;
-    const by = shot.height - Math.round(30 * scale);
-    ctx.fillStyle = 'rgba(30, 24, 21, 0.72)';
-    ctx.fillRect(bx, by, tw + pad * 1.2, Math.round(21 * scale));
-    ctx.strokeStyle = '#c9b593';
-    ctx.lineWidth = Math.max(1, scale);
-    ctx.strokeRect(bx, by, tw + pad * 1.2, Math.round(21 * scale));
+    const logo = createWordmark();
+    try { await logo.decode(); } catch { return; }
+    const width = Math.min(144 * scale, shot.width / 3);
+    const height = width * logo.naturalHeight / logo.naturalWidth;
+    ctx.drawImage(logo, shot.width - pad - width, shot.height - pad - height - 16 * scale, width, height);
     ctx.fillStyle = '#f4ebd9';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(stamp, bx + pad * 0.6, by + Math.round(10.5 * scale));
+    ctx.textAlign = 'right';
+    ctx.fillText('AMHERST, MA', shot.width - pad, shot.height - pad);
     shot.toBlob(blob => {
       if (!blob || disposed) return;
       if (!debugView) passport.award('postcard');

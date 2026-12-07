@@ -40,6 +40,8 @@ body.stats-mode #app {
   color: #f4ebd9;
 }
 
+.stats-head h1 img { width: 148px; vertical-align: middle; }
+
 .stats-meta {
   margin-top: 4px;
   font-size: 11px;

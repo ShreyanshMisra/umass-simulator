@@ -12,12 +12,14 @@ docs/grader-shots/**
 
 # Photos elsewhere, including camera originals and saved image pages.
 *.[jJ][pP][gG]
-!/public/og-image.jpg
+!/public/pixel-social.jpg
 *.[jJ][pP][eE][gG]
 *.[jJ][pP][eE]
 *.[jJ][fF][iI][fF]
 *.[pP][nN][gG]
 *.[wW][eE][bB][pP]
+!/public/pixel-wordmark.webp
+!/public/pixel-icon.png
 !/public/world/ground_ortho.webp
 !/src/world/foliage/campus-leaves.webp
 !/src/world/foliage/campus-leaf-normals.webp

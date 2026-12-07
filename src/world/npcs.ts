@@ -5,14 +5,18 @@ import {
   CylinderGeometry,
   Float32BufferAttribute,
   Group,
+  MathUtils,
   Mesh,
   MeshLambertMaterial,
+  Quaternion,
   SphereGeometry,
+  type PerspectiveCamera,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AudioSystem } from '../audio';
 import { patchHorizonFog } from '../engine/horizon-fog';
+import type { CoolerSite } from '../player/bar';
 import type { createController } from '../player/controller';
 import type { LandmarkAnchor } from './geodata';
 import { toWorld } from './landmarks';
@@ -29,7 +33,7 @@ export interface NpcPrompt {
 
 export interface NpcDescriptor {
   id: string;
-  kind: 'lobster' | 'pizza' | 'reindeer' | 'lecture' | 'greeter' | 'bartender';
+  kind: 'lobster' | 'pizza' | 'reindeer' | 'lecture' | 'greeter' | 'bartender' | 'thad';
   name: string;
   landmarkId: string;
   x: number;
@@ -43,6 +47,7 @@ export interface NpcDescriptor {
 interface NpcInstance extends NpcDescriptor {
   root: Group;
   rightArm?: Group;
+  leftArm?: Group;
   head?: Group;
   waveTimer: number;
   nodTimer: number;
@@ -134,10 +139,11 @@ function createTableGeometry(kind: 'lobster' | 'pizza'): BufferGeometry {
   return mergeParts(parts);
 }
 
-type CampusLook = 'jinu' | 'sonny' | 'bartender';
+type CampusLook = 'jinu' | 'sonny' | 'bartender' | 'thad';
 const CAMPUS_CLOTHES = {
   jinu: { skin: '#bd8863', coat: '#881c1c', accent: '#eee1c4' },
   sonny: { skin: '#dab394', coat: '#345770', accent: '#c2d2cc' },
+  thad: { skin: '#efc0a5', coat: '#881c1c', accent: '#f0ddba' },
   bartender: { skin: '#bd8468', coat: '#68502f', accent: '#e6b46c' },
 } satisfies Record<CampusLook, { skin: string; coat: string; accent: string }>;
 
@@ -162,6 +168,13 @@ function campusFace(look: CampusLook, skin: string): BufferGeometry[] {
       head.push(paintPart(new BoxGeometry(0.009, 0.008, 0.11), frame, side * 0.092, 0.18, 0.09, 0, side * 0.18));
     }
     head.push(paintPart(new BoxGeometry(0.032, 0.008, 0.009), frame, 0, 0.183, 0.154));
+  } else if (look === 'thad') {
+    const cap = '#233a52';
+    head.push(
+      paintPart(new SphereGeometry(1, 12, 8), cap, 0, 0.245, 0, 0.146, 0.08, 0.15),
+      paintPart(new BoxGeometry(0.19, 0.02, 0.16), cap, 0, 0.218, -0.15),
+      paintPart(new BoxGeometry(0.10, 0.02, 0.014), '#d8ccb4', 0, 0.22, 0.149),
+    );
   } else {
     head.push(
       paintPart(new SphereGeometry(1, 10, 8), hair, 0, 0.172, -0.072, 0.137, 0.155, 0.077),
@@ -183,9 +196,9 @@ function campusFace(look: CampusLook, skin: string): BufferGeometry[] {
   return head;
 }
 
-function createVendorNpc(kind: 'chef' | 'pizza' | 'student' | CampusLook, material: MeshLambertMaterial): { root: Group; rightArm: Group; head: Group } {
+function createVendorNpc(kind: 'chef' | 'pizza' | 'student' | CampusLook, material: MeshLambertMaterial): { root: Group; rightArm: Group; leftArm?: Group; head: Group } {
   const root = new Group();
-  const campus = kind === 'jinu' || kind === 'sonny' || kind === 'bartender' ? CAMPUS_CLOTHES[kind] : undefined;
+  const campus = kind in CAMPUS_CLOTHES ? CAMPUS_CLOTHES[kind as CampusLook] : undefined;
   const SKIN = campus?.skin ?? '#d6a07b';
   const PANTS = '#23262c';
   const COAT = campus?.coat ?? (kind === 'chef' ? '#f6f5f0' : kind === 'student' ? '#627146' : '#961e1e');
@@ -213,9 +226,9 @@ function createVendorNpc(kind: 'chef' | 'pizza' | 'student' | CampusLook, materi
       paintPart(new BoxGeometry(0.09, 0.043, 0.013), ACCENT, -0.096, 1.23, 0.134),
     ] : [paintPart(new BoxGeometry(0.30, 0.48, 0.03), '#f6f5f0', 0, 1.00, 0.125)]),
     paintPart(new BoxGeometry(0.14, 0.06, 0.06), ACCENT, 0, 1.37, 0.11),
-    // Left arm resting by side
-    paintPart(new CylinderGeometry(0.052, 0.046, 0.48, 8), COAT, -0.245, 1.12, 0.04, 1, 1, 1, -0.2),
-    paintPart(new SphereGeometry(1, 8, 6), SKIN, -0.245, 0.87, 0.09, 0.048, 0.052, 0.045),
+    // Thad’s left arm is articulated for the lift.
+    ...(kind === 'thad' ? [] : [paintPart(new CylinderGeometry(0.052, 0.046, 0.48, 8), COAT, -0.245, 1.12, 0.04, 1, 1, 1, -0.2),
+    paintPart(new SphereGeometry(1, 8, 6), SKIN, -0.245, 0.87, 0.09, 0.048, 0.052, 0.045)]),
   ];
   const bodyMesh = new Mesh(mergeParts(bodyParts), material);
   bodyMesh.castShadow = bodyMesh.receiveShadow = false;
@@ -249,7 +262,7 @@ function createVendorNpc(kind: 'chef' | 'pizza' | 'student' | CampusLook, materi
       paintPart(new BoxGeometry(0.047, 0.015, 0.017), '#483020', -0.045, 0.207, 0.134, 1, 1, 1, 0.28),
       paintPart(new BoxGeometry(0.047, 0.015, 0.017), '#483020', 0.045, 0.207, 0.134, 1, 1, 1, -0.28),
     );
-  } else if (kind === 'jinu' || kind === 'sonny' || kind === 'bartender') {
+  } else if (kind === 'jinu' || kind === 'sonny' || kind === 'bartender' || kind === 'thad') {
     headParts.push(...campusFace(kind, SKIN));
     if (kind === 'bartender') root.scale.setScalar(0.95);
   } else {
@@ -262,6 +275,13 @@ function createVendorNpc(kind: 'chef' | 'pizza' | 'student' | CampusLook, materi
   head.add(headMesh);
 
   root.add(bodyMesh, rightArm, head);
+  if (kind === 'thad') {
+    const leftArm = new Group();
+    leftArm.position.set(-0.245, 1.34, 0);
+    leftArm.add(new Mesh(armGeo.clone(), material));
+    root.add(leftArm);
+    return { root, rightArm, leftArm, head };
+  }
   return { root, rightArm, head };
 }
 
@@ -362,6 +382,7 @@ export function createNpcSystem(
   onEatLobster?: () => void,
   lecture?: { x: number; z: number; open: () => void; available: () => boolean },
   onShotOffer?: () => void,
+  onKegOffer?: () => void,
 ) {
   const group = new Group();
   group.name = 'Campus NPCs';
@@ -396,10 +417,12 @@ export function createNpcSystem(
     appearance.root.position.set(x, y, z);
     appearance.root.rotation.y = spot.yaw;
     group.add(appearance.root);
-    npcs.push({
-      ...appearance, id, kind: id === 'bartender' ? 'bartender' : 'greeter', name, landmarkId,
+    const npc: NpcInstance = {
+      ...appearance, id, kind: id === 'bartender' || id === 'thad' ? id : 'greeter', name, landmarkId,
       x, y, z, yaw: spot.yaw, waveTimer: 0, nodTimer: 0, ...(greeting ? { greeting } : {}),
-    });
+    };
+    npcs.push(npc);
+    return npc;
   }
 
   // Gorman is an OSM building without a hero landmark entrance.
@@ -409,6 +432,38 @@ export function createNpcSystem(
   if (cics) addCampusNpc('sonny', 'Sonny', cics.id, entranceSpot(cics, 3.8, 1.8), 'Hey, welcome to UMass CICS!');
   const monkeyBar = anchors.find(anchor => anchor.id === 'monkey-bar');
   if (monkeyBar) addCampusNpc('bartender', 'Monkey Bar Bartender', monkeyBar.id, entranceSpot(monkeyBar, 2.8, -1.65));
+
+  let thad: NpcInstance | undefined;
+  let tailgateCooler: CoolerSite | undefined;
+  const keg = new Vector3();
+  const stadium = anchors.find(anchor => anchor.id === 'mcguirk-stadium');
+  if (stadium) {
+    // Open south approach, to the side of the scoreboard.
+    const [x, z] = toWorld(stadium, [8, 90]);
+    const host = addCampusNpc('thad', 'Thad', stadium.id, { x, z, yaw: stadium.rotY });
+    thad = host;
+    if (host) {
+      const up = new Vector3(0, 1, 0);
+      host.root.scale.setScalar(1.23);
+      const kegs = new Mesh(mergeParts([
+        new Vector3(0, 0, 0.58), new Vector3(0.9, 0, 0.45), new Vector3(1.67, 0, 0.49),
+      ].flatMap(offset => {
+        const at = offset.applyAxisAngle(up, host.yaw).add(host.root.position);
+        at.y = ground(at.x, at.z);
+        return [
+          paintPart(new CylinderGeometry(0.29, 0.29, 0.54, 14), '#aeb6bd', at.x, at.y + 0.27, at.z),
+          ...[0.055, 0.48].map(y => paintPart(new CylinderGeometry(0.312, 0.312, 0.07, 14), '#666f78', at.x, at.y + y, at.z)),
+          paintPart(new CylinderGeometry(0.055, 0.072, 0.10, 10), '#4a5059', at.x, at.y + 0.57, at.z),
+        ];
+      })), material);
+      kegs.name = 'Tailgate kegs';
+      group.add(kegs);
+      keg.set(0, 0, 0.58).applyAxisAngle(up, host.yaw).add(host.root.position);
+      keg.y = ground(keg.x, keg.z);
+      const [cx, cz] = toWorld(stadium, [15, 91]);
+      tailgateCooler = { name: 'McGuirk Tailgate Cooler', blackout: 'THE TAILGATE TAPPED YOU OUT.', at: [cx, cz], yaw: stadium.rotY };
+    }
+  }
 
   function addTableVendor(id: string, name: string, kind: 'lobster' | 'pizza', anchor: LandmarkAnchor) {
     const spot = entranceSpot(anchor, 4.2, 2.4);
@@ -483,6 +538,89 @@ export function createNpcSystem(
     });
   }
 
+  let kegTime = -1;
+  let wasVisible = true;
+  let gulped = false;
+  const inverted = new Quaternion();
+  const standing = new Quaternion();
+  const previousView = new Quaternion();
+  const target = new Vector3();
+  const ankle = new Vector3();
+  const armDown = new Vector3(0, -1, 0);
+  const cameraOffset = new Vector3(3.4, 1.7, 2.2);
+  const up = new Vector3(0, 1, 0);
+  const grip = new Vector3();
+
+  function canKegStand() {
+    const state = player.state;
+    return kegTime < 0 && state.mode === 'walk' && !state.swimming && !state.ridingBus && !state.seated &&
+      !state.hasFootball && !state.hasBasketball && !state.hasLobster;
+  }
+
+  function startKegStand() {
+    if (!thad || !canKegStand() || nearestNpc() !== thad) return false;
+    kegTime = 0;
+    gulped = false;
+    wasVisible = player.model.visible;
+    player.resetInput();
+    player.setFrozen(true);
+    return true;
+  }
+
+  function finishKegStand() {
+    kegTime = -1;
+    player.model.visible = wasVisible;
+    player.setFrozen(false);
+    for (const arm of [thad?.leftArm, thad?.rightArm]) {
+      arm?.rotation.set(0, 0, 0);
+      arm?.scale.setScalar(1);
+    }
+  }
+
+  function animateKegStand(dt: number, camera: PerspectiveCamera, onDrink: () => void) {
+    if (!thad || kegTime < 0) return;
+    kegTime += dt;
+    if (kegTime >= 3 - 1e-8) {
+      finishKegStand();
+      onDrink();
+      return;
+    }
+    if (!gulped && kegTime >= 1.1) {
+      gulped = true;
+      audio.playGulp();
+    }
+
+    const lift = MathUtils.smoothstep(Math.min(kegTime, 3 - kegTime), 0, 0.52);
+    player.model.visible = true;
+    // The inverted avatar faces Thad; its mouth ends up just above the tap.
+    const tilt = Math.sin(kegTime * 11) * 0.025;
+    standing.copy(player.model.quaternion);
+    player.model.rotation.set(0, thad.yaw, Math.PI + tilt, 'YXZ');
+    inverted.copy(player.model.quaternion);
+    player.model.quaternion.copy(standing).slerp(inverted, lift);
+    target.copy(keg);
+    target.y += 0.66 + 1.48 * player.model.scale.y + Math.sin(kegTime * 12) * 0.025;
+    player.model.position.lerp(target, lift);
+
+    for (const arm of [thad.leftArm, thad.rightArm]) {
+      if (!arm) continue;
+      ankle.set(-Math.sign(arm.position.x) * 0.11, 0.09, -0.035);
+      ankle.multiply(player.model.scale).applyQuaternion(inverted).add(target);
+      thad.root.worldToLocal(ankle).sub(arm.position);
+      arm.scale.y = MathUtils.lerp(1, ankle.length() / 0.47, lift);
+      grip.copy(ankle).normalize();
+      arm.quaternion.identity().slerp(standing.setFromUnitVectors(armDown, grip), lift);
+    }
+
+    previousView.copy(camera.quaternion);
+    target.copy(cameraOffset).applyAxisAngle(up, thad.yaw).add(keg);
+    camera.position.lerp(target, lift);
+    target.copy(keg);
+    target.y += 1.1;
+    camera.lookAt(target);
+    camera.quaternion.slerp(previousView, 1 - lift);
+  }
+
   let clock = 0;
   let nearest: NpcInstance | undefined;
 
@@ -525,6 +663,8 @@ export function createNpcSystem(
       player.celebrate(player.pos.x, player.pos.y, player.pos.z, 'football');
     } else if (npc.kind === 'lecture') {
       if (lecture?.available()) lecture.open();
+    } else if (npc.kind === 'thad') {
+      if (canKegStand()) onKegOffer?.();
     } else if (npc.kind === 'bartender') {
       onShotOffer?.();
     } else if (npc.kind === 'reindeer' || npc.greeting) {
@@ -544,6 +684,16 @@ export function createNpcSystem(
         detail: 'Calc Midterm',
         availableWithBeer: true,
         trigger: () => interactNpc(student),
+      };
+    }
+    if (nearest.kind === 'thad') {
+      if (!canKegStand()) return;
+      const npc = nearest;
+      return {
+        action: touch ? 'Talk to Thad' : '[E] Talk to Thad',
+        detail: 'McGuirk Tailgate',
+        availableWithBeer: true,
+        trigger: () => interactNpc(npc),
       };
     }
     if (nearest.kind === 'greeter' || nearest.kind === 'bartender') {
@@ -644,6 +794,10 @@ export function createNpcSystem(
 
   return {
     group,
+    tailgateCooler,
+    get kegStandActive() { return kegTime >= 0; },
+    startKegStand,
+    animateKegStand,
     npcs: (): NpcDescriptor[] => npcs.map(({ id, kind, name, landmarkId, x, y, z, yaw, tableX, tableZ }) => ({
       id,
       kind,
@@ -666,6 +820,7 @@ export function createNpcSystem(
     hitTarget,
     update,
     dispose() {
+      if (kegTime >= 0) finishKegStand();
       lobsterTableGeo.dispose();
       pizzaTableGeo.dispose();
       group.traverse(o => {

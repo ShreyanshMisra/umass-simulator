@@ -148,7 +148,8 @@ export function createEngine(
   let map: ReturnType<typeof createCampusMap> | undefined;
   const mapOpen = () => map?.open === true;
   let lecture: ReturnType<typeof createLectureTrial> | undefined;
-  const interactionOpen = () => lecture?.open === true || drunkOverlay?.shotOfferOpen === true;
+  const kegStandActive = () => npcs?.kegStandActive === true;
+  const interactionOpen = () => lecture?.open === true || drunkOverlay?.offerOpen === true;
   let pauseMenu: ReturnType<typeof createPauseMenu> | undefined;
   const menuOpen = () => pauseMenu?.open === true;
   let intro: ReturnType<typeof createIntro> | undefined;
@@ -211,14 +212,14 @@ export function createEngine(
     setRecording(!recording);
   }
   function toggleMap() {
-    if (interactionOpen()) return;
+    if (interactionOpen() || kegStandActive()) return;
     if (!map || !player || introActive() || bar?.blackoutActive || recording || menuOpen()) return;
     player.resetInput();
     map.update(player.pos.x, player.pos.z, player.state.heading);
     map.toggle();
   }
   function toggleMenu(graphics = false) {
-    if (interactionOpen()) return;
+    if (interactionOpen() || kegStandActive()) return;
     if (!pauseMenu || !player || introActive() || bar?.blackoutActive || recording || mapOpen()) return;
     player.resetInput();
     if (graphics) pauseMenu.openGraphics();
@@ -242,7 +243,7 @@ export function createEngine(
     requestRender();
   }
   function fastTravel(target: MapTravelTarget, fromDeepLink = false) {
-    if (!player || (!fromDeepLink && introActive()) || bar?.blackoutActive || !world) return;
+    if (!player || (!fromDeepLink && introActive()) || bar?.blackoutActive || kegStandActive() || !world) return;
     stats.markTeleport();
     lecture?.stop();
     busLoop?.clearRide();
@@ -293,7 +294,7 @@ export function createEngine(
   }
 
   function mapKey(event: KeyboardEvent) {
-    if (interactionOpen()) return;
+    if (interactionOpen() || kegStandActive()) return;
     if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
         event.target instanceof HTMLInputElement) return;
     if (event.code === 'KeyG' && busLoop?.riding) {
@@ -416,6 +417,7 @@ export function createEngine(
     bar?.update(dt);
     if (busLoop?.riding) busLoop.carryPlayer(player, dt);
     else player.update(dt);
+    npcs?.animateKegStand(dt, camera, () => bar?.drinkKegStand());
     lecture?.update(now);
     if (!bar?.blackoutActive) {
       if (player.overlook?.id === 'du-bois-overlook') passport.award('overlook');
@@ -549,8 +551,8 @@ export function createEngine(
     thankDriver,
     react,
     hasPresence: () => Boolean(presence),
-    toggleBike: () => { if (!lecture?.active && !mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
-    toggleView: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.toggleView(); },
+    toggleBike: () => { if (!kegStandActive() && !lecture?.active && !mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
+    toggleView: () => { if (!kegStandActive() && !mapOpen() && !menuOpen() && !introActive()) player?.toggleView(); },
     sportPress(action: NonNullable<HudStateInput['sportAction']>) {
       if (sports?.touchAction() !== action) return;
       if (action === 'CATCH') sports.catchNearby();
@@ -656,7 +658,7 @@ export function createEngine(
       scene.add(world.object, ring, architecture.group, landmarks.group);
       if (!debugView) {
         player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
-          () => mapOpen() || menuOpen() || interactionOpen() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles.concat(props.vehicleObstacles),
+          () => mapOpen() || menuOpen() || interactionOpen() || kegStandActive() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles.concat(props.vehicleObstacles),
           () => passport.award('double-jump'));
         player.setWinterSnow(season === 'winter');
         scene.add(player.model, player.trailMesh);
@@ -692,7 +694,7 @@ export function createEngine(
           () => {
             if (interactionOpen() || !player || !bar || bar.blackoutActive) return;
             player.resetInput();
-            drunkOverlay?.offerShot({
+            drunkOverlay?.offer('Monkey Bar Bartender', "You bored of beer yet? Here's a green tea shot", 'Accept', {
               accept: () => {
                 if (bar?.drinkGreenTeaShot() && !bar.blackoutActive) {
                   drunkOverlay?.showDialogue('Green Tea Shot!', 'Monkey Bar', 2400);
@@ -701,13 +703,27 @@ export function createEngine(
               decline: () => drunkOverlay?.showDialogue('Monkey Bar Bartender', 'Fair enough.'),
             });
           },
+          () => {
+            if (interactionOpen() || !player || !bar || bar.blackoutActive || lecture?.active) return;
+            player.resetInput();
+            drunkOverlay?.offer('Thad', 'Tryna hit a keg stand?', 'Approve', {
+              accept: () => {
+                if (npcs?.startKegStand()) {
+                  bar?.cancelHold();
+                  drunkOverlay?.hidePrompt();
+                  drunkOverlay?.hideDialogue();
+                }
+              },
+              decline: () => drunkOverlay?.showDialogue('Thad', 'Lame'),
+            });
+          },
         );
         sports = createSportsInteractions(
           player,
           canvas,
           world.sampler.getTerrainHeight,
           soundscape,
-          () => mapOpen() || menuOpen() || interactionOpen() || introActive() || Boolean(busLoop?.riding || bar?.blackoutActive),
+          () => mapOpen() || menuOpen() || interactionOpen() || kegStandActive() || introActive() || Boolean(busLoop?.riding || bar?.blackoutActive),
           zones.landmarks.find(l => l.id === 'mcguirk-stadium'),
           (x, y, z) => Boolean(npcs?.hitTarget(x, y, z) || presence?.hitPlayer(x, y, z)),
           () => passport.award('football'),
@@ -726,7 +742,7 @@ export function createEngine(
           world.sampler.getTerrainHeight,
           soundscape,
           drunkOverlay,
-          () => mapOpen() || menuOpen() || interactionOpen(),
+          () => mapOpen() || menuOpen() || interactionOpen() || kegStandActive(),
           zones.landmarks,
           () => {
             if (!player || introActive()) return undefined;
@@ -799,6 +815,7 @@ export function createEngine(
             onDowntownRecovery: () => passport.award('blackout'),
           },
           vending.nearby,
+          npcs.tailgateCooler,
         );
         scene.add(bar.object, vending.root, busLoop.group);
         discovery = createDiscovery(container, zones.discoveryZones ?? []);

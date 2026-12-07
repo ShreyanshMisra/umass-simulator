@@ -24,8 +24,8 @@ function mockEnvironment(t: test.TestContext) {
 function mockOverlay(): DrunkOverlay & { lastAction: string; lastDetail: string; lastProgress: number } {
   const state = {
     touch: false,
-    shotOfferOpen: false,
-    offerShot() {},
+    offerOpen: false,
+    offer() {},
     lastAction: '',
     lastDetail: '',
     lastProgress: 0,

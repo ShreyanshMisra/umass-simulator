@@ -33,7 +33,7 @@ interface Spot {
   downtown?: boolean;
 }
 
-interface CoolerSite {
+export interface CoolerSite {
   name: string;
   blackout: string;
   at: [number, number];
@@ -151,10 +151,11 @@ export function createBarInteractions(
   secondaryInteract?: () => SecondaryPrompt | undefined,
   stats?: BarStatsHooks,
   nearMysteryMachine = () => false,
+  tailgateCooler?: CoolerSite,
 ) {
   const state = player.state;
   const spots: Spot[] = [];
-  const maxCoolers = CAMPUS_COOLERS.length + Object.keys(BARS).length;
+  const maxCoolers = CAMPUS_COOLERS.length + Object.keys(BARS).length + Number(Boolean(tailgateCooler));
   const coolers = new InstancedMesh(createCoolerGeometry(), new MeshLambertMaterial({ vertexColors: true }), maxCoolers);
   coolers.name = 'Beer coolers';
   coolers.castShadow = coolers.receiveShadow = true;
@@ -174,7 +175,7 @@ export function createBarInteractions(
     coolers.instanceMatrix.needsUpdate = true;
   }
 
-  for (const site of CAMPUS_COOLERS) {
+  for (const site of tailgateCooler ? [...CAMPUS_COOLERS, tailgateCooler] : CAMPUS_COOLERS) {
     const clear = player.clearSpot(...site.at);
     if (!clear) continue;
     placeCooler({ name: site.name, blackout: site.blackout, x: clear[0], z: clear[1] }, site.yaw);
@@ -303,6 +304,18 @@ export function createBarInteractions(
     const spot = { ...BARS['monkey-bar']!, x: player.pos.x, z: player.pos.z, downtown: true };
     applyDrink(spot, 3, state.drunkLevel + 48 + Math.random() * 6);
     return true;
+  }
+
+  function drinkKegStand() {
+    if (inputPaused() || blackoutClock >= 0) return;
+    cancelHold();
+    const beers = 5;
+    let level = state.drunkLevel;
+    for (let i = 0; i < beers; i++) level = drinkBeer(level);
+    applyDrink({
+      name: 'Thad’s Keg Stand', blackout: 'THE KEG STOOD. YOU DIDN’T.',
+      x: player.pos.x, z: player.pos.z,
+    }, beers, level);
   }
 
   function respawn() {
@@ -526,6 +539,10 @@ export function createBarInteractions(
     });
 
     if (blackoutClock >= 0) return;
+    if (inputPaused()) {
+      overlay.hidePrompt();
+      return;
+    }
     const extra = secondaryInteract?.();
     if (extra && hasPriority(extra)) {
       overlay.showPrompt(extra.action, extra.detail, extra.progress ?? 0, extra.accent);
@@ -560,6 +577,7 @@ export function createBarInteractions(
     grab: () => grabFrom(near),
     drink: startDrinkNow,
     drinkGreenTeaShot,
+    drinkKegStand,
     promptAction, beginInteraction, endInteraction, cancelHold,
     /** Beer cooler spots found so far, for debugging and tests. */
     spots: () => spots.map(({ name, x, z }) => ({ name, x, z })),

@@ -19,7 +19,7 @@ docs/grader-shots/**
 *.[pP][nN][gG]
 *.[wW][eE][bB][pP]
 !/public/pixel-wordmark.webp
-!/public/pixel-icon.png
+!/public/library-icon.png
 !/public/world/ground_ortho.webp
 !/src/world/foliage/campus-leaves.webp
 !/src/world/foliage/campus-leaf-normals.webp

@@ -1,11 +1,15 @@
+html:has(body.stats-mode),
 body.stats-mode,
 body.stats-mode #app {
   height: auto;
   min-height: 100%;
-  overflow: auto;
+  overflow: visible;
+  touch-action: auto;
   background: #1e1815;
   color: #f4ebd9;
 }
+
+body.stats-mode { display: block; }
 
 .stats-shell {
   max-width: 760px;
@@ -39,8 +43,6 @@ body.stats-mode #app {
   letter-spacing: 0.6px;
   color: #f4ebd9;
 }
-
-.stats-head h1 img { width: 148px; vertical-align: middle; }
 
 .stats-meta {
   margin-top: 4px;

@@ -1,4 +1,3 @@
-import { createWordmark } from '../ui/brand';
 import './page.css';
 import { resolveStatsBaseUrl } from './config';
 
@@ -81,7 +80,7 @@ export function mountStatsPage(container: HTMLElement) {
 
   const titleBox = document.createElement('div');
   const h1 = document.createElement('h1');
-  h1.append(createWordmark(), ' Stats');
+  h1.textContent = 'UMass Simulator Stats';
   const meta = document.createElement('div');
   meta.className = 'stats-meta';
   meta.textContent = 'Loading stats...';

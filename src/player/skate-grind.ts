@@ -2,7 +2,7 @@ import type { RailSegment } from '../world/landmarks/kit';
 
 export const MIN_GRIND_SPEED = 4.5;
 export const MAX_GRIND_SPEED = 18.5;
-export const GRIND_HORIZ_TOL = 0.75;
+export const GRIND_HORIZ_TOL = 0.92;
 export const GRIND_VERT_TOL = 0.65;
 export const GRIND_RESNAP_COOLDOWN = 0.25;
 

@@ -6,15 +6,22 @@ export const SKATE_OLLIE_VEL = 5.05;
 export const SKATE_FLIP_DURATION = 0.38;
 export const SKATE_GRAVITY = 16;
 
+function smoothstep01(t: number): number {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  return c * c * (3 - 2 * c);
+}
+
 /**
  * Two-phase push cycle shaped over [0, 2*pi):
- * - Phase A (0 <= u < 0.42): forward push stroke & straight-back kick.
+ * - Phase A (0 <= u < 0.42): flat-top active push stroke (`stroke` holds 1.0 across ground
+ *   plant & full backward kick, `sweep` drives hip angle from +0.42 rad forward to -1.12 rad
+ *   backward, `kneeBend` opens toward -0.12 rad at peak push then tucks on recovery).
  * - Phase B (0.42 <= u < 1.0): sideways glide pause on the tail before next push.
  */
 export function skatePushProfile(pushPhase: number): {
   stroke: number;
   sweep: number;
-  lift: number;
+  kneeBend: number;
   pulse: number;
 } {
   const tau = Math.PI * 2;
@@ -22,15 +29,41 @@ export function skatePushProfile(pushPhase: number): {
   const PUSH_DUTY = 0.42;
   if (u < PUSH_DUTY) {
     const s = u / PUSH_DUTY;
-    const stroke = Math.sin(Math.PI * s);
+    const stroke = s < 0.18
+      ? smoothstep01(s / 0.18)
+      : s <= 0.78
+        ? 1
+        : smoothstep01((1 - s) / 0.22);
+
+    let sweep: number;
+    let kneeBend: number;
+    if (s < 0.18) {
+      // Swing back foot forward to plant cleanly beside the front bolts.
+      const k = smoothstep01(s / 0.18);
+      sweep = 0.18 + 0.24 * k;
+      kneeBend = -0.32 - 0.12 * k;
+    } else if (s <= 0.78) {
+      // Plant and drive powerfully straight backward behind the skater, opening the knee.
+      const k = smoothstep01((s - 0.18) / 0.60);
+      sweep = 0.42 - 1.54 * k; // +0.42 rad -> -1.12 rad
+      kneeBend = k < 0.35
+        ? -0.44 + 0.18 * (k / 0.35)
+        : -0.26 + 0.14 * smoothstep01((k - 0.35) / 0.65); // opens to -0.12 rad at peak extension
+    } else {
+      // Recover off the asphalt with a bent knee to step back onto the tail.
+      const k = smoothstep01((s - 0.78) / 0.22);
+      sweep = -1.12 + 0.96 * k;
+      kneeBend = -0.12 - 0.52 * Math.sin(Math.PI * Math.min(1, k * 1.1));
+    }
+
     return {
       stroke,
-      sweep: Math.cos(Math.PI * s),
-      lift: Math.sin(Math.PI * s) * (s > 0.5 ? 1 : 0.35),
-      pulse: 0.58 + 1.48 * stroke,
+      sweep,
+      kneeBend,
+      pulse: 0.55 + 1.24 * stroke,
     };
   }
-  return { stroke: 0, sweep: 0, lift: 0, pulse: 0.58 };
+  return { stroke: 0, sweep: 0, kneeBend: -0.32, pulse: 0.55 };
 }
 
 /**
@@ -83,11 +116,11 @@ export function skateOlliePitch(hopVy: number, airHeight: number): number {
 }
 
 /**
- * Compute vertical lip-air launch speed (m/s) when rolling fast off a curved
- * ramp/transition crest or kicker lip onto flat ground/coping. Returns 0 when no launch occurs.
+ * Compute vertical lip-air launch speed (m/s) when rolling fast off a steep dedicated
+ * curved ramp/transition crest or kicker lip onto flat ground/coping. Returns 0 on stairs/hills.
  */
 export function skateRampLaunchVy(speed: number, prevGrade: number, curGrade: number): number {
-  if (speed < 4.2 || prevGrade < 0.22 || curGrade > 0.14 || prevGrade - curGrade < 0.14) return 0;
+  if (speed < 4.2 || prevGrade < 0.62 || curGrade > 0.14 || prevGrade - curGrade < 0.25) return 0;
   const sinSlope = Math.min(0.85, prevGrade / Math.hypot(1, prevGrade));
   return Math.max(3.8, Math.min(7.2, speed * sinSlope * 1.15 + 1.35));
 }

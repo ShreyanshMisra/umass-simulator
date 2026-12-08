@@ -397,9 +397,10 @@ export class LandmarkPhysics {
     baseObstacles: SpatialHash,
     pondObstacles?: SpatialHash,
     onElevatedDeck = false,
-    airborne = false,
+    airborne: boolean | number = false,
   ): Point {
-    const yLo = footY + (airborne ? 0 : LANDMARK_STEP_UP);
+    const stepUp = typeof airborne === 'number' ? airborne : airborne ? 0 : LANDMARK_STEP_UP;
+    const yLo = footY + stepUp;
     const yHi = footY + PLAYER_HEAD_HEIGHT;
 
     for (let i = 0; i < 4 && Math.hypot(dx, dz) > 1e-7; i++) {

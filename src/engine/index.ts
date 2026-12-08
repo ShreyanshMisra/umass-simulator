@@ -764,6 +764,19 @@ export function createEngine(
               if (seat) return { action: '[E] Sit down', detail: seat.name, availableWithBeer: true,
                 trigger: () => player?.sit(seat.x,seat.z,seat.yaw,seat.y) };
             }
+            if (
+              player.state.mode !== 'skate' && !player.railJamActive && !player.state.swimming &&
+              !player.state.onPondIce && !player.state.onFootballField && !player.state.onBasketballCourt && !lecture?.active
+            ) {
+              const rack = props?.nearbySkateRack(player.pos.x, player.pos.y, player.pos.z);
+              if (rack) {
+                return {
+                  action: '[E] Grab Skateboard',
+                  detail: rack.spot,
+                  trigger: () => player?.mountSkateboard(),
+                };
+              }
+            }
             if (player.overlook) {
               return {
                 action: '[E] Elevator to Ground',
@@ -874,6 +887,7 @@ export function createEngine(
           onSetRidePreference: (ride) => {
             player?.setRidePreference(ride);
             if (player) {
+              player.update(0);
               updateHud?.({
                 mode: player.state.mode,
                 ridePreference: player.state.ridePreference,

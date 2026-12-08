@@ -75,7 +75,7 @@ const CONTROLS: [string, string][] = [
   ['Drag Mouse', 'Orbit Camera'],
   ['B / K', 'Mount Ride / Swap Bike & Skateboard'],
   ['V', 'First / Third-Person View'],
-  ['E', 'Beer · NPCs / Food · Sports · Lights · Sit'],
+  ['E', 'Beer · NPCs / Food · Sports · Racks · Sit'],
   ['F / Right-Click', 'Hold & Release to Throw Football / Shoot Puck or Basketball'],
   ['G', 'Thank PVTA Bus Driver (while riding)'],
   ['M', 'Campus Map, Passport & Share Link'],

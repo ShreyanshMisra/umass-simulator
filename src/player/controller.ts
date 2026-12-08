@@ -7,7 +7,7 @@ import type { TerrainData } from '../world/load-terrain';
 import { createPondWaterSampler } from '../world/terrain-sampler';
 import { createAvatar } from './avatar';
 import { SpatialHash } from './collision';
-import type { LandmarkPhysics } from './landmark-physics';
+import { LANDMARK_STEP_UP, type LandmarkPhysics } from './landmark-physics';
 import { drunkEffects } from './drunk';
 import { createPlayerTrail } from './effects-trail';
 import { createTouchControls } from './touch-controls';
@@ -119,6 +119,14 @@ export function createController(
   function sampleWalkable(px: number, pz: number, refFootY = groundY, jumpY = 0) {
     const tg = ground(px, pz);
     return landmarkPhysics ? landmarkPhysics.sampleFloor(px, pz, refFootY, jumpY, tg) : { y: tg, elevated: false };
+  }
+  function sampleGrade(dx: number, dz: number, span: number) {
+    const fy = sampleWalkable(pos.x + dx, pos.z + dz, groundY, 0).y;
+    const by = sampleWalkable(pos.x - dx, pos.z - dz, groundY, 0).y;
+    // Ignore sheer retaining-wall/courtyard drops so pitch and gravity stay stable near edges.
+    const cf = Math.abs(fy - groundY) > 0.72 ? groundY : fy;
+    const cb = Math.abs(by - groundY) > 0.72 ? groundY : by;
+    return MathUtils.clamp((cf - cb) / span, -0.58, 0.58);
   }
   const keys = new Set<string>(),
     events = new AbortController(),
@@ -296,7 +304,7 @@ export function createController(
     audio.setSkateGrind(undefined);
   }
   function canMountRide(ride: RideType) {
-    return !railJam.active && !state.ridingBus && !state.swimming && !state.onPondIce &&
+    return !frozen && !railJam.active && !state.ridingBus && !state.swimming && !state.onPondIce &&
       !state.onBasketballCourt && !state.onFootballField &&
       !(bikeRaceActive && ride === 'skate');
   }
@@ -310,7 +318,7 @@ export function createController(
     reverseHold = 0;
   }
   function toggleBike() {
-    if (railJam.active || state.ridingBus) return;
+    if (frozen || railJam.active || state.ridingBus) return;
     if (state.seated) stand();
     if (state.mode === 'walk') {
       const targetRide: RideType = bikeRaceActive ? 'bike' : state.ridePreference;
@@ -378,8 +386,8 @@ export function createController(
       e.preventDefault();
       keys.add(e.code);
       if (!e.repeat) {
-        if (e.code === 'KeyB' && !bikeRaceActive) toggleBike();
-        if (e.code === 'KeyK' && !bikeRaceActive) swapRidePreference();
+        if (e.code === 'KeyB' && !bikeRaceActive && !frozen) toggleBike();
+        if (e.code === 'KeyK' && !bikeRaceActive && !frozen) swapRidePreference();
         if (e.code === 'KeyV') toggleView();
         if (e.code === 'KeyW' || e.code === 'ArrowUp') {
           if (clock - lastForwardTap <= 0.34) tapSprint = true;
@@ -648,7 +656,7 @@ export function createController(
       yaw += deltaHeading;
       const sx = Math.sin(state.heading),
         sz = -Math.cos(state.heading);
-      grade = (sampleWalkable(pos.x + sx, pos.z + sz, groundY, 0).y - sampleWalkable(pos.x - sx, pos.z - sz, groundY, 0).y) / 2;
+      grade = sampleGrade(sx, sz, 2);
       const reversingInput = !frozen && forward < -0.1;
       if (speed > 0.05) {
         reverseHold = 0;
@@ -697,7 +705,7 @@ export function createController(
         yaw += deltaHeading;
         const sx = Math.sin(state.heading),
           sz = -Math.cos(state.heading);
-        grade = (sampleWalkable(pos.x + sx * 0.65, pos.z + sz * 0.65, groundY, 0).y - sampleWalkable(pos.x - sx * 0.65, pos.z - sz * 0.65, groundY, 0).y) / 1.3;
+        grade = sampleGrade(sx * 0.65, sz * 0.65, 1.3);
         const reversingInput = !frozen && forward < -0.1;
         const pushing = !frozen && forward > 0.05 && hopY <= 0.02;
         skatePushAmount = MathUtils.damp(skatePushAmount, pushing ? Math.min(1, forward) : 0, 10, dt);
@@ -739,7 +747,7 @@ export function createController(
       const moveLen = Math.hypot(moveX, moveZ);
       if (moveLen > 0.05) {
         const ux = moveX / moveLen, uz = moveZ / moveLen;
-        grade = (sampleWalkable(pos.x + ux, pos.z + uz, groundY, 0).y - sampleWalkable(pos.x - ux, pos.z - uz, groundY, 0).y) / 2;
+        grade = sampleGrade(ux, uz, 2);
       }
       const slopeDrag = state.swimming || state.onPondIce ? 1 : MathUtils.clamp(1 - Math.max(0, grade) * 0.65, 0.78, 1);
       const boosted = state.onFootballField || state.onBasketballCourt ||
@@ -792,8 +800,12 @@ export function createController(
       const dx = MathUtils.clamp(pos.x + v.x * dt, m.xMin + radius, maxX - radius) - pos.x;
       const dz = MathUtils.clamp(pos.z + v.z * dt, m.zMin + radius, maxZ - radius) - pos.z;
       if (landmarkPhysics) {
-        const blockLow = hopY > 0 && !(skate && hopVy > 0 && hopY < 0.38);
-        [x, z] = landmarkPhysics.move(pos.x, pos.z, groundY + hopY, dx, dz, radius, baseObstacles, undefined, onElevatedDeck, blockLow);
+        const stepUp = hopY <= 0
+          ? LANDMARK_STEP_UP
+          : skate && hopVy > 0 && hopY < 0.52
+            ? Math.max(0, 0.54 - hopY)
+            : 0;
+        [x, z] = landmarkPhysics.move(pos.x, pos.z, groundY + hopY, dx, dz, radius, baseObstacles, undefined, onElevatedDeck, stepUp);
       } else {
         [x, z] = fallbackObstacles!.move(pos.x, pos.z, dx, dz, radius);
       }
@@ -939,12 +951,12 @@ export function createController(
         airJumps = 1;
         audio.setSkateRoll(undefined);
         audio.playSkateOllie();
-        if (prevSkateGrade >= 0.4 && Math.abs(side) < 0.45) {
+        if (prevSkateGrade >= 0.78 && Math.abs(side) < 0.45) {
           skateAirTurnRemaining = Math.PI;
           speed = Math.min(speed, 2.2);
           emitTrick('LIP AIR!');
         }
-      } else if (skate ? (groundY - nextGroundY > 0.04 && (groundY - nextGroundY > 0.25 || speed > 2.2)) : (groundY - nextGroundY > 0.25)) {
+      } else if (skate ? (groundY - nextGroundY > Math.max(0.11, distance * 0.42) && (groundY - nextGroundY > 0.25 || speed > 2.2)) : (groundY - nextGroundY > 0.25)) {
         // Dropping off an elevated deck or rolling fast down stairs smoothly engages gravity.
         hopY = groundY - nextGroundY;
         hopVy = skate ? Math.max(-2.2, -speed * 0.14) : 0;

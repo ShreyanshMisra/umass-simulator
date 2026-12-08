@@ -25,13 +25,18 @@ import {
 import type { TerrainData } from '../src/world/load-terrain';
 
 test('skateAcceleration delivers rhythmic push, ~10-11 m/s flat cruise, low coast drag, and ~18 m/s downhill', () => {
-  // Active push stroke (first 42% of cycle) kicks higher than sideways glide pause (remaining 58%).
-  const pushPeak = skatePushProfile(0.21 * Math.PI * 2);
+  // Active push stroke (first 42% of cycle) holds flat-top stroke=1 through backward kick,
+  // then rests in sideways glide pause (remaining 58%).
+  const plant = skatePushProfile(0.08 * Math.PI * 2);
+  const kickBack = skatePushProfile(0.32 * Math.PI * 2);
   const glidePause = skatePushProfile(0.70 * Math.PI * 2);
-  assert.ok(pushPeak.stroke > 0.9 && pushPeak.pulse > glidePause.pulse);
+  assert.equal(plant.stroke, 1, 'flat-top stroke hits 1.0 by s = 0.19');
+  assert.equal(kickBack.stroke, 1, 'flat-top stroke holds 1.0 through full backward extension');
+  assert.ok(plant.sweep > 0.35, `kick starts by planting forward (+0.42 rad), got ${plant.sweep.toFixed(2)}`);
+  assert.ok(kickBack.sweep < -1.0, `kick drives powerfully backward (-1.12 rad), got ${kickBack.sweep.toFixed(2)}`);
+  assert.ok(kickBack.kneeBend >= -0.18 && kickBack.kneeBend <= -0.10, `knee opens cleanly on kickback (${kickBack.kneeBend.toFixed(2)})`);
   assert.equal(glidePause.stroke, 0);
-  assert.ok(skatePushProfile(0.05 * Math.PI * 2).sweep > 0.5, 'kick starts by reaching forward');
-  assert.ok(skatePushProfile(0.38 * Math.PI * 2).sweep < -0.5, 'kick follows through straight backward');
+  assert.ok(kickBack.pulse > glidePause.pulse);
   assert.ok(skatePushPulse(0.21 * Math.PI * 2) > skatePushPulse(0.75 * Math.PI * 2));
 
   // Simulate flat cruise for 9 seconds with the ~1.5s two-phase push cadence (push = 0.68).
@@ -58,6 +63,10 @@ test('skateAcceleration delivers rhythmic push, ~10-11 m/s flat cruise, low coas
     hillV = Math.min(SKATE_MAX_SPEED, Math.max(0, hillV + skateAcceleration(hillV, -0.20, 0.84, 0, phase) * dt));
   }
   assert.ok(hillV >= 16.5 && hillV <= 18.2, `expected ~17-18 m/s bombing downhill, got ${hillV.toFixed(2)}`);
+
+  // Campus stairs (grade ~0.35-0.45) should not auto-launch, while steep ramp transitions (>=0.62) do.
+  assert.equal(skateRampLaunchVy(8, 0.42, 0), 0);
+  assert.ok(skateRampLaunchVy(8, 0.72, 0) > 3.8);
 });
 
 test('pickSkateFlipTrick selects all four flip tricks deterministically and skateOlliePitch pops nose up', () => {

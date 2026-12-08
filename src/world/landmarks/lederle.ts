@@ -78,65 +78,6 @@ const build: LandmarkBuilder = (kit, site) => {
   } else {
     kit.box([-3.9, floor + 5.0, 14.4], [-0.6, floor + 9.2, 33.6], creamPrecast, { top: roofMat });
   }
-
-  // 5. Lederle Science Courtyard Skate Plaza (x = 5.5..51.0, z = 16.5..51.5, open plaza between Tower & Lowrise).
-  // Kept strictly inside the open court clear of the skybridge (x <= -0.6), entrances, and lowrise overhang (z >= 55.1).
-  const waxCap: Paint = { surface: 'metalRoof', color: 0x2b3036 };
-  const railSteel: Paint = { surface: 'metalRoof', color: 0x22262b };
-  const quickCrete: Paint = { surface: 'concrete', color: 0xc2b9a9 };
-  const UP: [number, number, number] = [0, 1, 0];
-
-  const loCourtY = 0.52;
-  const hiCourtY = 1.42;
-
-  // Lower North Courtyard Precast Deck (z = 17.0..34.5).
-  kit.box([6.0, footing, 17.0], [50.0, loCourtY, 34.5], creamPrecast, { top: roofMat });
-  kit.poly([[3.2, site.ground(3, 26) - 0.04, 17.0], [3.2, site.ground(3, 26) - 0.04, 34.5], [6.0, loCourtY, 34.5], [6.0, loCourtY, 17.0]], roofMat, UP);
-  kit.poly([[50.0, loCourtY, 17.0], [50.0, loCourtY, 34.5], [52.6, site.ground(53, 26) - 0.04, 34.5], [52.6, site.ground(53, 26) - 0.04, 17.0]], roofMat, UP);
-  kit.poly([[6.0, site.ground(28, 15) - 0.04, 14.8], [6.0, loCourtY, 17.0], [50.0, loCourtY, 17.0], [50.0, site.ground(28, 15) - 0.04, 14.8]], roofMat, UP);
-
-  // Upper South Courtyard Precast Terrace (z = 36.3..51.5) with 5-stair connection (z = 34.5..36.3).
-  kit.box([6.0, footing, 36.3], [50.0, hiCourtY, 51.5], creamPrecast, { top: roofMat });
-  kit.poly([[6.0, hiCourtY, 51.5], [6.0, site.ground(28, 53) - 0.04, 53.5], [50.0, site.ground(28, 53) - 0.04, 53.5], [50.0, hiCourtY, 51.5]], roofMat, UP);
-  kit.poly([[3.0, site.ground(3, 44) - 0.04, 36.3], [3.0, site.ground(3, 44) - 0.04, 51.5], [6.0, hiCourtY, 51.5], [6.0, hiCourtY, 36.3]], roofMat, UP);
-
-  // Stepped Courtyard Connector: 5 concrete stairs across the central bay (x = 22.0..34.0) + precast retaining wing walls.
-  kit.box([6.0, loCourtY, 34.5], [22.0, hiCourtY, 36.3], warmPrecast, { top: roofMat });
-  kit.box([34.0, loCourtY, 34.5], [50.0, hiCourtY, 36.3], warmPrecast, { top: roofMat });
-  for (let s = 0; s < 5; s++) {
-    const sz0 = 34.5 + s * 0.36;
-    const stepTop = loCourtY + (s + 1) * 0.18;
-    kit.box([22.0, loCourtY - 0.1, sz0], [34.0, stepTop, 36.3], creamPrecast, { top: roofMat });
-  }
-  // 5-Stair Handrails (center & west side).
-  for (const rx of [22.8, 28.0]) {
-    kit.beam([rx, loCourtY + 0.68, 34.4], [rx, hiCourtY + 0.68, 36.4], 0.075, railSteel);
-    kit.box([rx - 0.04, loCourtY, 34.42], [rx + 0.04, loCourtY + 0.68, 34.50], railSteel);
-    kit.box([rx - 0.04, hiCourtY, 36.32], [rx + 0.04, hiCourtY + 0.68, 36.40], railSteel);
-    kit.rail([rx, hiCourtY + 0.68, 36.4], [rx, loCourtY + 0.68, 34.4], 'rail', 'Lederle Rail');
-  }
-
-  // Long Low Technical Precast Ledges (~0.40m and ~0.56m tall, lower + upper plaza).
-  for (const [lx0, lx1, lz0, lz1, h, yBase] of [
-    [8.0, 20.5, 22.0, 23.3, 0.40, loCourtY],
-    [34.5, 44.5, 22.0, 23.3, 0.56, loCourtY],
-    [9.0, 21.0, 42.2, 43.4, 0.40, hiCourtY],
-    [35.0, 47.5, 42.2, 43.4, 0.56, hiCourtY],
-  ] as const) {
-    kit.box([lx0, yBase - 0.02, lz0], [lx1, yBase + h, lz1], creamPrecast, { top: warmPrecast });
-    kit.box([lx0, yBase + h - 0.04, lz0 - 0.01], [lx1, yBase + h + 0.01, lz1 + 0.01], waxCap);
-    kit.rail([lx0 + 0.05, yBase + h + 0.01, (lz0 + lz1) * 0.5], [lx1 - 0.05, yBase + h + 0.01, (lz0 + lz1) * 0.5], 'ledge', 'Lederle Ledge');
-  }
-
-  // Quick-Creted Mellow Concrete Bank (~1.08m tall) along the east side of the lower court, facing west toward the ledges!
-  const bkY = loCourtY + 1.08;
-  kit.box([48.6, loCourtY - 0.02, 23.5], [50.0, bkY, 33.5], quickCrete, { top: roofMat });
-  kit.poly([[45.0, loCourtY, 23.5], [45.0, loCourtY, 33.5], [48.6, bkY, 33.5], [48.6, bkY, 23.5]], quickCrete, UP);
-  kit.poly([[45.0, loCourtY, 33.5], [48.6, loCourtY, 33.5], [48.6, bkY, 33.5]], warmPrecast, [0, 0, 1]);
-  kit.poly([[45.0, loCourtY, 23.5], [48.6, bkY, 23.5], [48.6, loCourtY, 23.5]], warmPrecast, [0, 0, -1]);
-  // Bank coping lip along the quick-crete crest so skaters can stall or grind the bank top!
-  kit.beam([48.6, bkY + 0.02, 23.6], [48.6, bkY + 0.02, 33.4], 0.08, railSteel);
-  kit.rail([48.6, bkY + 0.03, 23.6], [48.6, bkY + 0.03, 33.4], 'coping', 'Lederle Bank');
 };
 
 export default build;

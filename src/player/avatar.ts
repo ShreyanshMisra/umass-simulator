@@ -16,7 +16,7 @@ import {
 import { HORIZON_FOG_GLSL, HORIZON_FOG_UNIFORMS, patchHorizonFog } from '../engine/horizon-fog';
 import { createCharacterBadges } from './character-badges';
 import type { CharacterId } from './index';
-import type { SkateTrick } from './skate-physics';
+import { skatePushProfile, type SkateTrick } from './skate-physics';
 
 /** Curated New England fall enamel finishes for the campus bicycle. */
 export const FALL_BIKE_COLORS = [
@@ -1013,26 +1013,26 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
         forearms[i]!.rotation.set(bend, 0, 0);
       }
     } else if (skating) {
-      // Sideways skateboard stance, rhythmic pushing foot, carve lean, ollie pop & flip spin.
+      // Sideways cruise stance turning forward into a straight-back push stroke with a natural glide pause.
       const pushPhase = input.skatePushPhase ?? 0;
+      const pushProfile = skatePushProfile(pushPhase);
       const pushAmt = !airborne && !input.skateGrind ? Math.max(0, Math.min(1, input.skatePushAmount ?? 0)) : 0;
-      const pushSwing = Math.sin(pushPhase);
-      const pushLift = Math.max(0, -Math.cos(pushPhase));
+      const pushBlend = pushAmt * pushProfile.stroke;
       const grind = Boolean(input.skateGrind);
       const wallride = grind && (input.skateGrindTrick === 'WALLRIDE!' || input.skateGrindTrick === 'WALLIE!');
       const tuck = airborne ? 0.28 : grind ? 0.22 : 0.12 + landDip * 0.45;
-      const pushBob = pushAmt * Math.abs(pushSwing) * 0.025;
+      const pushBob = pushBlend * 0.032;
       root.rotation.set(grind && input.skateGrindTrick === '5-0 GRIND!' ? 0.16 : 0, 0, wallride ? 0.56 : -lean);
       body.position.set(0, 0.055 - tuck * 0.24 - pushBob - landDip * 0.4 + transformPop * 0.22, 0);
-      body.rotation.set(0, -1.32 + transformSpin, 0);
+      body.rotation.set(0, lerp(-1.32, -0.22, pushBlend) + transformSpin, 0);
       torso.rotation.set(
-        -(0.14 + tuck * 0.45 + pushAmt * 0.10) + 0.08 * pourBlend - 0.12 * grabBell,
-        0.18 + pushAmt * pushSwing * 0.16 + 0.14 * grabBell,
+        -(0.14 + tuck * 0.45 + pushBlend * 0.14) + 0.08 * pourBlend - 0.12 * grabBell,
+        lerp(0.18, 0.08, pushBlend) + pushBlend * pushProfile.sweep * 0.12 + 0.14 * grabBell,
         0,
       );
       headGroup.rotation.set(
         0.12 + tuck * 0.35 + 0.36 * pourBlend - 0.12 * grabBell + gulpBob,
-        1.14 - torso.rotation.y * 0.55,
+        lerp(1.14, 0.14, pushBlend) - torso.rotation.y * 0.55,
         0,
       );
 
@@ -1054,23 +1054,23 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
         }
       }
 
-      // Front leg (i=0, -Z nose) planted on bolts; back leg (i=1, +Z tail) pushes off ground.
-      const kneeBend = airborne ? 0.72 : grind ? 0.48 : 0.24 + landDip * 0.75 + pushAmt * 0.12;
-      legs[0]!.rotation.set(kneeBend * 0.65, 0, -0.25);
-      shins[0]!.rotation.set(-kneeBend * 1.15, 0, 0.20);
-      if (pushAmt > 0.05) {
-        legs[1]!.rotation.set(0.32 + pushSwing * 0.52 * pushAmt, 0.16 * pushAmt, 0.22 + pushLift * 0.18 * pushAmt);
-        shins[1]!.rotation.set(-(0.38 + pushLift * 0.55 * pushAmt), 0, -0.14);
+      // Front foot stays straight on the front bolts; back leg swings straight back along travel during pushes.
+      const kneeBend = airborne ? 0.72 : grind ? 0.48 : 0.24 + landDip * 0.75 + pushBlend * 0.10;
+      legs[0]!.rotation.set(lerp(kneeBend * 0.65, 0.34, pushBlend), 0, lerp(-0.25, -0.06, pushBlend));
+      shins[0]!.rotation.set(lerp(-kneeBend * 1.15, -0.46, pushBlend), 0, lerp(0.20, 0.05, pushBlend));
+      if (pushBlend > 0.02) {
+        legs[1]!.rotation.set(lerp(kneeBend * 0.65, 0.06 + pushProfile.sweep * 0.68, pushBlend), 0, lerp(0.27, 0.10, pushBlend));
+        shins[1]!.rotation.set(lerp(-kneeBend * 1.15, -(0.22 + pushProfile.lift * 0.45), pushBlend), 0, lerp(-0.22, -0.06, pushBlend));
       } else {
         legs[1]!.rotation.set(kneeBend * 0.65, 0, 0.27);
         shins[1]!.rotation.set(-kneeBend * 1.15, 0, -0.22);
       }
 
-      // Skater balance arms
+      // Skater balance arms (swing opposite back leg during push)
       const armSpread = airborne ? 0.85 : grind ? 0.92 : 0.46;
-      arms[0]!.rotation.set(0.18 - pushAmt * pushSwing * 0.35, 0, -armSpread);
+      arms[0]!.rotation.set(lerp(0.18, -pushProfile.sweep * 0.42, pushBlend), 0, -armSpread);
       forearms[0]!.rotation.set(0.42, 0, 0);
-      arms[1]!.rotation.set(-0.12 + pushAmt * pushSwing * 0.38, 0, armSpread);
+      arms[1]!.rotation.set(lerp(-0.12, pushProfile.sweep * 0.46, pushBlend), 0, armSpread);
       forearms[1]!.rotation.set(0.46, 0, 0);
     } else if (character === 'makar' && !airborne) {
       // Cale Makar skating glide: lower crouch, rhythmic lateral skate push-offs & stick sweep.

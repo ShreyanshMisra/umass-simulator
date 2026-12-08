@@ -422,7 +422,8 @@ export function createEngine(
       if (!passport.has('crest') && Math.hypot(player.pos.x - 554, player.pos.z + 246) <= 12) {
         passport.award('crest');
       }
-      if (player.grinding && !player.railJamActive) {
+      if (player.state.mode === 'skate' && player.lastTrickCallout &&
+          ['KICKFLIP!', 'HEELFLIP!', 'POP SHUVIT!', '360 FLIP!'].includes(player.lastTrickCallout.text)) {
         passport.award('skate');
       }
     }
@@ -717,37 +718,6 @@ export function createEngine(
               decline: () => drunkOverlay?.showDialogue('Thad', 'Lame'),
             });
           },
-          () => {
-            if (interactionOpen() || !player || !bar || bar.blackoutActive || lecture?.active || player.railJamActive) return;
-            player.resetInput();
-            drunkOverlay?.offerChoice(
-              'UMSBC Rail Jam',
-              'Welcome to the UMass Rail Jam! Ready to drop in?',
-              'Ski',
-              'Snowboard',
-              {
-                first: () => {
-                  bar?.cancelHold();
-                  drunkOverlay?.hidePrompt();
-                  drunkOverlay?.hideDialogue();
-                  player?.startRailJam('ski', summary => {
-                    passport.award('rail-jam');
-                    drunkOverlay?.showDialogue('UMSBC Rail Jam', summary, 3400);
-                  });
-                },
-                second: () => {
-                  bar?.cancelHold();
-                  drunkOverlay?.hidePrompt();
-                  drunkOverlay?.hideDialogue();
-                  player?.startRailJam('snowboard', summary => {
-                    passport.award('rail-jam');
-                    drunkOverlay?.showDialogue('UMSBC Rail Jam', summary, 3400);
-                  });
-                },
-                decline: () => drunkOverlay?.showDialogue('UMSBC Coach', 'See you at the drop-in!'),
-              },
-            );
-          },
         );
         sports = createSportsInteractions(
           player,
@@ -793,17 +763,6 @@ export function createEngine(
               const seat = props?.seats.find(nearby) ?? landmarks?.seats.find(nearby);
               if (seat) return { action: '[E] Sit down', detail: seat.name, availableWithBeer: true,
                 trigger: () => player?.sit(seat.x,seat.z,seat.yaw,seat.y) };
-            }
-            if (player.state.mode !== 'skate' && !player.railJamActive && !player.state.swimming && !player.state.onPondIce && !lecture?.active) {
-              const rack = props?.skateRacks.find(r =>
-                Math.hypot(r.x - player!.pos.x, r.z - player!.pos.z) < 2.4 && Math.abs(r.y - player!.pos.y) < 1.6);
-              if (rack) {
-                return {
-                  action: '[E] Grab Skateboard',
-                  detail: rack.spot,
-                  trigger: () => player?.mountSkateboard(),
-                };
-              }
             }
             if (player.overlook) {
               return {
@@ -897,8 +856,6 @@ export function createEngine(
             spoke: { id: 'the-spoke', name: 'The Spoke', anchor: [620.8, 937.6] },
             pond: { id: 'campus-pond', name: 'Campus Pond', anchor: [-10, -45] },
             chapel: { id: 'old-chapel', name: 'Old Chapel', anchor: [-103.5, -42.9] },
-            diy: { id: 'northeast-diy', name: 'UMass Skate Club DIY', anchor: [148.5, -692.5] },
-            'rail-jam': { id: 'southwest-rail-jam', name: 'Southwest Rail Jam', anchor: [-288.5, 638.0] },
           };
           const dz = zones.discoveryZones.find(z => z.id === deepLoc);
           const lm = zones.landmarks.find(l => l.id === deepLoc);

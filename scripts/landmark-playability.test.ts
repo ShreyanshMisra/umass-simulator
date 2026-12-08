@@ -245,7 +245,7 @@ test('Athletic fields, fences, patio railings, and projecting towers behave as p
   assert.ok(Math.hypot(player.pos.x - sfInX, player.pos.z - sfInZ) > 1.8, 'The Spoke patio fence blocks player from clipping through railing');
 });
 
-test('all 50 landmarks have reachable clearSpot destinations without NaNs', async (t) => {
+test('all 48 landmarks have reachable clearSpot destinations without NaNs', async (t) => {
   const physics = await physicsPromise;
   const { player } = makePlayer(t, physics);
   for (const anchor of zones.landmarks) {

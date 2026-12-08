@@ -648,21 +648,6 @@ const decalPainters: Record<Decal, (ctx: Ctx, w: number, h: number) => void> = {
     c.fillStyle = '#7c7468'; c.fillRect(0, h - 10, w, 10);
     lettering(c, 'AMHERST', w, h - 10, 'bold $px Georgia, serif', '#4a4339', { tracking: 3 });
   },
-  umassSkateClubSign: (c, w, h) => {
-    // DIY stencil spray-painted plywood sign with UMass maroon header bar.
-    c.fillStyle = '#cfa974'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#881c1c'; c.fillRect(0, 0, w, 14);
-    c.fillRect(0, h - 8, w, 8);
-    c.strokeStyle = '#2d241c'; c.lineWidth = 3; c.strokeRect(2, 2, w - 4, h - 4);
-    lettering(c, 'UMASS SKATE CLUB', w, h - 22, 'bold $px Impact, "Arial Black", sans-serif', '#1f1b18', { tracking: 2 });
-  },
-  umassRailJamSign: (c, w, h) => {
-    // Festive UMSBC winter festival sponsor-style finish arch banner (blue / silver / red).
-    c.fillStyle = '#184488'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#dfe6ef'; c.fillRect(0, 0, w, 10);
-    c.fillStyle = '#c82a2a'; c.fillRect(0, h - 10, w, 10);
-    lettering(c, 'UMASS RAIL JAM · UMSBC', w, h - 20, 'bold $px Impact, "Arial Black", sans-serif', '#ffffff', { tracking: 1 });
-  },
 };
 
 function paintDecals(): HTMLCanvasElement {

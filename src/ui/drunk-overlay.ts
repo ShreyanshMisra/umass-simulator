@@ -66,23 +66,19 @@ export function mountDrunkOverlay(
     <p id="shot-offer-line"></p>
     <div class="shot-offer-actions">
       <button type="button" data-accept></button>
-      <button type="button" data-alt hidden></button>
       <button type="button" data-decline autofocus>[ Decline ]</button>
     </div>`;
   const offerTitle = shotOffer.querySelector('h2')!;
   const offerLine = shotOffer.querySelector('p')!;
   const acceptButton = shotOffer.querySelector<HTMLButtonElement>('[data-accept]')!;
-  const altButton = shotOffer.querySelector<HTMLButtonElement>('[data-alt]')!;
-  let shotActions: { accept: () => void; alt?: () => void; decline: () => void } | undefined;
-  function resolveOffer(choice: 'accept' | 'alt' | 'decline') {
+  let shotActions: { accept: () => void; decline: () => void } | undefined;
+  function resolveOffer(choice: 'accept' | 'decline') {
     const action = shotActions?.[choice];
     shotActions = undefined;
-    altButton.hidden = true;
     shotOffer.close();
     action?.();
   }
   acceptButton.addEventListener('click', () => resolveOffer('accept'), options);
-  altButton.addEventListener('click', () => resolveOffer('alt'), options);
   shotOffer.querySelector('[data-decline]')!.addEventListener('click', () => resolveOffer('decline'), options);
   shotOffer.addEventListener('cancel', event => {
     event.preventDefault();
@@ -106,21 +102,7 @@ export function mountDrunkOverlay(
       offerTitle.textContent = speaker;
       offerLine.textContent = line;
       acceptButton.textContent = `[ ${acceptLabel} ]`;
-      altButton.hidden = true;
       shotActions = actions;
-      shotOffer.showModal();
-    },
-    offerChoice(
-      speaker: string, line: string, firstLabel: string, secondLabel: string,
-      actions: { first: () => void; second: () => void; decline: () => void },
-    ) {
-      if (shotOffer.open) return;
-      offerTitle.textContent = speaker;
-      offerLine.textContent = line;
-      acceptButton.textContent = `[ ${firstLabel} ]`;
-      altButton.textContent = `[ ${secondLabel} ]`;
-      altButton.hidden = false;
-      shotActions = { accept: actions.first, alt: actions.second, decline: actions.decline };
       shotOffer.showModal();
     },
     showPrompt(actionLabel: string, detail = '', drinkProgress = 0, accent?: 'catch') {

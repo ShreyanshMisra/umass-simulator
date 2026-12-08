@@ -25,7 +25,6 @@ export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkB
   'haigis-mall': () => import('./haigis-mall'),
   'campus-pond': () => import('./campus-pond'),
   'southwest-basketball-court': () => import('./southwest-basketball-court'),
-  'southwest-rail-jam': () => import('./southwest-rail-jam'),
   'orchard-hill-quad': () => import('./orchard-hill-quad'),
   'commonwealth-honors-college': () => import('./commonwealth-honors-college'),
   'baseball-field': () => import('./baseball-field'),
@@ -64,7 +63,6 @@ export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkB
   'the-spoke': () => import('./the-spoke'),
   'stackers': () => import('./stackers'),
   'monkey-bar': () => import('./monkey-bar'),
-  'northeast-diy': () => import('./northeast-diy'),
   'mcmurphys': () => import('./mcmurphys'),
   'antonios': () => import('./antonios'),
 };

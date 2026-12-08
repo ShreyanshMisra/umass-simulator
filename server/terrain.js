@@ -26,14 +26,6 @@ const decks = Object.values(OVERLOOKS).map(deck => ({
   y: terrainHeight(deck.x, deck.z) + deck.heightAboveTerrain,
 }));
 
-// Raised skate/snow zones where aerials & scaffolding towers exceed the standard +12m band.
-const VERTICAL_PARK_ZONES = [
-  // Northeast DIY Skate Club Mini-Ramp & air (~6m max above terrain)
-  { xMin: 135, xMax: 162, zMin: -706, zMax: -678, maxAboveGround: 8 },
-  // Southwest Beach Rail Jam scaffolding tower + big air kicker (~15m max above terrain)
-  { xMin: -302, xMax: -275, zMin: 600, zMax: 678, maxAboveGround: 17 },
-];
-
 export function isValidPose(x, y, z) {
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false;
   if (x < xMin || x > xMax || z < zMin || z > zMax) return false;
@@ -41,9 +33,6 @@ export function isValidPose(x, y, z) {
   const ground = terrainHeight(x, z);
   // Allow jumps, buses, and local differences between raw terrain and walkable surfaces.
   if (y >= ground - 8 && y <= ground + 12) return true;
-  if (VERTICAL_PARK_ZONES.some(zBox => x >= zBox.xMin && x <= zBox.xMax && z >= zBox.zMin && z <= zBox.zMax && y >= ground - 8 && y <= ground + zBox.maxAboveGround)) {
-    return true;
-  }
   return decks.some(deck =>
     y >= deck.y - 2 && y <= deck.y + 5 &&
     ((x - deck.x) ** 2 + (z - deck.z) ** 2 <= (deck.radius + poseRounding) ** 2 ||

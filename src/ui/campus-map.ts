@@ -49,18 +49,18 @@ function prepare(data: TerrainData) {
     const minor = ['service', 'residential', 'unclassified'].includes(road.kind);
     trace(major ? roads : minor ? lanes : walks, road.points, false);
   }
-  const places = data.zones.discoveryZones.map((place): MapPlace => {
-    const hero = data.zones.landmarks.find(site => site.id === place.id);
-    const anchor: Point = place.travelPoint ?? (hero ? [hero.x, hero.z] : center(place.polygon));
-    const polygons = [place.polygon, ...(place.additionalPolygons ?? [])];
-    return { id: place.id, name: place.name, kind: place.kind, anchor, sheet: sheetAt(...anchor), polygons, shape: outline(polygons) };
-  });
+  const places = data.zones.discoveryZones
+    .filter(place => place.id !== 'sam-minuteman-statue')
+    .map((place): MapPlace => {
+      const hero = data.zones.landmarks.find(site => site.id === place.id);
+      const anchor: Point = place.travelPoint ?? (hero ? [hero.x, hero.z] : center(place.polygon));
+      const polygons = [place.polygon, ...(place.additionalPolygons ?? [])];
+      return { id: place.id, name: place.name, kind: place.kind, anchor, sheet: sheetAt(...anchor), polygons, shape: outline(polygons) };
+    });
   const viewpoints: { id: string; name: string; kind: string; sheet: Sheet; anchor: Point }[] = [
     { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', kind: 'viewpoint', sheet: 'campus', anchor: [-126.4, -158] },
     { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', kind: 'viewpoint', sheet: 'campus', anchor: [554, -246] },
     { id: 'mcguirk-press-box', name: 'McGuirk Press Box', kind: 'viewpoint', sheet: 'campus', anchor: [-832, 1256] },
-    { id: 'northeast-diy', name: 'Skate Club DIY', kind: 'viewpoint', sheet: 'campus', anchor: [148.5, -692.5] },
-    { id: 'southwest-rail-jam', name: 'Southwest Rail Jam', kind: 'viewpoint', sheet: 'campus', anchor: [-288.5, 638.0] },
   ];
   for (const vp of viewpoints) {
     if (places.some(p => p.id === vp.id)) continue;
@@ -299,8 +299,8 @@ export function createCampusMap(
   }, { capture: true });
   const QUICK: [string, string][] = [
     ['campus-pond', 'Pond'], ['du-bois-overlook', 'Du Bois 26F'], ['mcguirk-stadium', 'McGuirk'],
-    ['garber-field', 'Garber'], ['southwest-rail-jam', 'Rail Jam'], ['northeast-diy', 'DIY Park'],
-    ['southwest', 'Southwest'], ['orchard-hill', 'O-Hill'], ['the-spoke', 'The Spoke'], ['antonios', "Antonio's"],
+    ['garber-field', 'Garber'], ['southwest', 'Southwest'], ['orchard-hill', 'O-Hill'],
+    ['the-spoke', 'The Spoke'], ['antonios', "Antonio's"],
   ];
   const quick = dialog.querySelector<HTMLElement>('.map-quick')!;
   if (!onTravel) quick.hidden = true;

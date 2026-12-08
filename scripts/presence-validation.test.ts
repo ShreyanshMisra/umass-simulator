@@ -52,13 +52,3 @@ test('presence accepts both overlook arrivals and deck jumps within each footpri
     assert.equal(isValidPose(deck.x - deck.radius - 1, rounded, deck.z), false, deck.name);
   }
 });
-
-test('presence allows Northeast DIY Mini-Ramp and Southwest Rail Jam vertical play bounds', () => {
-  const diyG = terrainHeight(148.5, -692.5);
-  assert.equal(isValidPose(148.5, diyG + 6.5, -692.5), true);
-  assert.equal(isValidPose(148.5, diyG + 14.0, -692.5), false);
-
-  const jamG = terrainHeight(-288.5, 638.0);
-  assert.equal(isValidPose(-288.5, jamG + 15.0, 638.0), true);
-  assert.equal(isValidPose(-288.5, jamG + 20.0, 638.0), false);
-});

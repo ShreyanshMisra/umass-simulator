@@ -26,7 +26,6 @@ function mockOverlay(): DrunkOverlay & { lastAction: string; lastDetail: string;
     touch: false,
     offerOpen: false,
     offer() {},
-    offerChoice() {},
     lastAction: '',
     lastDetail: '',
     lastProgress: 0,

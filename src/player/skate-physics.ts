@@ -7,11 +7,37 @@ export const SKATE_FLIP_DURATION = 0.38;
 export const SKATE_GRAVITY = 16;
 
 /**
- * Rhythmic push cadence multiplier (mean = 1.0 over 2*pi).
- * Peaks during the foot-ground push stroke and coasts smoothly between pushes.
+ * Two-phase push cycle shaped over [0, 2*pi):
+ * - Phase A (0 <= u < 0.42): forward push stroke & straight-back kick.
+ * - Phase B (0.42 <= u < 1.0): sideways glide pause on the tail before next push.
+ */
+export function skatePushProfile(pushPhase: number): {
+  stroke: number;
+  sweep: number;
+  lift: number;
+  pulse: number;
+} {
+  const tau = Math.PI * 2;
+  const u = (((pushPhase % tau) + tau) % tau) / tau;
+  const PUSH_DUTY = 0.42;
+  if (u < PUSH_DUTY) {
+    const s = u / PUSH_DUTY;
+    const stroke = Math.sin(Math.PI * s);
+    return {
+      stroke,
+      sweep: Math.cos(Math.PI * s),
+      lift: Math.sin(Math.PI * s) * (s > 0.5 ? 1 : 0.35),
+      pulse: 0.58 + 1.48 * stroke,
+    };
+  }
+  return { stroke: 0, sweep: 0, lift: 0, pulse: 0.58 };
+}
+
+/**
+ * Rhythmic push cadence multiplier (peaks during push kick, coasts softly during glide pause).
  */
 export function skatePushPulse(pushPhase: number): number {
-  return 0.68 + Math.max(0, Math.sin(pushPhase));
+  return skatePushProfile(pushPhase).pulse;
 }
 
 /**

@@ -7,13 +7,13 @@ export const landmarkRegions: Record<string, readonly string[]> = {
   'athletics-sw': [
     'mcguirk-stadium', 'garber-field', 'track-complex', 'baseball-field',
     'boyden-gym', 'mullins-center', 'rec-center', 'commonwealth-honors-college',
-    'southwest-basketball-court', 'southwest-rail-jam', 'berkshire-dining', 'hampshire-dining', 'curry-hicks-cage',
+    'southwest-basketball-court', 'berkshire-dining', 'hampshire-dining', 'curry-hicks-cage',
   ],
   'north-east': [
     'lederle', 'isb', 'ilc', 'life-science-laboratories',
     'cics', 'conte', 'physical-sci-building', 'worcester-dining',
     'franklin-dining', 'orchard-hill-quad', 'design-building', 'herter-hall',
-    'whitmore', 'isenberg', 'newman-center', 'pub-health', 'northeast-diy',
+    'whitmore', 'isenberg', 'newman-center', 'pub-health',
   ],
   'downtown': [
     'the-spoke', 'stackers', 'monkey-bar', 'mcmurphys',

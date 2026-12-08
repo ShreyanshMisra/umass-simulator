@@ -29,23 +29,23 @@ export async function renderPassportCard(passport: Passport, ready: BlobCallback
 
   PASSPORT_STAMPS.forEach(([id, title], index) => {
     const earned = passport.has(id);
-    const x = index === PASSPORT_STAMPS.length - 1 && PASSPORT_STAMPS.length % 2 === 1 ? 329 : 90 + (index % 2) * 478;
-    const y = 304 + Math.floor(index / 2) * 120;
+    const x = 90 + (index % 2) * 478;
+    const y = 318 + Math.floor(index / 2) * 140;
     ctx.fillStyle = earned ? '#f2dfc5' : '#eee4cf';
-    ctx.fillRect(x, y, 422, 100);
+    ctx.fillRect(x, y, 422, 114);
     ctx.strokeStyle = earned ? maroon : '#9e8f73';
     ctx.setLineDash(earned ? [] : [10, 7]);
-    ctx.strokeRect(x, y, 422, 100);
+    ctx.strokeRect(x, y, 422, 114);
     ctx.setLineDash([]);
     if (earned) {
       ctx.strokeStyle = gold;
-      ctx.strokeRect(x + 6, y + 6, 410, 88);
+      ctx.strokeRect(x + 7, y + 7, 408, 100);
     }
     ctx.fillStyle = earned ? maroon : '#635844';
-    ctx.font = 'bold 20px Tahoma, Verdana, sans-serif';
-    ctx.fillText(earned ? '✓  EARNED' : 'LOCKED', x + 211, y + 38);
-    ctx.font = 'bold 27px Georgia, serif';
-    ctx.fillText(title, x + 211, y + 74, 392);
+    ctx.font = 'bold 22px Tahoma, Verdana, sans-serif';
+    ctx.fillText(earned ? '✓  EARNED' : 'LOCKED', x + 211, y + 46);
+    ctx.font = 'bold 29px Georgia, serif';
+    ctx.fillText(title, x + 211, y + 83, 392);
   });
 
   if (passport.lectureBestMs !== undefined) {

@@ -701,7 +701,7 @@ export function createController(
         const reversingInput = !frozen && forward < -0.1;
         const pushing = !frozen && forward > 0.05 && hopY <= 0.02;
         skatePushAmount = MathUtils.damp(skatePushAmount, pushing ? Math.min(1, forward) : 0, 10, dt);
-        if (pushing) skatePushPhase += dt * (sprinting ? 10.5 : 8.2);
+        if (pushing) skatePushPhase += dt * (sprinting ? 4.85 : 4.2);
         const airHopping = hopY > 0.04;
         if (speed > 0.05) {
           reverseHold = 0;

@@ -8,6 +8,7 @@ import {
   pickSkateFlipTrick,
   skateAcceleration,
   skateOlliePitch,
+  skatePushProfile,
   skatePushPulse,
   skateRampLaunchVy,
 } from '../src/player/skate-physics';
@@ -24,14 +25,21 @@ import {
 import type { TerrainData } from '../src/world/load-terrain';
 
 test('skateAcceleration delivers rhythmic push, ~10-11 m/s flat cruise, low coast drag, and ~18 m/s downhill', () => {
-  assert.ok(skatePushPulse(Math.PI / 2) > skatePushPulse(3 * Math.PI / 2));
+  // Active push stroke (first 42% of cycle) kicks higher than sideways glide pause (remaining 58%).
+  const pushPeak = skatePushProfile(0.21 * Math.PI * 2);
+  const glidePause = skatePushProfile(0.70 * Math.PI * 2);
+  assert.ok(pushPeak.stroke > 0.9 && pushPeak.pulse > glidePause.pulse);
+  assert.equal(glidePause.stroke, 0);
+  assert.ok(skatePushProfile(0.05 * Math.PI * 2).sweep > 0.5, 'kick starts by reaching forward');
+  assert.ok(skatePushProfile(0.38 * Math.PI * 2).sweep < -0.5, 'kick follows through straight backward');
+  assert.ok(skatePushPulse(0.21 * Math.PI * 2) > skatePushPulse(0.75 * Math.PI * 2));
 
-  // Simulate flat cruise for 8 seconds with rhythmic pushing (push = 0.68).
+  // Simulate flat cruise for 9 seconds with the ~1.5s two-phase push cadence (push = 0.68).
   let v = 0;
   let phase = 0;
   const dt = 1 / 60;
-  for (let i = 0; i < 480; i++) {
-    phase += dt * 8.2;
+  for (let i = 0; i < 540; i++) {
+    phase += dt * 4.2;
     v = Math.min(SKATE_MAX_SPEED, Math.max(0, v + skateAcceleration(v, 0, 0.68, 0, phase) * dt));
   }
   assert.ok(v >= 9.6 && v <= 11.4, `expected ~10-11 m/s flat cruise, got ${v.toFixed(2)}`);
@@ -46,7 +54,7 @@ test('skateAcceleration delivers rhythmic push, ~10-11 m/s flat cruise, low coas
   // Bombing Orchard Hill (-0.20 grade) approaches ~18 m/s.
   let hillV = 0;
   for (let i = 0; i < 600; i++) {
-    phase += dt * 10.5;
+    phase += dt * 4.85;
     hillV = Math.min(SKATE_MAX_SPEED, Math.max(0, hillV + skateAcceleration(hillV, -0.20, 0.84, 0, phase) * dt));
   }
   assert.ok(hillV >= 16.5 && hillV <= 18.2, `expected ~17-18 m/s bombing downhill, got ${hillV.toFixed(2)}`);

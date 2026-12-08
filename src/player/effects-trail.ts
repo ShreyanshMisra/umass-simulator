@@ -25,6 +25,9 @@ const POND_ICE_COLORS = ['#ddf4ff', '#b9eaff', '#eefaff', '#9edbf8'];
 const WATER_FOAM_COLORS = ['#e8f8fc', '#c7ebf5', '#b0dfee'];
 const BURST_COLORS = ['#881c1c', '#f4ebd9', '#ffde21', '#b42a2a'];
 const HOCKEY_CELEBRATE_COLORS = ['#881c1c', '#ffffff', '#a8e6ff', '#ffde21'];
+const GRIND_SPARK_COLORS = ['#ffdf78', '#ff9e36', '#fff3c4', '#ff6e24'];
+const SNOW_SPRAY_COLORS = ['#ffffff', '#eaf4ff', '#dceafa', '#f4f9ff'];
+const ARCH_CONFETTI_COLORS = ['#1a4a94', '#dde3eb', '#c82a2a', '#ffde21'];
 
 /**
  * Pooled world-space particle trail for Cale Makar's temporary skate ice marks
@@ -57,6 +60,8 @@ export function createPlayerTrail() {
   }));
   let cursor = 0;
   let iceTimer = 0;
+  let grindSparkTimer = 0.032;
+  let snowSprayTimer = 0.028;
   let pondWakeTimer = 0;
   let rippleTimer = 0;
   let smokeTimer = 0;
@@ -263,6 +268,34 @@ export function createPlayerTrail() {
     });
   }
 
+  function emitGrindSparks(dt: number, x: number, y: number, z: number, heading: number, speed: number) {
+    grindSparkTimer += dt * Math.min(2.4, Math.max(0.8, speed / 5.0));
+    if (grindSparkTimer < 0.032) return;
+    grindSparkTimer = 0;
+    const fx = Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const rx = Math.cos(heading);
+    const rz = Math.sin(heading);
+    for (let i = 0; i < 2; i++) {
+      const side = ((cursor + i) % 2 === 0 ? 1 : -1) * (0.45 + ((cursor + i) % 3) * 0.28);
+      const back = 1.6 + ((cursor + i) % 4) * 0.45;
+      spawn({
+        life: 0.24 + ((cursor + i) % 3) * 0.05,
+        x: x + rx * side * 0.08 - fx * 0.18,
+        y: y + 0.04,
+        z: z + rz * side * 0.08 - fz * 0.18,
+        vx: -fx * back + rx * side * 1.15,
+        vy: 1.1 + ((cursor + i) % 3) * 0.55,
+        vz: -fz * back + rz * side * 1.15,
+        yaw: heading + side * 0.4,
+        sx: 0.035,
+        sy: 0.035,
+        sz: 0.11,
+        color: new Color(GRIND_SPARK_COLORS[(cursor + i) % GRIND_SPARK_COLORS.length]!),
+      });
+    }
+  }
+
   function update(dt: number) {
     let n = 0;
     for (const p of pool) {
@@ -290,6 +323,55 @@ export function createPlayerTrail() {
     if (mesh.instanceColor && n > 0) mesh.instanceColor.needsUpdate = true;
   }
 
+  function emitSnowSpray(dt: number, x: number, y: number, z: number, heading: number, speed: number) {
+    if (speed < 2.2) return;
+    snowSprayTimer -= dt;
+    if (snowSprayTimer > 0) return;
+    snowSprayTimer = 0.028;
+    const fx = Math.sin(heading);
+    const fz = -Math.cos(heading);
+    const rx = Math.cos(heading);
+    const rz = Math.sin(heading);
+    for (const side of [-1, 1]) {
+      const hex = SNOW_SPRAY_COLORS[(cursor + (side > 0 ? 1 : 0)) % SNOW_SPRAY_COLORS.length]!;
+      spawn({
+        life: 0.34,
+        x: x + rx * side * 0.16 - fx * 0.25,
+        y: y + 0.08,
+        z: z + rz * side * 0.16 - fz * 0.25,
+        vx: rx * side * (1.2 + (cursor % 3) * 0.35) - fx * 1.1,
+        vy: 1.05 + (cursor % 2) * 0.45,
+        vz: rz * side * (1.2 + (cursor % 3) * 0.35) - fz * 1.1,
+        yaw: heading,
+        sx: 0.09,
+        sy: 0.09,
+        sz: 0.09,
+        color: new Color(hex),
+      });
+    }
+  }
+
+  function emitArchConfetti(x: number, y: number, z: number) {
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2 + (i % 3) * 0.15;
+      const spd = 2.6 + (i % 5) * 0.9;
+      spawn({
+        life: 1.15 + (i % 4) * 0.14,
+        x: x + Math.cos(a) * 0.35,
+        y: y + 0.7 + (i % 3) * 0.35,
+        z: z + Math.sin(a) * 0.35,
+        vx: Math.cos(a) * spd,
+        vy: 3.6 + (i % 4) * 1.1,
+        vz: Math.sin(a) * spd,
+        yaw: a,
+        sx: 0.11,
+        sy: 0.11,
+        sz: 0.16,
+        color: new Color(ARCH_CONFETTI_COLORS[i % ARCH_CONFETTI_COLORS.length]!),
+      });
+    }
+  }
+
   return {
     mesh,
     emitIceStep,
@@ -299,6 +381,9 @@ export function createPlayerTrail() {
     emitCelebrationBurst,
     emitLobsterSplat,
     emitJointSmoke,
+    emitGrindSparks,
+    emitSnowSpray,
+    emitArchConfetti,
     update,
     dispose() {
       mesh.dispose();

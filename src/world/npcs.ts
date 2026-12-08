@@ -33,7 +33,7 @@ export interface NpcPrompt {
 
 export interface NpcDescriptor {
   id: string;
-  kind: 'lobster' | 'pizza' | 'reindeer' | 'lecture' | 'greeter' | 'bartender' | 'thad';
+  kind: 'lobster' | 'pizza' | 'reindeer' | 'lecture' | 'greeter' | 'bartender' | 'thad' | 'railjam';
   name: string;
   landmarkId: string;
   x: number;
@@ -372,6 +372,52 @@ function entranceSpot(anchor: LandmarkAnchor, distOut: number, sideOffset: numbe
   return { x, z, yaw: anchor.rotY + lyaw };
 }
 
+function createRailJamNpc(material: MeshLambertMaterial): { root: Group; rightArm: Group; head: Group } {
+  // Friendly UMass Ski & Board Club coordinator: winter parka, knit beanie, reflective goggles on forehead.
+  const root = new Group();
+  const SKIN = '#e0ac89';
+  const PARKA = '#881c1c';
+  const PANTS = '#232830';
+  const BEANIE = '#1a4a94';
+  const CREAM = '#f4ebd9';
+
+  const bodyParts: BufferGeometry[] = [
+    paintPart(new CylinderGeometry(0.082, 0.072, 0.78, 8), PANTS, -0.11, 0.46, 0),
+    paintPart(new CylinderGeometry(0.082, 0.072, 0.78, 8), PANTS, 0.11, 0.46, 0),
+    paintPart(new BoxGeometry(0.12, 0.09, 0.24), '#1c1d20', -0.11, 0.045, 0.04),
+    paintPart(new BoxGeometry(0.12, 0.09, 0.24), '#1c1d20', 0.11, 0.045, 0.04),
+    paintPart(new BoxGeometry(0.41, 0.56, 0.27), PARKA, 0, 1.12, 0),
+    paintPart(new BoxGeometry(0.42, 0.09, 0.28), CREAM, 0, 1.18, 0),
+    paintPart(new CylinderGeometry(0.058, 0.050, 0.48, 8), PARKA, -0.255, 1.12, 0.04, 1, 1, 1, -0.2),
+    paintPart(new SphereGeometry(1, 8, 6), '#1f2329', -0.255, 0.87, 0.09, 0.052, 0.054, 0.048),
+  ];
+  const bodyMesh = new Mesh(mergeParts(bodyParts), material);
+  bodyMesh.castShadow = bodyMesh.receiveShadow = false;
+
+  const rightArm = new Group();
+  rightArm.position.set(0.255, 1.34, 0);
+  rightArm.add(new Mesh(mergeParts([
+    paintPart(new CylinderGeometry(0.058, 0.050, 0.48, 8), PARKA, 0, -0.22, 0.04, 1, 1, 1, -0.25),
+    paintPart(new SphereGeometry(1, 8, 6), '#1f2329', 0, -0.46, 0.10, 0.052, 0.054, 0.048),
+  ]), material));
+
+  const head = new Group();
+  head.position.set(0, 1.44, 0);
+  head.add(new Mesh(mergeParts([
+    paintPart(new CylinderGeometry(0.06, 0.06, 0.10, 8), SKIN, 0, 0.02, 0),
+    paintPart(new SphereGeometry(1, 10, 8), SKIN, 0, 0.16, 0, 0.135, 0.155, 0.14),
+    paintPart(new SphereGeometry(1, 6, 6), '#221d1a', -0.045, 0.17, 0.13, 0.015, 0.018, 0.012),
+    paintPart(new SphereGeometry(1, 6, 6), '#221d1a', 0.045, 0.17, 0.13, 0.015, 0.018, 0.012),
+    paintPart(new BoxGeometry(0.052, 0.012, 0.012), '#7d4436', 0, 0.102, 0.134),
+    paintPart(new SphereGeometry(1, 10, 8), BEANIE, 0, 0.24, -0.01, 0.148, 0.105, 0.148),
+    paintPart(new SphereGeometry(1, 8, 6), CREAM, 0, 0.35, -0.01, 0.042, 0.042, 0.042),
+    paintPart(new BoxGeometry(0.24, 0.075, 0.055), '#1e2126', 0, 0.23, 0.135),
+    paintPart(new BoxGeometry(0.21, 0.058, 0.025), '#f59a28', 0, 0.23, 0.158),
+  ]), material));
+  root.add(bodyMesh, rightArm, head);
+  return { root, rightArm, head };
+}
+
 export function createNpcSystem(
   player: Controller,
   anchors: readonly LandmarkAnchor[],
@@ -383,6 +429,7 @@ export function createNpcSystem(
   lecture?: { x: number; z: number; open: () => void; available: () => boolean },
   onShotOffer?: () => void,
   onKegOffer?: () => void,
+  onRailJamOffer?: () => void,
 ) {
   const group = new Group();
   group.name = 'Campus NPCs';
@@ -538,6 +585,31 @@ export function createNpcSystem(
     });
   }
 
+  const railJam = anchors.find(a => a.id === 'southwest-rail-jam');
+  if (railJam) {
+    const [rx, rz] = toWorld(railJam, [5.1, 24.8]);
+    const ry = ground(rx, rz);
+    const coach = createRailJamNpc(material);
+    coach.root.position.set(rx, ry, rz);
+    coach.root.rotation.y = -0.85;
+    group.add(coach.root);
+    npcs.push({
+      id: 'southwest-rail-jam-npc',
+      kind: 'railjam',
+      name: 'UMSBC Rail Jam Host',
+      landmarkId: railJam.id,
+      x: rx,
+      y: ry,
+      z: rz,
+      yaw: -0.85,
+      root: coach.root,
+      rightArm: coach.rightArm,
+      head: coach.head,
+      waveTimer: 0,
+      nodTimer: 0,
+    });
+  }
+
   let kegTime = -1;
   let wasVisible = true;
   let gulped = false;
@@ -642,7 +714,7 @@ export function createNpcSystem(
 
   function interactNpc(npc: NpcInstance) {
     if (npc.kind === 'lobster') {
-      if (player.state.mode === 'bike' || player.state.swimming) return;
+      if (player.state.mode !== 'walk' || player.state.swimming) return;
       if (player.state.hasLobster) {
         player.state.hasLobster = false;
         player.grantSpeedBoost('lobster', 10);
@@ -667,6 +739,9 @@ export function createNpcSystem(
       if (canKegStand()) onKegOffer?.();
     } else if (npc.kind === 'bartender') {
       onShotOffer?.();
+    } else if (npc.kind === 'railjam') {
+      npc.waveTimer = 2.0;
+      onRailJamOffer?.();
     } else if (npc.kind === 'reindeer' || npc.greeting) {
       npc.waveTimer = 2.4;
       audio.playGrabBeer();
@@ -702,6 +777,15 @@ export function createNpcSystem(
       return {
         action: touch ? action : `[E] ${action}`,
         detail: npc.landmarkId === 'cics' ? 'UMass CICS' : npc.kind === 'bartender' ? 'Monkey Bar' : 'Gorman Hall',
+        availableWithBeer: true,
+        trigger: () => interactNpc(npc),
+      };
+    }
+    if (nearest.kind === 'railjam') {
+      const npc = nearest;
+      return {
+        action: touch ? 'Enter Rail Jam' : '[E] Talk to UMSBC Coach',
+        detail: 'Southwest Beach Rail Jam',
         availableWithBeer: true,
         trigger: () => interactNpc(npc),
       };

@@ -9,6 +9,7 @@
 # Private reference packs and grading screenshots, including future formats
 docs/reference-photos/**
 docs/grader-shots/**
+reference-photos/
 
 # Photos elsewhere, including camera originals and saved image pages.
 *.[jJ][pP][gG]

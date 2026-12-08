@@ -403,7 +403,7 @@ export function createEngine(
         lighting.update(player.pos, seconds);
         draw(player.pos);
       }
-      presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
+      presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low', player.snowRig);
       requestRender();
       return;
     }
@@ -422,20 +422,23 @@ export function createEngine(
       if (!passport.has('crest') && Math.hypot(player.pos.x - 554, player.pos.z + 246) <= 12) {
         passport.award('crest');
       }
+      if (player.grinding && !player.railJamActive) {
+        passport.award('skate');
+      }
     }
-    presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
+    presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low', player.snowRig);
     geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
     if (!bar?.blackoutActive) {
       discovery?.update(player.pos.x, player.pos.z);
       if (discovery) stats.syncDiscovered(discovery.discovered);
     }
     stats.tick(dt, player.pos, player.state.mode, player.state.character, player.overlook?.id, player.state.ridingBus);
-    const { drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity, character } = player.state;
+    const { drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity, character, mode, ridePreference } = player.state;
     const onHockeyIce = onPondIce && character === 'makar';
     const motionIntensity = onFootballField || onBasketballCourt || onPondIce || speedBoostTimer > 0
       ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0)
       : 0;
-    updateHud?.({ timeTrialActive: Boolean(lecture?.active), ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
+    updateHud?.({ mode, ridePreference, skateTrick: player.lastTrickCallout, timeTrialActive: Boolean(lecture?.active), railJamActive: player.railJamActive, ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
       sportCharge: sports?.charging ? sports.chargeAmount : undefined, drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce: onHockeyIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
     draw(player.pos);
@@ -714,6 +717,37 @@ export function createEngine(
               decline: () => drunkOverlay?.showDialogue('Thad', 'Lame'),
             });
           },
+          () => {
+            if (interactionOpen() || !player || !bar || bar.blackoutActive || lecture?.active || player.railJamActive) return;
+            player.resetInput();
+            drunkOverlay?.offerChoice(
+              'UMSBC Rail Jam',
+              'Welcome to the UMass Rail Jam! Ready to drop in?',
+              'Ski',
+              'Snowboard',
+              {
+                first: () => {
+                  bar?.cancelHold();
+                  drunkOverlay?.hidePrompt();
+                  drunkOverlay?.hideDialogue();
+                  player?.startRailJam('ski', summary => {
+                    passport.award('rail-jam');
+                    drunkOverlay?.showDialogue('UMSBC Rail Jam', summary, 3400);
+                  });
+                },
+                second: () => {
+                  bar?.cancelHold();
+                  drunkOverlay?.hidePrompt();
+                  drunkOverlay?.hideDialogue();
+                  player?.startRailJam('snowboard', summary => {
+                    passport.award('rail-jam');
+                    drunkOverlay?.showDialogue('UMSBC Rail Jam', summary, 3400);
+                  });
+                },
+                decline: () => drunkOverlay?.showDialogue('UMSBC Coach', 'See you at the drop-in!'),
+              },
+            );
+          },
         );
         sports = createSportsInteractions(
           player,
@@ -759,6 +793,17 @@ export function createEngine(
               const seat = props?.seats.find(nearby) ?? landmarks?.seats.find(nearby);
               if (seat) return { action: '[E] Sit down', detail: seat.name, availableWithBeer: true,
                 trigger: () => player?.sit(seat.x,seat.z,seat.yaw,seat.y) };
+            }
+            if (player.state.mode !== 'skate' && !player.railJamActive && !player.state.swimming && !player.state.onPondIce && !lecture?.active) {
+              const rack = props?.skateRacks.find(r =>
+                Math.hypot(r.x - player!.pos.x, r.z - player!.pos.z) < 2.4 && Math.abs(r.y - player!.pos.y) < 1.6);
+              if (rack) {
+                return {
+                  action: '[E] Grab Skateboard',
+                  detail: rack.spot,
+                  trigger: () => player?.mountSkateboard(),
+                };
+              }
             }
             if (player.overlook) {
               return {
@@ -852,6 +897,8 @@ export function createEngine(
             spoke: { id: 'the-spoke', name: 'The Spoke', anchor: [620.8, 937.6] },
             pond: { id: 'campus-pond', name: 'Campus Pond', anchor: [-10, -45] },
             chapel: { id: 'old-chapel', name: 'Old Chapel', anchor: [-103.5, -42.9] },
+            diy: { id: 'northeast-diy', name: 'UMass Skate Club DIY', anchor: [148.5, -692.5] },
+            'rail-jam': { id: 'southwest-rail-jam', name: 'Southwest Rail Jam', anchor: [-288.5, 638.0] },
           };
           const dz = zones.discoveryZones.find(z => z.id === deepLoc);
           const lm = zones.landmarks.find(l => l.id === deepLoc);
@@ -866,8 +913,27 @@ export function createEngine(
           getSelectedCharacter: () => player?.state.selectedCharacter ?? 'sam',
           getSeason: () => season,
           onSetSeason: setSeason,
+          getRidePreference: () => player?.state.ridePreference ?? 'bike',
+          onSetRidePreference: (ride) => {
+            player?.setRidePreference(ride);
+            if (player) {
+              updateHud?.({
+                mode: player.state.mode,
+                ridePreference: player.state.ridePreference,
+                drunkLevel: player.state.drunkLevel,
+                beers: player.state.beers,
+                carriedBeers: player.state.carriedBeers,
+              });
+            }
+            requestRender();
+          },
           isOnBasketballCourt: () => player?.state.onBasketballCourt ?? false,
           isOnFootballField: () => player?.state.onFootballField ?? false,
+          isRailJamActive: () => player?.railJamActive ?? false,
+          onExitRailJam: () => {
+            player?.cancelRailJam();
+            requestRender();
+          },
           onSelectCharacter: (id) => {
             if (player && player.state.selectedCharacter !== id) stats.recordCharacterSwitch(id);
             player?.setCharacter(id);

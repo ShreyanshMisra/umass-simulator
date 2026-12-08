@@ -25,6 +25,7 @@ export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkB
   'haigis-mall': () => import('./haigis-mall'),
   'campus-pond': () => import('./campus-pond'),
   'southwest-basketball-court': () => import('./southwest-basketball-court'),
+  'southwest-rail-jam': () => import('./southwest-rail-jam'),
   'orchard-hill-quad': () => import('./orchard-hill-quad'),
   'commonwealth-honors-college': () => import('./commonwealth-honors-college'),
   'baseball-field': () => import('./baseball-field'),
@@ -63,6 +64,7 @@ export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkB
   'the-spoke': () => import('./the-spoke'),
   'stackers': () => import('./stackers'),
   'monkey-bar': () => import('./monkey-bar'),
+  'northeast-diy': () => import('./northeast-diy'),
   'mcmurphys': () => import('./mcmurphys'),
   'antonios': () => import('./antonios'),
 };
@@ -241,6 +243,16 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
       for (const m of kit.markers) {
         const p = new Vector3(...m.position).applyMatrix4(model.matrixWorld);
         markers.push({ landmark: anchor.id, kind: m.kind, position: [p.x, p.y, p.z] });
+      }
+      for (const r of kit.rails) {
+        const pa = new Vector3(...r.a).applyMatrix4(model.matrixWorld);
+        const pb = new Vector3(...r.b).applyMatrix4(model.matrixWorld);
+        physics.addRail({
+          a: [pa.x, pa.y, pa.z],
+          b: [pb.x, pb.y, pb.z],
+          kind: r.kind,
+          ...(r.label ? { label: r.label } : {}),
+        });
       }
       if (placeholder) {
         group.remove(placeholder);

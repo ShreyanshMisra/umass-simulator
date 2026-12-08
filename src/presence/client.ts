@@ -5,7 +5,7 @@ import type { PlayerState } from '../player';
 import { createAvatars, type Pose } from './avatars';
 import { createReactionIcons, type ReactionId } from './reaction-icons';
 import { REACTIONS, REACTIONS_ACK, REACTION_LO_BIT, REACTION_MS, encodeReaction, reactionCode } from './protocol.js';
-import { APPEARANCE_ACK, BIKE_BIT, ICE_BIT, SEATED_BIT, SKIN_IDS, SWIM_BIT, skinIndex, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from './protocol.js';
+import { APPEARANCE_ACK, BIKE_BIT, ICE_BIT, SEATED_BIT, SKATE_BITS, SKIN_IDS, SNOW_BITS, SNOW_BOARD_BITS, SWIM_BIT, skinIndex, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from './protocol.js';
 
 const turn = 2 * Math.PI;
 const angleByte = (radians: number) => Math.round(radians * 256 / turn) & 255;
@@ -22,6 +22,9 @@ function sample(track: Track, now: number) {
   current.heading = from.heading + t * shortest(to.heading - from.heading);
   current.phase = from.phase + t * shortest(to.phase - from.phase);
   current.bike = to.bike;
+  current.skate = Boolean(to.skate);
+  if (to.snowRig) current.snowRig = to.snowRig;
+  else delete current.snowRig;
   current.character = to.character;
   current.seated = to.seated;
   current.swim = Boolean(to.swim);
@@ -113,12 +116,15 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
       const id = view.getUint8(i);
       seen.add(id);
       const flags = view.getUint8(i + 9);
+      const snow = (flags & SNOW_BITS) === SNOW_BITS;
+      const skate = !snow && (flags & SKATE_BITS) === SKATE_BITS;
       const to = {
         x: view.getInt16(i + 1, true) / 10, y: view.getInt16(i + 3, true) / 10,
         z: view.getInt16(i + 5, true) / 10, heading: view.getUint8(i + 7) * turn / 256,
-        phase: view.getUint8(i + 8) * turn / 256, bike: Boolean(flags & BIKE_BIT),
-        seated: Boolean(flags & SEATED_BIT), swim: Boolean(flags & SWIM_BIT),
-        pondIce: Boolean(flags & ICE_BIT), character: SKIN_IDS[skinIndex(flags)] ?? 'sam',
+        phase: view.getUint8(i + 8) * turn / 256, bike: Boolean(flags & BIKE_BIT) && !skate && !snow,
+        skate, ...(snow ? { snowRig: (flags & ICE_BIT ? 'snowboard' : 'ski') as 'ski' | 'snowboard' } : {}),
+        seated: Boolean(flags & SEATED_BIT), swim: !snow && Boolean(flags & SWIM_BIT),
+        pondIce: !snow && Boolean(flags & ICE_BIT) && !skate, character: SKIN_IDS[skinIndex(flags)] ?? 'sam',
       };
       const prev = tracks.get(id);
       const reaction = reactionCode(flags, view.getUint8(i + 8));
@@ -133,7 +139,7 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
   connect();
   return {
     sports,
-    update(now: number, state: PlayerState, phase: number, detailed = true) {
+    update(now: number, state: PlayerState, phase: number, detailed = true, snowRig?: 'ski' | 'snowboard') {
       if (closed || document.visibilityState === 'hidden' || socket?.readyState !== WebSocket.OPEN) return;
       const { x, y, z } = state.position;
       sports.update(state.position);
@@ -145,12 +151,20 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
         const sendingReaction = reactionsConfirmed && now - myReactionAt < REACTION_MS ? myReaction : 0;
         const [reactionFlag, reactionPhase] = encodeReaction(sendingReaction);
         outbound.setUint8(7, (angleByte(phase) & ~REACTION_LO_BIT) | reactionPhase);
+        const modeBits = snowRig === 'snowboard'
+          ? SNOW_BOARD_BITS
+          : snowRig === 'ski'
+            ? SNOW_BITS
+            : state.mode === 'bike'
+              ? BIKE_BIT
+              : state.mode === 'skate'
+                ? SKATE_BITS
+                : (state.onPondIce ? ICE_BIT : 0);
         outbound.setUint8(8,
-          Number(state.mode === 'bike') |
+          modeBits |
           (SKIN_IDS.indexOf(state.character) << 1) |
-          (state.seated ? SEATED_BIT : 0) |
-          (state.swimming ? SWIM_BIT : 0) |
-          (state.onPondIce ? ICE_BIT : 0) |
+          (state.seated && !snowRig ? SEATED_BIT : 0) |
+          (state.swimming && !snowRig ? SWIM_BIT : 0) |
           reactionFlag);
         if (!appearanceConfirmed) outbound.setUint8(8, outbound.getUint8(8) & BIKE_BIT);
         socket.send(outbound);

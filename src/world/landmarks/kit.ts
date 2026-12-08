@@ -94,6 +94,8 @@ export const DECALS = {
   haigisSign: [0, 512, 320, 36],
   cinemaSign: [0, 552, 256, 64],
   rotarySign: [0, 620, 192, 48],
+  umassSkateClubSign: [0, 672, 320, 64],
+  umassRailJamSign: [328, 672, 320, 64],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 export type Decal = keyof typeof DECALS;
 export const DECAL_SHEET = 1024;
@@ -175,10 +177,19 @@ export function ringArea(ring: Ring): number {
 /** A named point for later gameplay systems, e.g. a sidewalk beer spot outside a bar. */
 export interface LandmarkMarker { kind: 'beer'; position: V3 }
 
+export type RailKind = 'rail' | 'hubba' | 'ledge' | 'coping' | 'wallride';
+export interface RailSegment {
+  a: V3;
+  b: V3;
+  kind: RailKind;
+  label?: string;
+}
+
 export class LandmarkKit {
   readonly surfaces = new Layer();
   readonly decals = new Layer();
   readonly markers: LandmarkMarker[] = [];
+  readonly rails: RailSegment[] = [];
   readonly solids: Ring[] = [];
   readonly seats: { x: number; y: number; z: number; yaw: number }[] = [];
 
@@ -356,6 +367,19 @@ export class LandmarkKit {
   marker(kind: LandmarkMarker['kind'], position: V3): this {
     const p = new Vector3(...position).applyMatrix4(this.matrix);
     this.markers.push({ kind, position: [p.x, p.y, p.z] });
+    return this;
+  }
+
+  /** Record a grindable rail, ledge, hubba, coping, or wallride segment in the landmark frame. */
+  rail(a: V3, b: V3, kind: RailKind, label?: string): this {
+    const pa = new Vector3(...a).applyMatrix4(this.matrix);
+    const pb = new Vector3(...b).applyMatrix4(this.matrix);
+    this.rails.push({
+      a: [pa.x, pa.y, pa.z],
+      b: [pb.x, pb.y, pb.z],
+      kind,
+      ...(label ? { label } : {}),
+    });
     return this;
   }
 

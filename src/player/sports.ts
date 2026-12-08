@@ -405,7 +405,7 @@ export function createSportsInteractions(
     return Math.hypot(item.x - player.pos.x, item.z - player.pos.z) < (kind === FOOTBALL ? 3.6 : 2.3);
   }
   function sharedPickup(kind: number, item?: SportSnapshot) {
-    if (player.state.mode === 'bike' || player.state.swimming || player.state.seated) return false;
+    if (player.state.mode !== 'walk' || player.state.swimming || player.state.seated) return false;
     if (kind === FOOTBALL ? !player.state.onFootballField : !onHockeyIce()) return false;
     if (!item) return kind === PUCK || Boolean(nearestCart());
     return item.phase === SPORT_LOOSE && !item.event &&
@@ -490,7 +490,7 @@ export function createSportsInteractions(
   }
 
   function grabFootball() {
-    if (player.state.mode === 'bike' || player.state.swimming) return;
+    if (player.state.mode !== 'walk' || player.state.swimming) return;
     player.state.hasLobster = player.state.hasBasketball = false;
     player.state.hasFootball = true;
     audio.playGrabBeer();
@@ -682,7 +682,7 @@ export function createSportsInteractions(
   }
 
   function chargeMode() {
-    if (inputPaused() || player.state.mode === 'bike' || player.state.seated) return;
+    if (inputPaused() || player.state.mode !== 'walk' || player.state.seated) return;
     if (player.state.hasBasketball && player.state.onBasketballCourt) return 'basketball';
     if (player.state.hasFootball && spikeClock < 0) return 'football';
     if (player.state.hasLobster) return 'lobster';
@@ -690,7 +690,7 @@ export function createSportsInteractions(
   }
 
   function touchAction() {
-    if (inputPaused() || player.state.mode === 'bike' || player.state.seated) return;
+    if (inputPaused() || player.state.mode !== 'walk' || player.state.seated) return;
     if (sharedCatch(FOOTBALL, sharedFootball) || sharedCatch(PUCK, sharedPuck)) return 'CATCH';
     if (quarterbackCatchable() || (!charging && !player.state.onBasketballCourt && nearestCatchableBall())) return 'CATCH';
     const mode = chargeMode();
@@ -779,10 +779,10 @@ export function createSportsInteractions(
       if (chargeMode() !== 'basketball') cancelCharge();
       else chargeAmount = Math.min(1, chargeAmount + dt / 0.85);
     } else if (charging === 'football') {
-      if (!player.state.hasFootball || player.state.mode === 'bike') cancelCharge();
+      if (!player.state.hasFootball || player.state.mode !== 'walk') cancelCharge();
       else chargeAmount = Math.min(1, chargeAmount + dt / CHARGE_TIME_FOOTBALL);
     } else if (charging === 'lobster') {
-      if (!player.state.hasLobster || player.state.mode === 'bike') cancelCharge();
+      if (!player.state.hasLobster || player.state.mode !== 'walk') cancelCharge();
       else chargeAmount = Math.min(1, chargeAmount + dt / CHARGE_TIME_LOBSTER);
     } else if (charging === 'hockey') {
       if (chargeMode() !== 'hockey') cancelCharge();

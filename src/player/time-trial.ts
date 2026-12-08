@@ -87,9 +87,12 @@ export function createLectureTrial(
     onStart();
     player.resetInput();
     player.teleport(spot[0], spot[1], Math.atan2(FINISH[0] - spot[0], spot[1] - FINISH[1]));
-    player.toggleBike();
-    if (player.state.mode !== 'bike') return;
     player.setBikeRaceActive(true);
+    player.toggleBike();
+    if (player.state.mode !== 'bike') {
+      player.setBikeRaceActive(false);
+      return;
+    }
     hud.classList.remove('urgent');
     clock.textContent = '60.0s';
     miss.hidden = true;

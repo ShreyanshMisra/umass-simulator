@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPassport } from '../src/world/passport';
+import { PASSPORT_STAMPS, createPassport } from '../src/world/passport';
+
+test('passport includes skate and rail-jam stamps cleanly (13 total)', () => {
+  assert.equal(PASSPORT_STAMPS.length, 13);
+  assert.ok(PASSPORT_STAMPS.some(([id]) => id === 'skate'));
+  assert.ok(PASSPORT_STAMPS.some(([id]) => id === 'rail-jam'));
+});
 
 test('passport restores earned stamps and accepts only improving sub-minute lecture finishes', t => {
   const data = new Map<string, string>();

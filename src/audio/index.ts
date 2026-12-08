@@ -8,6 +8,13 @@ export interface AudioSystem {
   playBusThanks(): void;
   playWaterSplash(): void;
   playFreewheel(): void;
+  setSkateRoll(speed: number | undefined): void;
+  setSkateGrind(speed: number | undefined): void;
+  setSnowCarve(speed: number | undefined): void;
+  playSkateOllie(): void;
+  playSkateFlip(): void;
+  playSkateLand(): void;
+  playRailJamFinish(): void;
   playGrabBeer(): void;
   playBottlePop(): void;
   playGulp(): void;
@@ -47,20 +54,24 @@ function makeAmbience(context: AudioContext) {
     spark *= decay;
   }
 
-  function layer(buffer: AudioBuffer, frequency: number) {
+  function layer(buffer: AudioBuffer, frequency: number, type: BiquadFilterType = 'lowpass', q = 1) {
     const source = context.createBufferSource();
     const filter = context.createBiquadFilter();
     const gain = context.createGain();
     gain.gain.value = 0;
+    filter.type = type;
     filter.frequency.value = frequency;
+    filter.Q.value = q;
     source.buffer = buffer;
     source.loop = true;
     source.connect(filter).connect(gain).connect(master);
     source.start();
-    return gain;
+    return { gain, filter };
   }
-  const wind = layer(pink, 950);
-  const fire = layer(embers, 4200);
+  const wind = layer(pink, 950).gain;
+  const fire = layer(embers, 4200).gain;
+  const skateRoll = layer(pink, 380, 'bandpass', 0.9);
+  const skateGrind = layer(embers, 2200, 'bandpass', 2.8);
   const engine = context.createOscillator();
   const engineGain = context.createGain();
   engine.type = 'triangle';
@@ -68,7 +79,7 @@ function makeAmbience(context: AudioContext) {
   engineGain.gain.value = 0;
   engine.connect(engineGain).connect(master);
   engine.start();
-  return { master, wind, fire, pink, engine, engineGain };
+  return { master, wind, fire, skateRoll, skateGrind, pink, engine, engineGain };
 }
 
 export function createSoundscape(): AudioSystem {
@@ -77,6 +88,8 @@ export function createSoundscape(): AudioSystem {
   let muted = false, disposed = false;
   let windLevel = 0.075, fireLevel = 0;
   let busSpeed: number | undefined;
+  let rollSpeed: number | undefined;
+  let grindSpeed: number | undefined;
 
   function update(groundElevation: number, nearestFireDistance: number) {
     const hill = Math.min(1, Math.max(0, (groundElevation - 22) / 46));
@@ -170,6 +183,61 @@ export function createSoundscape(): AudioSystem {
     playWaterSplash() { effect(true, 580 + Math.random() * 180, 190, 0.19, 0.16); },
     playFreewheel() {
       for (let i = 0; i < 4; i++) effect(true, 6300, 2500, 0.19, 0.014, i * 0.039);
+    },
+    setSkateRoll(speed) {
+      const quant = speed === undefined || speed < 0.25 ? undefined : Math.round(speed * 2) / 2;
+      if (rollSpeed === quant) return;
+      rollSpeed = quant;
+      if (context && ambience) {
+        const now = context.currentTime;
+        if (quant === undefined) {
+          ambience.skateRoll.gain.gain.setTargetAtTime(0, now, 0.012);
+        } else {
+          ambience.skateRoll.gain.gain.setTargetAtTime(Math.min(0.11, 0.02 + quant * 0.007), now, 0.04);
+          ambience.skateRoll.filter.frequency.setTargetAtTime(280 + quant * 38, now, 0.05);
+        }
+      }
+    },
+    setSkateGrind(speed) {
+      const quant = speed === undefined ? undefined : Math.round(speed * 2) / 2;
+      if (grindSpeed === quant) return;
+      grindSpeed = quant;
+      if (context && ambience) {
+        const now = context.currentTime;
+        if (quant === undefined) {
+          ambience.skateGrind.gain.gain.setTargetAtTime(0, now, 0.012);
+        } else {
+          ambience.skateGrind.gain.gain.setTargetAtTime(Math.min(0.16, 0.075 + quant * 0.006), now, 0.018);
+          ambience.skateGrind.filter.frequency.setTargetAtTime(1950 + quant * 85, now, 0.04);
+        }
+      }
+    },
+    setSnowCarve(speed: number | undefined) {
+      if (!ambience || muted) return;
+      if (context) {
+        const now = context.currentTime;
+        const val = speed && speed > 1.5 ? Math.min(0.095, 0.025 + speed * 0.004) : 0;
+        ambience.skateRoll.gain.gain.setTargetAtTime(val, now, 0.03);
+        ambience.skateRoll.filter.frequency.setTargetAtTime(val > 0 ? 1100 + (speed ?? 0) * 75 : 320, now, 0.05);
+      }
+    },
+    playRailJamFinish() {
+      effect(true, 1650, 720, 0.25, 0.72);
+      effect(false, 277.18, 275.0, 0.20, 0.42);
+      effect(false, 349.23, 347.0, 0.20, 0.42, 0.02);
+      effect(false, 523.25, 523.25, 0.14, 0.30, 0.15);
+    },
+    playSkateOllie() {
+      effect(true, 3100, 920, 0.25, 0.048);
+      effect(false, 250, 105, 0.17, 0.042);
+    },
+    playSkateFlip() {
+      effect(true, 1900, 740, 0.13, 0.055);
+    },
+    playSkateLand() {
+      effect(true, 1450, 260, 0.23, 0.042);
+      effect(true, 1220, 220, 0.19, 0.045, 0.024);
+      effect(false, 160, 72, 0.15, 0.04);
     },
     playGrabBeer() {
       effect(false, 940, 1560, 0.09, 0.04);

@@ -48,6 +48,7 @@ const build: LandmarkBuilder = (kit, site) => {
     kit.beam([4.8, plazaY, sz], [4.8, plazaY + 0.9, sz], 0.06, IRON);
     kit.beam([7.9, plazaY - 0.95, sz], [7.9, plazaY - 0.05, sz], 0.06, IRON);
     kit.beam([4.8, plazaY + 0.88, sz], [7.9, plazaY - 0.07, sz], 0.055, IRON);
+    kit.rail([4.8, plazaY + 0.91, sz], [7.9, plazaY - 0.04, sz], 'rail', 'Sam Statue Rail');
   }
 
   // Low curved fieldstone garden border wall on the west half of the plaza (photos 03 & 06)
@@ -60,6 +61,12 @@ const build: LandmarkBuilder = (kit, site) => {
       [Math.cos(a1) * r, plazaY + 0.38, Math.sin(a1) * r],
       0.72,
       FIELDSTONE,
+    );
+    kit.rail(
+      [Math.cos(a0) * r, plazaY + 0.74, Math.sin(a0) * r],
+      [Math.cos(a1) * r, plazaY + 0.74, Math.sin(a1) * r],
+      'ledge',
+      'Sam Statue Ledge',
     );
   }
 

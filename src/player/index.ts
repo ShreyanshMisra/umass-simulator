@@ -1,3 +1,5 @@
+import { loadRidePreference, type RideType } from './ride-preference';
+
 /** Playable characters selectable in the ESC menu (4 total choices). */
 export type SelectableCharacterId = 'sam' | 'minuteman' | 'makar' | 'cady';
 
@@ -9,7 +11,8 @@ export interface PlayerState {
   position: { x: number; y: number; z: number };
   velocity: { x: number; y: number; z: number };
   heading: number;
-  mode: 'walk' | 'bike';
+  mode: 'walk' | 'bike' | 'skate';
+  ridePreference: RideType;
   seated: boolean;
   ridingBus: boolean;
   swimming: boolean;
@@ -36,6 +39,7 @@ export function createPlayerState(): PlayerState {
     velocity: { x: 0, y: 0, z: 0 },
     heading: 0,
     mode: 'walk',
+    ridePreference: loadRidePreference(),
     seated: false,
     ridingBus: false,
     swimming: false,

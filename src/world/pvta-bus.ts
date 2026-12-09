@@ -229,7 +229,7 @@ export function createPvtaBusLoop(
         player.teleport(exit[0], exit[1], heading);
       },
     };
-    if (player.state.mode === 'bike' || player.state.swimming || player.state.seated) return;
+    if (player.state.mode !== 'walk' || player.state.swimming || player.state.seated) return;
     const bus = buses.find(({ x, y, z, fx, fz, speed }) => speed <= 3.5 && Math.abs(y - player.pos.y) < 1.8 &&
       Math.hypot(x + fx * 3.2 - fz * 1.3 - player.pos.x, z + fz * 3.2 + fx * 1.3 - player.pos.z) < 4.4);
     if (!bus) return;

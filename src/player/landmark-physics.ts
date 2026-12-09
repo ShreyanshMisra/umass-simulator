@@ -1,7 +1,7 @@
 import { Matrix3, Matrix4, Vector3, type BufferGeometry } from 'three';
 import { SpatialHash } from './collision';
 import type { LandmarkAnchor, Point, Polygon, ZonesData } from '../world/geodata';
-import { DECAL_SHEET, DECALS, SURFACES } from '../world/landmarks/kit';
+import { DECAL_SHEET, DECALS, SURFACES, type RailSegment } from '../world/landmarks/kit';
 
 export const LANDMARK_STEP_UP = 0.62;
 export const PLAYER_HEAD_HEIGHT = 1.75;
@@ -85,6 +85,8 @@ function evalTriY(
 export class LandmarkPhysics {
   private floorCells = new Map<string, FloorTri[]>();
   private wallCells = new Map<string, WallSeg[]>();
+  private railCells = new Map<string, RailSegment[]>();
+  readonly rails: RailSegment[] = [];
   private pendingFallbacks = new Map<string, SpatialHash>();
   private extraSolidPolys: Polygon[] = [];
   private extraSolid: SpatialHash;
@@ -137,6 +139,38 @@ export class LandmarkPhysics {
       if (!arr) this.wallCells.set(key, arr = []);
       arr.push(seg);
     });
+  }
+
+  /** Register a world-space grindable rail/ledge/hubba/coping/wallride segment. */
+  addRail(seg: RailSegment) {
+    this.rails.push(seg);
+    const minX = Math.min(seg.a[0], seg.b[0]);
+    const maxX = Math.max(seg.a[0], seg.b[0]);
+    const minZ = Math.min(seg.a[2], seg.b[2]);
+    const maxZ = Math.max(seg.a[2], seg.b[2]);
+    this.visitBounds(minX, minZ, maxX, maxZ, (key) => {
+      let arr = this.railCells.get(key);
+      if (!arr) this.railCells.set(key, arr = []);
+      arr.push(seg);
+    });
+  }
+
+  /** Return nearby world-space rail segments within `radius` metres of `(x, z)`. */
+  nearbyRails(x: number, z: number, radius = 3): RailSegment[] {
+    if (!this.rails.length) return [];
+    const seen = new Set<RailSegment>();
+    const out: RailSegment[] = [];
+    this.visitBounds(x - radius, z - radius, x + radius, z + radius, (key) => {
+      const list = this.railCells.get(key);
+      if (!list) return;
+      for (const seg of list) {
+        if (!seen.has(seg)) {
+          seen.add(seg);
+          out.push(seg);
+        }
+      }
+    });
+    return out;
   }
 
   /** Register extra closed world-space interior polygons so clearSpot cannot spawn inside added wings/buildings. */
@@ -363,9 +397,10 @@ export class LandmarkPhysics {
     baseObstacles: SpatialHash,
     pondObstacles?: SpatialHash,
     onElevatedDeck = false,
-    airborne = false,
+    airborne: boolean | number = false,
   ): Point {
-    const yLo = footY + (airborne ? 0 : LANDMARK_STEP_UP);
+    const stepUp = typeof airborne === 'number' ? airborne : airborne ? 0 : LANDMARK_STEP_UP;
+    const yLo = footY + stepUp;
     const yHi = footY + PLAYER_HEAD_HEIGHT;
 
     for (let i = 0; i < 4 && Math.hypot(dx, dz) > 1e-7; i++) {

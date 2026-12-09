@@ -130,6 +130,25 @@ const build: LandmarkBuilder = (kit, site) => {
   }
   for (const z of [-24, 24]) for (const x of [-10, 10]) if (insideRing(x, z, outer)) planter(x, z);
 
+  // --- Low brutalist concrete plaza benches / seat walls surrounding Du Bois (grindable ledges).
+  const benchH = 0.48;
+  const plazaBench = (x0: number, z0: number, x1: number, z1: number) => {
+    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+    if (!insideRing(mx, mz, outer) || (hole && insideRing(mx, mz, hole))) return;
+    const minX = Math.min(x0, x1) - 0.4, maxX = Math.max(x0, x1) + 0.4;
+    const minZ = Math.min(z0, z1) - 0.4, maxZ = Math.max(z0, z1) + 0.4;
+    kit.box([minX, deck, minZ], [maxX, deck + benchH, maxZ], { surface: 'concrete', color: 0xd8d0c0 }, { top: TRIM });
+    kit.rail([x0, deck + benchH, z0], [x1, deck + benchH, z1], 'ledge', 'Du Bois Bench');
+  };
+  plazaBench(22.8, -20, 22.8, -12);
+  plazaBench(22.8, 12, 22.8, 20);
+  plazaBench(-56, -24.5, -46, -24.5);
+  plazaBench(-38, -24.5, -28, -24.5);
+  plazaBench(-56, 24.5, -46, 24.5);
+  plazaBench(-38, 24.5, -28, 24.5);
+  plazaBench(-66.5, -12, -66.5, -2);
+  plazaBench(-66.5, 2, -66.5, 12);
+
   function sunkenCourtyard(ring: Ring, deckY: number) {
     const floor = deckY - 4.4, fascia = deckY - 1.25;
     kit.prism([ring], floor, floor, null, { top: { surface: 'pavers', color: 0xc9c4bc } });

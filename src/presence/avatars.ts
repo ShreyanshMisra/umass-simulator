@@ -3,10 +3,11 @@ import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMateria
 import { createAvatar } from '../player/avatar';
 import { createPlayerTrail } from '../player/effects-trail';
 import type { CharacterId } from '../player';
+import { RAIL_JAM_COURSE } from '../player/rail-jam-course';
 import { MAX_VISIBLE } from './protocol.js';
 
 export interface Pose {
-  x: number; y: number; z: number; heading: number; phase: number; bike: boolean; character: CharacterId; seated: boolean;
+  x: number; y: number; z: number; heading: number; phase: number; bike: boolean; skate?: boolean; snowRig?: 'ski' | 'snowboard' | undefined; character: CharacterId; seated: boolean;
   swim?: boolean; pondIce?: boolean;
 }
 
@@ -27,13 +28,14 @@ export function createAvatars(scene: Scene) {
     cady: new Color('#e5dbcd'), football: new Color('#881c1c'), basketball: new Color('#241b18') };
   const trousers = new Color('#39404a'), skin = new Color('#c29171');
   const basketballSkin = new Color('#77452e');
-  const rubber = new Color('#312e2c'), frame = new Color('#798477');
+  const rubber = new Color('#312e2c'), frame = new Color('#798477'), maple = new Color('#c99c62');
   root.add(piece);
 
   const skins = new Map<number, ReturnType<typeof createAvatar>>();
   const mobile = isMobileClient();
   const pool: ReturnType<typeof createAvatar>[] = [];
   const active = new Set<number>();
+  const archCooldown = new Map<number, number>();
   const remoteTrail = createPlayerTrail();
   remoteTrail.mesh.visible = false;
   scene.add(remoteTrail.mesh);
@@ -59,8 +61,10 @@ export function createAvatars(scene: Scene) {
     },
     add(p: Pose, id: number, detailed: boolean, strideAmp: number, distanceSq = 0) {
       const swim = Boolean(p.swim);
+      const skate = Boolean(p.skate);
+      const snowRig = p.snowRig;
       const pondIce = Boolean(p.pondIce);
-      if (!mobile && distanceSq <= 30 ** 2 && (detailed || p.seated || swim || pondIce && p.character === 'makar')) {
+      if (!mobile && distanceSq <= 30 ** 2 && (detailed || p.seated || swim || (snowRig && detailed) || (pondIce && p.character === 'makar'))) {
         active.add(id);
         let skin = skins.get(id);
         if (!skin) {
@@ -71,11 +75,21 @@ export function createAvatars(scene: Scene) {
         }
         skin.model.position.set(p.x, p.y, p.z);
         skin.model.rotation.y = -p.heading;
-        skin.animate({ character: p.character, seated: p.seated, swimming: swim, onPondIce: pondIce, riding: p.bike, phase: p.phase, strideAmp,
-          steer: 0, lean: 0, sprinting: false, airHeight: 0, airPitch: 0, landDip: 0 });
-        if (frameDt > 0) {
+        skin.animate({ character: p.character, seated: p.seated, swimming: swim, onPondIce: pondIce, riding: p.bike, skating: skate, ...(snowRig ? { snowRig } : {}), phase: p.phase,
+          skatePushPhase: p.phase, skatePushAmount: strideAmp, strideAmp,
+          steer: 0, lean: 0, sprinting: Boolean(snowRig), airHeight: 0, airPitch: 0, landDip: 0 });
+        if (frameDt > 0 && detailed) {
           const remoteSpeed = strideAmp * 5.2;
-          if (pondIce && p.character === 'makar' && !p.bike) {
+          if (snowRig) {
+            const finishZ = RAIL_JAM_COURSE.anchorZ + RAIL_JAM_COURSE.finishZ;
+            const nearArch = Math.abs(p.x - RAIL_JAM_COURSE.anchorX) < 5 && Math.abs(p.z - finishZ) < 1.8;
+            if (nearArch && (lastFrameMs - (archCooldown.get(id) ?? -Infinity) > 4000)) {
+              archCooldown.set(id, lastFrameMs);
+              remoteTrail.emitArchConfetti(p.x, p.y + 0.4, p.z);
+            } else {
+              remoteTrail.emitSnowSpray(frameDt, p.x, p.y, p.z, p.heading, Math.max(4, remoteSpeed * 2.2));
+            }
+          } else if (pondIce && p.character === 'makar' && !p.bike) {
             remoteTrail.emitIceStep(frameDt, p.x, p.y, p.z, p.heading, remoteSpeed);
             remoteTrail.emitPondIceWake(frameDt, p.x, p.y, p.z, p.heading, remoteSpeed);
           } else if (swim) {
@@ -107,6 +121,19 @@ export function createAvatars(scene: Scene) {
         }
         const arm = p.bike ? 0.85 : -leg;
         part(side * 0.28, 1.36 - 0.26 * Math.cos(arm), offset - 0.26 * Math.sin(arm), 0.13, 0.52, 0.15, arm, basketball ? skinColor : coat);
+      }
+      if (skate) {
+        part(0, 0.08, 0, 0.22, 0.04, 0.64, 0, maple);
+        return;
+      }
+      if (snowRig) {
+        // Lightweight remote low-preset ski / snowboard bar (skips particle spray/confetti on low).
+        if (snowRig === 'ski') {
+          for (const sx of [-0.14, 0.14]) part(sx, 0.04, 0, 0.09, 0.025, 1.35, 0, coats.sam);
+        } else {
+          part(0, 0.05, 0, 0.26, 0.03, 1.18, 0, coats.sam);
+        }
+        return;
       }
       if (!p.bike) return;
       part(0, 0.53, 0, 0.08, 0.08, 1.15, 0.23, frame);

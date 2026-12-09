@@ -49,12 +49,14 @@ function prepare(data: TerrainData) {
     const minor = ['service', 'residential', 'unclassified'].includes(road.kind);
     trace(major ? roads : minor ? lanes : walks, road.points, false);
   }
-  const places = data.zones.discoveryZones.map((place): MapPlace => {
-    const hero = data.zones.landmarks.find(site => site.id === place.id);
-    const anchor: Point = place.travelPoint ?? (hero ? [hero.x, hero.z] : center(place.polygon));
-    const polygons = [place.polygon, ...(place.additionalPolygons ?? [])];
-    return { id: place.id, name: place.name, kind: place.kind, anchor, sheet: sheetAt(...anchor), polygons, shape: outline(polygons) };
-  });
+  const places = data.zones.discoveryZones
+    .filter(place => place.id !== 'sam-minuteman-statue')
+    .map((place): MapPlace => {
+      const hero = data.zones.landmarks.find(site => site.id === place.id);
+      const anchor: Point = place.travelPoint ?? (hero ? [hero.x, hero.z] : center(place.polygon));
+      const polygons = [place.polygon, ...(place.additionalPolygons ?? [])];
+      return { id: place.id, name: place.name, kind: place.kind, anchor, sheet: sheetAt(...anchor), polygons, shape: outline(polygons) };
+    });
   const viewpoints: { id: string; name: string; kind: string; sheet: Sheet; anchor: Point }[] = [
     { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', kind: 'viewpoint', sheet: 'campus', anchor: [-126.4, -158] },
     { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', kind: 'viewpoint', sheet: 'campus', anchor: [554, -246] },

@@ -1,4 +1,5 @@
 import type { QuarterbackCue } from '../player/quarterback';
+import type { RideType } from '../player/ride-preference';
 import { bindTouchButton } from '../player/touch-controls';
 import { saveQuality } from '../engine/quality';
 
@@ -25,6 +26,9 @@ export interface TerrainUIActions {
 export type SportAction = 'THROW' | 'SHOOT' | 'CATCH';
 
 export interface HudStateInput {
+  mode?: 'walk' | 'bike' | 'skate' | undefined;
+  ridePreference?: RideType | undefined;
+  skateTrick?: { text: string; id: number } | undefined;
   sportAction?: SportAction | undefined;
   sportCharge?: number | undefined;
   quarterbackCue?: QuarterbackCue | 'goal' | undefined;
@@ -34,6 +38,7 @@ export interface HudStateInput {
   beers: number;
   carriedBeers?: number;
   timeTrialActive?: boolean;
+  railJamActive?: boolean;
   onBasketballCourt?: boolean;
   onFootballField?: boolean;
   onPondIce?: boolean;
@@ -97,7 +102,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
     hint.append(button);
     return button;
   }
-  control('B', 'Bike', 'Mount or dismount bike', actions.toggleBike);
+  const bikeControlBtn = control('B', 'Bike', 'Mount or dismount ride [B] · Swap [K]', actions.toggleBike);
   control('V', 'View', 'Change camera view', actions.toggleView);
   control('M', 'Map', 'Open campus map', actions.toggleMap);
   control('P', 'Snap', 'Save a PNG postcard snapshot [P]', actions.snapPostcard);
@@ -239,6 +244,14 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   passCue.setAttribute('role', 'status');
   let previousPassCue: QuarterbackCue | 'goal' | undefined;
 
+  const trickCue = document.createElement('div');
+  trickCue.className = 'skate-trick';
+  trickCue.hidden = true;
+  trickCue.setAttribute('role', 'status');
+  let trickTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastTrickId = 0;
+  let lastRideLabel = '';
+
   const lostCard = document.createElement('div');
   lostCard.className = 'context-lost';
   lostCard.setAttribute('role', 'alert');
@@ -257,7 +270,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   lostCard.append(lostMsg, lostNote, reloadBtn);
 
   hint.hidden = credit.hidden = true;
-  container.append(motionFx, meter, hint, touchPad, touchHint, credit, recHint, passCue, lostCard);
+  container.append(motionFx, meter, hint, touchPad, touchHint, credit, recHint, passCue, trickCue, lostCard);
   return {
     setProgress(fraction: number, label?: string) {
       const pct = Math.max(4, Math.min(100, Math.round(fraction * 100)));
@@ -304,6 +317,26 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       }
     },
     update(hud: HudStateInput) {
+      if (hud.ridePreference) {
+        const mounted = hud.mode === 'bike' || hud.mode === 'skate';
+        const shortLabel = hud.ridePreference === 'skate'
+          ? (mounted ? 'Walk' : 'Board')
+          : (mounted ? 'Walk' : 'Bike');
+        if (shortLabel !== lastRideLabel) {
+          lastRideLabel = shortLabel;
+          if (touch) bikeButton.textContent = shortLabel;
+          else bikeControlBtn.textContent = `[B] ${shortLabel}`;
+        }
+      }
+      if (hud.skateTrick && hud.skateTrick.id !== lastTrickId) {
+        lastTrickId = hud.skateTrick.id;
+        clearTimeout(trickTimer);
+        trickCue.textContent = hud.skateTrick.text;
+        trickCue.hidden = true;
+        void trickCue.offsetWidth;
+        trickCue.hidden = false;
+        trickTimer = setTimeout(() => { trickCue.hidden = true; }, 1100);
+      }
       const cue = hud.quarterbackCue;
       if (cue !== previousPassCue) {
         previousPassCue = cue;
@@ -332,7 +365,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         multiplayer ||= Boolean(actions.hasPresence?.());
         const riding = hud.ridingBus ?? false;
         reactWrap.hidden = !multiplayer || riding;
-        bikeButton.hidden = riding || Boolean(hud.timeTrialActive);
+        bikeButton.hidden = riding || Boolean(hud.timeTrialActive) || Boolean(hud.railJamActive);
         jumpButton.hidden = riding;
         thankButton.hidden = busView.hidden = !riding;
       }
@@ -443,6 +476,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
     dispose() {
       clearTimeout(slowTimer);
       clearTimeout(recTimer);
+      clearTimeout(trickTimer);
       document.body.classList.remove('recording');
       listeners.abort();
       motionFx.remove();
@@ -454,6 +488,7 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       credit.remove();
       recHint.remove();
       passCue.remove();
+      trickCue.remove();
       lostCard.remove();
     },
   };

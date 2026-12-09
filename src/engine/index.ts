@@ -403,7 +403,7 @@ export function createEngine(
         lighting.update(player.pos, seconds);
         draw(player.pos);
       }
-      presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
+      presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low', player.snowRig);
       requestRender();
       return;
     }
@@ -422,20 +422,24 @@ export function createEngine(
       if (!passport.has('crest') && Math.hypot(player.pos.x - 554, player.pos.z + 246) <= 12) {
         passport.award('crest');
       }
+      if (player.state.mode === 'skate' && player.lastTrickCallout &&
+          ['KICKFLIP!', 'HEELFLIP!', 'POP SHUVIT!', '360 FLIP!'].includes(player.lastTrickCallout.text)) {
+        passport.award('skate');
+      }
     }
-    presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low');
+    presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low', player.snowRig);
     geese?.update(dt, seconds, player.pos, camera.position, !bar?.blackoutActive);
     if (!bar?.blackoutActive) {
       discovery?.update(player.pos.x, player.pos.z);
       if (discovery) stats.syncDiscovered(discovery.discovered);
     }
     stats.tick(dt, player.pos, player.state.mode, player.state.character, player.overlook?.id, player.state.ridingBus);
-    const { drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity, character } = player.state;
+    const { drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce, speedBoostTimer, speedBoostKind, stadiumPulse, velocity, character, mode, ridePreference } = player.state;
     const onHockeyIce = onPondIce && character === 'makar';
     const motionIntensity = onFootballField || onBasketballCourt || onPondIce || speedBoostTimer > 0
       ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0)
       : 0;
-    updateHud?.({ timeTrialActive: Boolean(lecture?.active), ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
+    updateHud?.({ mode, ridePreference, skateTrick: player.lastTrickCallout, timeTrialActive: Boolean(lecture?.active), railJamActive: player.railJamActive, ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
       sportCharge: sports?.charging ? sports.chargeAmount : undefined, drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce: onHockeyIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
     draw(player.pos);
@@ -760,6 +764,19 @@ export function createEngine(
               if (seat) return { action: '[E] Sit down', detail: seat.name, availableWithBeer: true,
                 trigger: () => player?.sit(seat.x,seat.z,seat.yaw,seat.y) };
             }
+            if (
+              player.state.mode !== 'skate' && !player.railJamActive && !player.state.swimming &&
+              !player.state.onPondIce && !player.state.onFootballField && !player.state.onBasketballCourt && !lecture?.active
+            ) {
+              const rack = props?.nearbySkateRack(player.pos.x, player.pos.y, player.pos.z);
+              if (rack) {
+                return {
+                  action: '[E] Grab Skateboard',
+                  detail: rack.spot,
+                  trigger: () => player?.mountSkateboard(),
+                };
+              }
+            }
             if (player.overlook) {
               return {
                 action: '[E] Elevator to Ground',
@@ -866,8 +883,28 @@ export function createEngine(
           getSelectedCharacter: () => player?.state.selectedCharacter ?? 'sam',
           getSeason: () => season,
           onSetSeason: setSeason,
+          getRidePreference: () => player?.state.ridePreference ?? 'bike',
+          onSetRidePreference: (ride) => {
+            player?.setRidePreference(ride);
+            if (player) {
+              player.update(0);
+              updateHud?.({
+                mode: player.state.mode,
+                ridePreference: player.state.ridePreference,
+                drunkLevel: player.state.drunkLevel,
+                beers: player.state.beers,
+                carriedBeers: player.state.carriedBeers,
+              });
+            }
+            requestRender();
+          },
           isOnBasketballCourt: () => player?.state.onBasketballCourt ?? false,
           isOnFootballField: () => player?.state.onFootballField ?? false,
+          isRailJamActive: () => player?.railJamActive ?? false,
+          onExitRailJam: () => {
+            player?.cancelRailJam();
+            requestRender();
+          },
           onSelectCharacter: (id) => {
             if (player && player.state.selectedCharacter !== id) stats.recordCharacterSwitch(id);
             player?.setCharacter(id);

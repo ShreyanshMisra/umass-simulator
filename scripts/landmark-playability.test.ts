@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { Matrix4, PerspectiveCamera } from 'three';
+import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { createSoundscape } from '../src/audio';
 import { createController } from '../src/player/controller';
 import { LandmarkPhysics } from '../src/player/landmark-physics';
@@ -9,6 +9,7 @@ import type { BuildingFootprint, HeightmapMetadata, RoadsPathsData, ZonesData } 
 import type { TerrainData } from '../src/world/load-terrain';
 import { buildLandmark, createSite, LANDMARK_MODULES, toLocal, toWorld } from '../src/world/landmarks';
 import { createTerrainSampler } from '../src/world/terrain-sampler';
+import { createStreetProps } from '../src/world/props';
 
 function asset<T>(name: string): T {
   return JSON.parse(readFileSync(new URL('../public/world/' + name + '.json', import.meta.url), 'utf8'));
@@ -36,6 +37,16 @@ async function buildWorldPhysics() {
       .setPosition(anchor.x, ground(anchor.x, anchor.z), anchor.z);
     physics.addSolidPolygons(anchor, kit.solids);
     physics.addLandmark(anchor.id, matrix, surfaces, decals);
+    for (const r of kit.rails) {
+      const pa = new Vector3(...r.a).applyMatrix4(matrix);
+      const pb = new Vector3(...r.b).applyMatrix4(matrix);
+      physics.addRail({
+        a: [pa.x, pa.y, pa.z],
+        b: [pb.x, pb.y, pb.z],
+        kind: r.kind,
+        ...(r.label ? { label: r.label } : {}),
+      });
+    }
     surfaces?.dispose();
     decals?.dispose();
   }
@@ -56,7 +67,7 @@ function makePlayer(t: test.TestContext, physics: LandmarkPhysics) {
     buildings,
     zones,
     roadsPaths,
-    campus: { metadata: meta },
+    campus: { metadata: meta, samples },
   } as unknown as TerrainData;
   const audio = createSoundscape();
   const camera = new PerspectiveCamera(58, 1, 0.5, 1000);
@@ -309,4 +320,122 @@ test('every enclosed landmark entrance can be walked into and back out on the ba
     }
   }
   assert.deepEqual(failures, []);
+});
+
+test('walk, bike, and skate traverse plazas, stairs, hills, restored rails, racks, and zones cleanly', async (t) => {
+  const physics = await physicsPromise;
+  const { player, keyboard } = makePlayer(t, physics);
+  const key = (type: string, code: string) => keyboard.dispatchEvent(Object.assign(new Event(type), { code }));
+
+  // 1. Du Bois east stairs & plaza work in all 3 modes without snagging or spinning on stair crest.
+  const dubois = zones.landmarks.find(a => a.id === 'du-bois')!;
+  const [dOutX, dOutZ] = toWorld(dubois, [32, -8]);
+  const [dInX, dInZ] = toWorld(dubois, [19, -8]);
+  const duboisHeading = Math.atan2(dInX - dOutX, dOutZ - dInZ);
+  for (const mode of ['walk', 'bike', 'skate'] as const) {
+    player.teleport(dOutX, dOutZ, duboisHeading);
+    if (mode !== 'walk') {
+      player.setRidePreference(mode);
+      player.toggleBike();
+      assert.equal(player.state.mode, mode);
+    }
+    key('keydown', 'ShiftLeft');
+    walkSteps(keyboard, player, 220);
+    key('keyup', 'ShiftLeft');
+    assert.ok(Number.isFinite(player.pos.y) && player.pos.y > ground(player.pos.x, player.pos.z) + 0.25,
+      `${mode} climbed Du Bois east stairs onto plaza (y=${player.pos.y.toFixed(2)})`);
+    assert.notEqual(player.lastTrickCallout?.text, 'LIP AIR!', `${mode} climbing stairs did not trigger bogus LIP AIR 180`);
+  }
+
+  // 2. Restored Du Bois benches and Sam Minuteman Statue rails/ledges are registered & grindable.
+  const labels = new Set(physics.rails.map(r => r.label));
+  assert.ok(labels.has('Du Bois Bench'), 'Du Bois bench ledges restored');
+  assert.ok(labels.has('Sam Statue Rail'), 'Sam Statue handrails restored');
+  assert.ok(labels.has('Sam Statue Ledge'), 'Sam Statue curved ledges restored');
+
+  const sam = zones.landmarks.find(a => a.id === 'sam-minuteman-statue')!;
+  const [slStartX, slStartZ] = toWorld(sam, [-3.95, 1.85]); // walkable bluestone plaza beside western curved fieldstone wall
+  const [slAimX, slAimZ] = toWorld(sam, [-4.45, -1.6]);
+  player.teleport(slStartX, slStartZ, Math.atan2(slAimX - slStartX, slStartZ - slAimZ));
+  player.mountSkateboard();
+  key('keydown', 'KeyW');
+  for (let i = 0; i < 36; i++) player.update(1 / 60);
+  key('keydown', 'Space');
+  key('keyup', 'Space');
+  let groundSamLedge = false;
+  for (let i = 0; i < 40; i++) {
+    player.update(1 / 60);
+    if (player.grinding && player.lastTrickCallout) { groundSamLedge = true; break; }
+  }
+  key('keyup', 'KeyW');
+  assert.ok(groundSamLedge, 'skater grinds restored Sam Statue ledge cleanly');
+
+  const [dbStartX, dbStartZ] = toWorld(dubois, [21.95, -22]);
+  const [dbAimX, dbAimZ] = toWorld(dubois, [21.95, -12]);
+  player.teleport(dbStartX, dbStartZ, Math.atan2(dbAimX - dbStartX, dbStartZ - dbAimZ));
+  player.mountSkateboard();
+  key('keydown', 'KeyW');
+  for (let i = 0; i < 45; i++) player.update(1 / 60);
+  key('keydown', 'Space');
+  key('keyup', 'Space');
+  let groundDuBoisBench = false;
+  for (let i = 0; i < 40; i++) {
+    player.update(1 / 60);
+    if (player.grinding && player.lastTrickCallout) { groundDuBoisBench = true; break; }
+  }
+  key('keyup', 'KeyW');
+  assert.ok(groundDuBoisBench, 'skater grinds restored Du Bois plaza bench cleanly');
+
+  // 3. Bombing down Orchard Hill in Skate stays grounded on continuous terrain slopes without micro-bouncing.
+  const ohX = 554, ohZ = -246;
+  const ohHeading = Math.atan2(0 - ohX, ohZ - (-140));
+  player.teleport(ohX, ohZ, ohHeading);
+  player.mountSkateboard();
+  key('keydown', 'ShiftLeft');
+  key('keydown', 'KeyW');
+  for (let i = 0; i < 180; i++) {
+    player.update(1 / 60);
+    assert.ok(Number.isFinite(player.pos.x) && Number.isFinite(player.pos.y) && Number.isFinite(player.pos.z));
+    if (i > 45) {
+      assert.ok(player.pos.y - ground(player.pos.x, player.pos.z) < 0.08,
+        `downhill skate stays glued to smooth slope on frame ${i} (dy=${(player.pos.y - ground(player.pos.x, player.pos.z)).toFixed(3)})`);
+    }
+  }
+  key('keyup', 'KeyW');
+  key('keyup', 'ShiftLeft');
+
+  // 4. Sports fields, Pond Ice / Water, and frozen blackout lock vehicle mounting/swapping cleanly.
+  const mcguirk = zones.landmarks.find(a => a.id === 'mcguirk-stadium')!;
+  player.teleport(0, 0, 0);
+  player.mountSkateboard();
+  assert.equal(player.state.mode, 'skate');
+  player.teleport(mcguirk.x, mcguirk.z, 0);
+  assert.equal(player.state.onFootballField, true);
+  assert.equal(player.state.mode, 'walk');
+  player.toggleBike();
+  assert.equal(player.state.mode, 'walk', 'cannot mount bike/skate inside McGuirk football field');
+
+  player.teleport(15, -90, 0); // Deep Campus Pond water/ice (depth ~3.1m)
+  assert.ok(player.state.swimming || player.state.onPondIce);
+  player.mountSkateboard();
+  assert.equal(player.state.mode, 'walk', 'cannot mount skate inside pond water/ice');
+
+  player.teleport(0, 0, 0);
+  player.setFrozen(true);
+  key('keydown', 'KeyB');
+  key('keydown', 'KeyK');
+  assert.equal(player.state.mode, 'walk', 'frozen/blackout blocks [B] mount');
+  assert.equal(player.state.ridePreference, 'skate', 'frozen/blackout blocks [K] ride swap');
+  player.setFrozen(false);
+
+  // 5. Restored skateboard racks sit on clear walkable ground and omit Northeast DIY.
+  const data = { buildings, zones, roadsPaths, campus: { metadata: meta, samples } } as unknown as TerrainData;
+  const props = createStreetProps(data, ground);
+  assert.equal(props.skateRacks.length, 5);
+  assert.equal(props.skateRacks.some(r => r.spot.includes('DIY') || r.spot.includes('10-Stair') || r.spot.includes('Hubba')), false);
+  for (const rack of props.skateRacks) {
+    assert.ok(physics.canStand(rack.x, rack.z, rack.y, 0.55), `skate rack at ${rack.spot} stands cleanly on clear ground`);
+    assert.ok(props.nearbySkateRack(rack.x + 1.0, rack.y, rack.z + 1.0), `nearbySkateRack finds ${rack.spot}`);
+  }
+  props.dispose();
 });

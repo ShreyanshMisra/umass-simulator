@@ -16,6 +16,7 @@ import {
 import { HORIZON_FOG_GLSL, HORIZON_FOG_UNIFORMS, patchHorizonFog } from '../engine/horizon-fog';
 import { createCharacterBadges } from './character-badges';
 import type { CharacterId } from './index';
+import { skatePushProfile, type SkateTrick } from './skate-physics';
 
 /** Curated New England fall enamel finishes for the campus bicycle. */
 export const FALL_BIKE_COLORS = [
@@ -30,6 +31,17 @@ export const FALL_BIKE_COLORS = [
 export interface AvatarPoseInput {
   character: CharacterId;
   riding: boolean;
+  skating?: boolean;
+  skatePushPhase?: number;
+  skatePushAmount?: number;
+  skateFlipTrick?: SkateTrick;
+  skateFlipProgress?: number;
+  skateGrind?: boolean;
+  skateGrindTrick?: string;
+  snowRig?: 'ski' | 'snowboard' | undefined;
+  snowGrind?: boolean;
+  snowTrick?: string | undefined;
+  snowTrickSpin?: number;
   seated?: boolean;
   swimming?: boolean;
   onPondIce?: boolean;
@@ -63,7 +75,7 @@ export interface AvatarPoseInput {
   hasPuck?: boolean;
 }
 
-type PartBucket = CharacterId | 'bike' | 'beer' | 'joint' | 'stick' | 'puck' | 'footballBall' | 'basketballItem' | 'lobsterItem';
+type PartBucket = CharacterId | 'bike' | 'skate' | 'skis' | 'skiPoles' | 'snowboard' | 'beer' | 'joint' | 'stick' | 'puck' | 'footballBall' | 'basketballItem' | 'lobsterItem';
 
 /**
  * Playable UMass characters (Sam the Minuteman, Cale Makar #16, Cady Coleman EMU,
@@ -78,6 +90,11 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   const torso = new Group();
   const headGroup = new Group();
   const bike = new Group();
+  const skateboard = new Group();
+  const boardSpinGroup = new Group();
+  const skiGroup = new Group();
+  const skiPolePivots = [new Group(), new Group()];
+  const snowboardGroup = new Group();
   const bars = new Group();
   const wheels = [new Group(), new Group()];
   const legs = [new Group(), new Group()];
@@ -92,11 +109,14 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   const ballPivot = new Group();
   const lobsterPivot = new Group();
 
-  root.add(body, bike);
+  root.add(body, bike, skateboard, skiGroup, snowboardGroup);
+  skateboard.add(boardSpinGroup);
+  boardSpinGroup.position.set(0, 0.085, 0);
   body.add(torso, ...legs);
   torso.add(headGroup, ...arms);
   arms.forEach((a, i) => a.add(forearms[i]!));
-  forearms[1]!.add(beerPivot, jointPivot, stickPivot, ballPivot, lobsterPivot);
+  forearms[0]!.add(skiPolePivots[0]!);
+  forearms[1]!.add(beerPivot, jointPivot, stickPivot, ballPivot, lobsterPivot, skiPolePivots[1]!);
   legs.forEach((l, i) => l.add(shins[i]!));
 
   bike.add(bars, wheels[0]!);
@@ -649,6 +669,76 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
     }
   }
 
+  // =========================================================================
+  // 6) LOW-POLY SKATEBOARD (Maple deck, UMass maroon bottom stripe, trucks, 4 wheels)
+  // =========================================================================
+  {
+    const { piece } = addBuilder('skate');
+    const MAPLE = '#c99c62';
+    const GRIP = '#1d1e20';
+    const URETHANE = '#f0eadb';
+    const ALLOY = '#b6b8be';
+
+    // Flat middle deck, grip tape, UMass maroon center stripe & cream side pinstripes
+    piece(boardSpinGroup, 3, MAPLE, 0, 0.002, 0, 0.21, 0.015, 0.52);
+    piece(boardSpinGroup, 3, GRIP, 0, 0.010, 0, 0.204, 0.004, 0.51);
+    piece(boardSpinGroup, 3, MAROON, 0, -0.006, 0, 0.084, 0.004, 0.48);
+    for (const s of [-1, 1]) {
+      piece(boardSpinGroup, 3, CREAM, s * 0.056, -0.006, 0, 0.018, 0.003, 0.44);
+    }
+    // Upturned nose (-Z) and tail (+Z) kicks
+    for (const dir of [-1, 1]) {
+      const z = dir * 0.325;
+      const tilt = -dir * 0.28;
+      piece(boardSpinGroup, 3, MAPLE, 0, 0.024, z, 0.195, 0.015, 0.16).rotation.x = tilt;
+      piece(boardSpinGroup, 3, GRIP, 0, 0.032, z, 0.188, 0.004, 0.15).rotation.x = tilt;
+      piece(boardSpinGroup, 3, MAROON, 0, 0.016, z, 0.078, 0.004, 0.12).rotation.x = tilt;
+    }
+    // Trucks (baseplates + axles) & 4 urethane wheels
+    for (const tz of [-0.21, 0.21]) {
+      piece(boardSpinGroup, 3, '#282a2e', 0, -0.025, tz, 0.068, 0.032, 0.068);
+      piece(boardSpinGroup, 1, ALLOY, 0, -0.053, tz, 0.013, 0.19, 0.013).rotation.z = Math.PI / 2;
+      for (const sx of [-1, 1]) {
+        piece(boardSpinGroup, 1, URETHANE, sx * 0.088, -0.053, tz, 0.030, 0.026, 0.030).rotation.z = Math.PI / 2;
+      }
+    }
+  }
+
+  // =========================================================================
+  // 7) SOUTHWEST RAIL JAM TWIN SKIS + POLES & FREESTYLE SNOWBOARD
+  // =========================================================================
+  {
+    const { piece } = addBuilder('skis');
+    for (const sx of [-0.145, 0.145]) {
+      piece(skiGroup, 3, MAROON, sx, 0.015, 0, 0.092, 0.018, 1.38);
+      piece(skiGroup, 3, CREAM, sx, 0.025, 0, 0.056, 0.006, 1.12);
+      piece(skiGroup, 3, '#1f2328', sx, 0.042, 0, 0.088, 0.036, 0.24);
+      piece(skiGroup, 3, MAROON, sx, 0.038, -0.76, 0.086, 0.016, 0.18).rotation.x = 0.34;
+      piece(skiGroup, 3, MAROON, sx, 0.032, 0.75, 0.084, 0.016, 0.14).rotation.x = -0.26;
+    }
+  }
+  {
+    const { piece, rod } = addBuilder('skiPoles');
+    for (const piv of skiPolePivots) {
+      piv.position.set(0, -forearmLen - 0.02, -0.02);
+      rod(piv, [0, 0.08, 0], [0, -0.82, 0.34], 0.010, '#c8cfd6');
+      piece(piv, 3, '#1d1f22', 0, 0.06, 0, 0.028, 0.12, 0.028);
+      piece(piv, 1, MAROON, 0, -0.75, 0.31, 0.075, 0.014, 0.075).rotation.x = 0.38;
+    }
+  }
+  {
+    const { piece } = addBuilder('snowboard');
+    piece(snowboardGroup, 3, MAROON, 0, 0.018, 0, 0.27, 0.020, 1.18);
+    piece(snowboardGroup, 3, CREAM, 0, 0.029, 0, 0.12, 0.005, 1.05);
+    piece(snowboardGroup, 3, '#1a4a94', 0, -0.002, 0, 0.24, 0.004, 1.10);
+    for (const tz of [-0.24, 0.24]) {
+      piece(snowboardGroup, 3, '#1f2328', 0, 0.048, tz, 0.22, 0.042, 0.13);
+    }
+    for (const dir of [-1, 1]) {
+      piece(snowboardGroup, 3, MAROON, 0, 0.046, dir * 0.67, 0.245, 0.020, 0.20).rotation.x = -dir * 0.32;
+    }
+  }
+
   // Body, equipment and bicycle all share these four shadow-free batches.
   const meshes = parts.map((items, i) => {
     const mesh = new InstancedMesh(geometries[i]!, material, items.length);
@@ -716,6 +806,8 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   model.add(icePatch);
 
   let previousMode: boolean | undefined;
+  let previousSkate: boolean | undefined;
+  let previousSnow: 'ski' | 'snowboard' | undefined;
   let previousJoint = false;
   let previousBeer: boolean | undefined;
   let previousPuck: boolean | undefined;
@@ -766,7 +858,9 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
       transformPop = 0,
     } = input;
     const swimming = Boolean(input.swimming) && !riding && !input.seated;
-    const onPondIce = Boolean(input.onPondIce) && character === 'makar' && !riding && !input.seated;
+    const snowRig = !riding && !swimming && !input.seated ? input.snowRig : undefined;
+    const skating = Boolean(input.skating) && !riding && !swimming && !input.seated && !snowRig;
+    const onPondIce = Boolean(input.onPondIce) && character === 'makar' && !riding && !skating && !snowRig && !input.seated;
     const hasBeer = Boolean(input.hasBeer);
     const grab = Math.max(0, Math.min(1, input.grabAnim ?? 0));
     const drink = Math.max(0, Math.min(1, input.drinkAnim ?? 0));
@@ -778,13 +872,15 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
     const shotRelease = Math.max(0, Math.min(1, input.shotRelease ?? 0));
     const hasFootball = Boolean(input.hasFootball);
     const hasLobster = Boolean(input.hasLobster);
-    const showBall = !swimming && !riding && !input.seated && (hasFootball || (spikeAnim > 0 && spikeAnim < 0.72));
-    const showLobster = !swimming && !riding && !input.seated && !showBall && hasLobster;
-    const showBasketball = Boolean(input.hasBasketball) && !swimming && !riding && !input.seated;
-    const showJoint = Boolean(input.hasJoint) && !swimming && !riding && !showBall && !showBasketball && !showLobster;
+    const showBall = !swimming && !riding && !skating && !input.seated && (hasFootball || (spikeAnim > 0 && spikeAnim < 0.72));
+    const showLobster = !swimming && !riding && !skating && !input.seated && !showBall && hasLobster;
+    const showBasketball = Boolean(input.hasBasketball) && !swimming && !riding && !skating && !input.seated;
+    const showJoint = Boolean(input.hasJoint) && !swimming && !riding && !skating && !showBall && !showBasketball && !showLobster;
     const showBeer = !showJoint && !showBasketball && !swimming && !showBall && !showLobster && (hasBeer || (grab > 0.22 && grab < 1) || drink > 0);
-    const showStick = character === 'makar' && !riding && !showJoint && !showBeer && !showBall && !showLobster && !swimming;
+    const showStick = character === 'makar' && !riding && !skating && !snowRig && !showJoint && !showBeer && !showBall && !showLobster && !swimming;
     const showPuck = onPondIce && showStick && (input.hasPuck ?? true);
+    const showSkis = snowRig === 'ski';
+    const showSnowboard = snowRig === 'snowboard';
     const airborne = airHeight > 0.02;
 
     root.scale.setScalar((character === 'basketball' ? 1.13 : 0.91) * (1 + 0.16 * transformPop));
@@ -793,8 +889,36 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
     const pourBlend = drink > 0 ? smoothstep((drink - 0.24) / 0.32) : finish > 0 ? Math.max(0, 1 - finish * 2.2) : 0;
     const gulpBob = drink > 0.32 ? Math.sin((drink - 0.32) * 32) * 0.035 * pourBlend : 0;
     stickPivot.rotation.set(0, 0, 0);
+    skateboard.position.set(0, 0, 0);
+    skateboard.rotation.set(0, 0, 0);
+    boardSpinGroup.rotation.set(0, 0, 0);
+    skiGroup.position.set(0, 0, 0);
+    skiGroup.rotation.set(0, 0, 0);
+    snowboardGroup.position.set(0, 0, 0);
+    snowboardGroup.rotation.set(0, 0, 0);
 
-    if (input.seated) {
+    if (snowRig) {
+      const spinP = Math.max(0, Math.min(1, input.snowTrickSpin ?? 0));
+      const trick = input.snowTrick ?? '';
+      const flipRx = trick === 'BACKFLIP!' ? spinP * Math.PI * 2 : trick === 'FRONTFLIP!' ? -spinP * Math.PI * 2 : 0;
+      const spinRy = trick.includes('360') ? spinP * Math.PI * 2 : 0;
+      const grabRoll = trick.includes('INDY') || trick.includes('MUTE') ? Math.sin(spinP * Math.PI) * 0.36 : 0;
+      const grindYaw = input.snowGrind && snowRig === 'snowboard' ? 1.18 : 0;
+      root.rotation.set(airPitch + flipRx, spinRy, -lean + grabRoll);
+      const tuck = snowRig === 'ski' ? (airborne ? 0.42 : 0.32) : (airborne ? 0.36 : 0.24);
+      body.position.set(0, 0.04 - tuck * 0.20, 0);
+      body.rotation.set(0, snowRig === 'snowboard' ? -1.32 + grindYaw * 0.35 : 0, 0);
+      torso.rotation.set(-(0.24 + tuck * 0.65), snowRig === 'snowboard' ? 0.22 : 0, 0);
+      headGroup.rotation.set(0.20 + tuck * 0.42, snowRig === 'snowboard' ? 1.08 : 0, 0);
+      if (snowRig === 'snowboard') snowboardGroup.rotation.y = grindYaw;
+      for (const [i, leg] of legs.entries()) {
+        const side = i === 0 ? -1 : 1;
+        leg.rotation.set(tuck * 0.95, 0, snowRig === 'snowboard' ? side * 0.24 : side * 0.05);
+        shins[i]!.rotation.set(-tuck * 1.55, 0, snowRig === 'snowboard' ? -side * 0.20 : 0);
+        arms[i]!.rotation.set(snowRig === 'ski' ? -0.58 : -0.15, 0, side * (snowRig === 'ski' ? 0.38 : 0.72));
+        forearms[i]!.rotation.set(snowRig === 'ski' ? 1.18 : 0.45, 0, 0);
+      }
+    } else if (input.seated) {
       root.rotation.set(0, 0, 0);
       body.position.set(0, -0.43, 0);
       body.rotation.set(0, 0, 0);
@@ -888,6 +1012,66 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
         arm.rotation.set(pitchForward - bend * 0.48, 0, yawOut);
         forearms[i]!.rotation.set(bend, 0, 0);
       }
+    } else if (skating) {
+      // Sideways cruise stance turning forward into a straight-back push stroke with a natural glide pause.
+      const pushPhase = input.skatePushPhase ?? 0;
+      const pushProfile = skatePushProfile(pushPhase);
+      const pushAmt = !airborne && !input.skateGrind ? Math.max(0, Math.min(1, input.skatePushAmount ?? 0)) : 0;
+      const pushBlend = pushAmt * pushProfile.stroke;
+      const grind = Boolean(input.skateGrind);
+      const wallride = grind && (input.skateGrindTrick === 'WALLRIDE!' || input.skateGrindTrick === 'WALLIE!');
+      const tuck = airborne ? 0.28 : grind ? 0.22 : 0.12 + landDip * 0.45;
+      const pushBob = pushBlend * 0.056;
+      root.rotation.set(grind && input.skateGrindTrick === '5-0 GRIND!' ? 0.16 : 0, 0, wallride ? 0.56 : -lean);
+      body.position.set(0, 0.055 - tuck * 0.24 - pushBob - landDip * 0.4 + transformPop * 0.22, 0);
+      body.rotation.set(0, lerp(-1.32, -0.18, pushBlend) + transformSpin, 0);
+      torso.rotation.set(
+        -(0.14 + tuck * 0.45 + pushBlend * 0.24) + 0.08 * pourBlend - 0.12 * grabBell,
+        lerp(0.18, 0.06, pushBlend) - pushBlend * pushProfile.sweep * 0.11 + 0.14 * grabBell,
+        0,
+      );
+      headGroup.rotation.set(
+        0.12 + tuck * 0.35 + 0.36 * pourBlend - 0.12 * grabBell + gulpBob,
+        lerp(1.14, 0.12, pushBlend) - torso.rotation.y * 0.55,
+        0,
+      );
+
+      const deckPitch = wallride ? 0.16 : grind && input.skateGrindTrick === '5-0 GRIND!' ? 0.26 : airborne ? airPitch : 0;
+      skateboard.position.set(0, -landDip * 0.16, 0);
+      skateboard.rotation.set(deckPitch, 0, 0);
+      const flipP = Math.max(0, Math.min(1, input.skateFlipProgress ?? 0));
+      if (grind && input.skateGrindTrick === 'BOARDSLIDE!') {
+        boardSpinGroup.rotation.y = 1.15;
+      } else if (flipP > 0 && flipP < 1 && input.skateFlipTrick) {
+        if (input.skateFlipTrick === 'KICKFLIP') boardSpinGroup.rotation.z = flipP * Math.PI * 2;
+        else if (input.skateFlipTrick === 'HEELFLIP') boardSpinGroup.rotation.z = -flipP * Math.PI * 2;
+        else if (input.skateFlipTrick === 'POP SHUVIT') {
+          boardSpinGroup.rotation.y = flipP * Math.PI;
+          boardSpinGroup.rotation.x = Math.sin(flipP * Math.PI) * 0.22;
+        } else {
+          boardSpinGroup.rotation.z = flipP * Math.PI * 2;
+          boardSpinGroup.rotation.y = flipP * Math.PI * 2;
+        }
+      }
+
+      // Front foot stays straight & deeply bent over front bolts; back leg plants forward (+0.42) then drives strongly straight back (-1.12).
+      const kneeBend = airborne ? 0.72 : grind ? 0.48 : 0.24 + landDip * 0.75 + pushBlend * 0.18;
+      legs[0]!.rotation.set(lerp(kneeBend * 0.65, 0.52, pushBlend), 0, lerp(-0.25, -0.04, pushBlend));
+      shins[0]!.rotation.set(lerp(-kneeBend * 1.15, -0.78, pushBlend), 0, lerp(0.20, 0.04, pushBlend));
+      if (pushBlend > 0.02) {
+        legs[1]!.rotation.set(lerp(kneeBend * 0.65, pushProfile.sweep, pushBlend), 0, lerp(0.27, 0.08, pushBlend));
+        shins[1]!.rotation.set(lerp(-kneeBend * 1.15, pushProfile.kneeBend, pushBlend), 0, lerp(-0.22, -0.05, pushBlend));
+      } else {
+        legs[1]!.rotation.set(kneeBend * 0.65, 0, 0.27);
+        shins[1]!.rotation.set(-kneeBend * 1.15, 0, -0.22);
+      }
+
+      // Skater balance arms (athletic opposite-arm drive during push kick)
+      const armSpread = airborne ? 0.85 : grind ? 0.92 : 0.46;
+      arms[0]!.rotation.set(lerp(0.18, -pushProfile.sweep * 0.68, pushBlend), 0, lerp(-armSpread, -0.34, pushBlend));
+      forearms[0]!.rotation.set(lerp(0.42, 0.72, pushBlend), 0, 0);
+      arms[1]!.rotation.set(lerp(-0.12, pushProfile.sweep * 0.62, pushBlend), 0, lerp(armSpread, 0.36, pushBlend));
+      forearms[1]!.rotation.set(lerp(0.46, 0.64, pushBlend), 0, 0);
     } else if (character === 'makar' && !airborne) {
       // Cale Makar skating glide: lower crouch, rhythmic lateral skate push-offs & stick sweep.
       const skateFreq = phase * 0.58;
@@ -1125,6 +1309,8 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
     const updateColors =
       colorDirty ||
       riding !== previousMode ||
+      skating !== previousSkate ||
+      snowRig !== previousSnow ||
       showBeer !== previousBeer ||
       showJoint !== previousJoint ||
       showPuck !== previousPuck ||
@@ -1139,6 +1325,10 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
         const visible =
           part.bucket === character ||
           (part.bucket === 'bike' && riding) ||
+          (part.bucket === 'skate' && skating) ||
+          (part.bucket === 'skis' && showSkis) ||
+          (part.bucket === 'skiPoles' && showSkis) ||
+          (part.bucket === 'snowboard' && showSnowboard) ||
           (part.bucket === 'beer' && showBeer) ||
           (part.bucket === 'joint' && showJoint) ||
           (part.bucket === 'stick' && showStick) ||
@@ -1161,6 +1351,8 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
 
     colorDirty = false;
     previousMode = riding;
+    previousSkate = skating;
+    previousSnow = snowRig;
     previousBeer = showBeer;
     previousJoint = showJoint;
     previousPuck = showPuck;

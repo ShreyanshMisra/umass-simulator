@@ -642,7 +642,7 @@ export function createNpcSystem(
 
   function interactNpc(npc: NpcInstance) {
     if (npc.kind === 'lobster') {
-      if (player.state.mode === 'bike' || player.state.swimming) return;
+      if (player.state.mode !== 'walk' || player.state.swimming) return;
       if (player.state.hasLobster) {
         player.state.hasLobster = false;
         player.grantSpeedBoost('lobster', 10);

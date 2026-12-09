@@ -1,6 +1,7 @@
 import { SEASON_LABELS, type Season } from '../engine/season';
 import { QUALITY_LABELS, type QualityMode, type QualityProfile } from '../engine/quality';
 import type { SelectableCharacterId } from '../player';
+import { RIDE_LABELS, type RideType } from '../player/ride-preference';
 import './pause-menu.css';
 import { mountAbout } from './about';
 
@@ -8,6 +9,8 @@ export interface PauseMenuActions {
   getSelectedCharacter: () => SelectableCharacterId;
   isOnBasketballCourt: () => boolean;
   isOnFootballField: () => boolean;
+  isRailJamActive?: () => boolean;
+  onExitRailJam?: () => void;
   onSelectCharacter: (id: SelectableCharacterId) => void;
   onOpenMap: () => void;
   onRespawnPond: () => void;
@@ -18,6 +21,8 @@ export interface PauseMenuActions {
   onCycleTime: () => string | undefined;
   getSeason: () => Season;
   onSetSeason: (season: Season) => void;
+  getRidePreference: () => RideType;
+  onSetRidePreference: (ride: RideType) => void;
   onSetQuality: (mode: QualityMode) => void;
   onToggleMute: () => boolean;
   getTimeLabel: () => string;
@@ -64,13 +69,13 @@ const CHARACTERS: {
 ];
 
 const CONTROLS: [string, string][] = [
-  ['WASD / Arrows', 'Walk / Skate'],
+  ['WASD / Arrows', 'Walk / Push / Steer'],
   ['Shift / 2× W', 'Sprint'],
-  ['Space', 'Jump (2× = Double Jump w/ Cady)'],
+  ['Space', 'Jump / Ollie (2× = Flip Trick / Cady Jet)'],
   ['Drag Mouse', 'Orbit Camera'],
-  ['B', 'Bike (Hold S to Reverse Slowly)'],
+  ['B / K', 'Mount Ride / Swap Bike & Skateboard'],
   ['V', 'First / Third-Person View'],
-  ['E', 'Beer · NPCs / Food · Sports · Lights · Sit'],
+  ['E', 'Beer · NPCs / Food · Sports · Racks · Sit'],
   ['F / Right-Click', 'Hold & Release to Throw Football / Shoot Puck or Basketball'],
   ['G', 'Thank PVTA Bus Driver (while riding)'],
   ['M', 'Campus Map, Passport & Share Link'],
@@ -84,8 +89,8 @@ const TOUCH_CONTROLS: [string, string][] = [
   ['Left Thumb', 'Drag to Walk · Push Far to Sprint'],
   ['Right Thumb', 'Drag to Look Around'],
   ['Two Fingers', 'Pinch to Zoom Camera'],
-  ['Jump', 'Jump (2× = Double Jump w/ Cady)'],
-  ['Bike', 'Ride or Hop Off Bike'],
+  ['Jump', 'Jump / Ollie (2× = Flip Trick / Cady Jet)'],
+  ['Bike / Board', 'Mount or Hop Off Selected Ride'],
   ['Action', 'Tap to Interact · Hold to Drink / Puff'],
   ['Throw / Shoot / Catch', 'Hold & Release to Throw / Shoot · Tap to Catch'],
   ['React', 'Bike Bell · Wave · Cheers (Play mode)'],
@@ -126,10 +131,14 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
           <div><dt>Shadows</dt><dd data-graphics-shadows></dd></div>
         </dl>
       </section>
-      <section>
+      <section class="pause-toggles-row">
         <fieldset class="graphics-presets season-choices">
           <legend>Season</legend>
           ${(Object.keys(SEASON_LABELS) as Season[]).map(season => `<label><input type="radio" name="season" value="${season}"><span>${SEASON_LABELS[season]}</span></label>`).join('')}
+        </fieldset>
+        <fieldset class="graphics-presets season-choices">
+          <legend>Ride</legend>
+          ${(Object.keys(RIDE_LABELS) as RideType[]).map(ride => `<label><input type="radio" name="ride" value="${ride}"><span>${RIDE_LABELS[ride]}</span></label>`).join('')}
         </fieldset>
       </section>
       <section>
@@ -148,6 +157,7 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
           <button type="button" data-map>Campus Map [M]</button>
           <button type="button" data-time></button>
           <button type="button" data-audio></button>
+          <button type="button" data-exit-railjam hidden>Exit Rail Jam</button>
           <button type="button" data-pond>Respawn at Pond</button>
           <button type="button" data-invite>Invite Friend</button>
           <button type="button" data-touch-only data-view>Switch View</button>
@@ -167,10 +177,12 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
   const graphics = dialog.querySelector<HTMLElement>('.graphics-settings')!;
   const choices = [...graphics.querySelectorAll<HTMLInputElement>('input[name="graphics-preset"]')];
   const seasons = [...dialog.querySelectorAll<HTMLInputElement>('input[name="season"]')];
+  const rides = [...dialog.querySelectorAll<HTMLInputElement>('input[name="ride"]')];
   const status = graphics.querySelector<HTMLElement>('.graphics-status')!;
   const features = ['grass', 'trees', 'water', 'shadows'].map(name =>
     graphics.querySelector<HTMLElement>(`[data-graphics-${name}]`)!);
   const audioBtn = dialog.querySelector<HTMLButtonElement>('[data-audio]')!;
+  const exitRailJamBtn = dialog.querySelector<HTMLButtonElement>('[data-exit-railjam]')!;
 
   const charButtons = new Map<SelectableCharacterId, HTMLButtonElement>();
   for (const c of CHARACTERS) {
@@ -224,7 +236,9 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
     timeBtn.textContent = `Time: ${actions.getTimeLabel()}`;
     syncGraphics();
     for (const input of seasons) input.checked = input.value === actions.getSeason();
+    for (const input of rides) input.checked = input.value === actions.getRidePreference();
     audioBtn.textContent = `Audio: ${actions.isMuted() ? 'Muted' : 'On'}`;
+    exitRailJamBtn.hidden = !actions.isRailJamActive?.();
   }
 
   function close() {
@@ -286,9 +300,18 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
       if (input.checked && (input.value === 'fall' || input.value === 'winter')) actions.onSetSeason(input.value);
     });
   }
+  for (const input of rides) {
+    input.addEventListener('change', () => {
+      if (input.checked && (input.value === 'bike' || input.value === 'skate')) actions.onSetRidePreference(input.value);
+    });
+  }
   audioBtn.onclick = () => {
     actions.onToggleMute();
     sync();
+  };
+  exitRailJamBtn.onclick = () => {
+    close();
+    actions.onExitRailJam?.();
   };
 
   return {

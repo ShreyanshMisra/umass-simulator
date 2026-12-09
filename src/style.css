@@ -499,6 +499,36 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
   pointer-events: none;
 }
 .pass-cue.urgent { color: #fff4ce; background: #881c1c; }
+.skate-trick {
+  position: absolute;
+  z-index: 3;
+  top: max(76px, calc(58px + env(safe-area-inset-top)));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 11px;
+  border: 2px solid;
+  border-color: #f4ebd9 #3f0a0a #3f0a0a #f4ebd9;
+  outline: 1px solid #881c1c;
+  border-radius: 1px;
+  background: #2a241e;
+  color: #ffde6b;
+  font: bold 13px/1.2 Tahoma, Verdana, sans-serif;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: skate-trick-pop 1.1s linear forwards;
+}
+.skate-trick[hidden], body.recording .skate-trick, body:has(dialog[open]) .skate-trick { display: none; }
+@keyframes skate-trick-pop {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.92); }
+  12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  78% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -4px) scale(0.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skate-trick { animation: none; }
+}
 .beer-prompt.catch, .touch-pad .touch-sport.catch {
   background: #edc45f;
   color: #30220a;
@@ -524,7 +554,8 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
 }
 .shot-offer::backdrop { background: rgb(26 20 16 / 40%); }
 .shot-offer h2 { margin: 0; color: #f4d179; font: bold 18px Georgia, serif; }
-.shot-offer-actions { display: flex; gap: 6px; }
+.shot-offer-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.shot-offer [hidden] { display: none; }
 .shot-offer button {
   padding: 6px 10px;
   border: 1px solid;

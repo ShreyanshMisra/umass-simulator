@@ -29,7 +29,7 @@ export async function renderPassportCard(passport: Passport, ready: BlobCallback
 
   PASSPORT_STAMPS.forEach(([id, title], index) => {
     const earned = passport.has(id);
-    const x = index === PASSPORT_STAMPS.length - 1 ? 329 : 90 + (index % 2) * 478;
+    const x = 90 + (index % 2) * 478;
     const y = 318 + Math.floor(index / 2) * 140;
     ctx.fillStyle = earned ? '#f2dfc5' : '#eee4cf';
     ctx.fillRect(x, y, 422, 114);

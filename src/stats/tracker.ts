@@ -178,7 +178,7 @@ export function createStatsTracker() {
   function tick(
     dt: number,
     pos: { x: number; z: number },
-    mode: 'walk' | 'bike',
+    mode: 'walk' | 'bike' | 'skate',
     character: CharacterId,
     overlookId?: string,
     ridingBus = false,
@@ -197,7 +197,7 @@ export function createStatsTracker() {
       lastZ = pos.z;
       if (!ridingBus && dist > 0 && dist <= 5) {
         if (mode === 'bike') bikeM += dist;
-        else if (character === 'makar') skateM += dist;
+        else if (mode === 'skate' || character === 'makar') skateM += dist;
         else walkM += dist;
       }
     }

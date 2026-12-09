@@ -242,6 +242,16 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
         const p = new Vector3(...m.position).applyMatrix4(model.matrixWorld);
         markers.push({ landmark: anchor.id, kind: m.kind, position: [p.x, p.y, p.z] });
       }
+      for (const r of kit.rails) {
+        const pa = new Vector3(...r.a).applyMatrix4(model.matrixWorld);
+        const pb = new Vector3(...r.b).applyMatrix4(model.matrixWorld);
+        physics.addRail({
+          a: [pa.x, pa.y, pa.z],
+          b: [pb.x, pb.y, pb.z],
+          kind: r.kind,
+          ...(r.label ? { label: r.label } : {}),
+        });
+      }
       if (placeholder) {
         group.remove(placeholder);
         placeholder.geometry.dispose();

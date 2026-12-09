@@ -133,9 +133,31 @@ function createBikeRackGeometry(): BufferGeometry {
   return mergeColored(parts);
 }
 
+function createSkateRackGeometry(): BufferGeometry {
+  const parts: [BufferGeometry, number, number, number, string][] = [
+    [new BoxGeometry(1.45, 0.05, 0.46), 0, 0.025, 0, '#5d4329'],
+    [new BoxGeometry(1.42, 0.06, 0.08), 0, 0.62, -0.14, '#881c1c'],
+  ];
+  for (const side of [-1, 1]) {
+    parts.push(
+      [new BoxGeometry(0.06, 0.66, 0.06).rotateX(0.18), side * 0.66, 0.33, -0.06, '#755636'],
+      [new BoxGeometry(0.06, 0.44, 0.06).rotateX(-0.22), side * 0.66, 0.22, 0.14, '#755636'],
+    );
+  }
+  // Three maple + UMass-maroon cruiser skateboards resting in the wooden slots.
+  for (const [i, color] of [[-0.42, '#881c1c'], [0, '#c8a36f'], [0.42, '#2d5178']] as const) {
+    parts.push(
+      [new BoxGeometry(0.20, 0.74, 0.025).rotateX(-0.28), i, 0.42, 0.02, color],
+      [new BoxGeometry(0.16, 0.04, 0.05).rotateX(-0.28), i, 0.26, 0.08, '#26292e'],
+      [new BoxGeometry(0.16, 0.04, 0.05).rotateX(-0.28), i, 0.56, -0.02, '#26292e'],
+    );
+  }
+  return mergeColored(parts);
+}
+
 /**
- * 3 cheap InstancedMesh street props across Campus Pond, Downtown Amherst & major plazas:
- * heritage lampposts (glow at sunset/night), benches, and bike racks.
+ * 4 cheap InstancedMesh street props across Campus Pond, Downtown Amherst & major plazas:
+ * heritage lampposts (glow at sunset/night), benches, bike racks, and skateboard racks.
  */
 export function createStreetProps(data: TerrainData, ground: (x: number, z: number) => number) {
   const group = new Group();
@@ -224,11 +246,25 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
     return mesh;
   }
 
+  const skateRackDefs: { x: number; z: number; yaw: number; spot: string }[] = [
+    { x: -70, z: -133, yaw: 1.6, spot: 'Du Bois Plaza' },
+    { x: -37.5, z: -58.9, yaw: -0.78, spot: 'Sam Minuteman Plaza' },
+    { x: 39, z: 98, yaw: 0.3, spot: 'Fine Arts Center' },
+    { x: -222.13, z: 734.06, yaw: 1.63, spot: 'Southwest Concourse' },
+    { x: -66.77, z: -594.62, yaw: 1.97, spot: 'Lederle Plaza' },
+  ];
+  const skateRackPos = skateRackDefs.map(r => [r.x, r.z, r.yaw] as [number, number, number]);
+
   const meshes = [
     buildBatch('Campus lampposts', createLampGeometry(), lampPos, 0, true),
     buildBatch('Campus benches', createBenchGeometry(), benchPos, 0, true),
     buildBatch('Bike racks', createBikeRackGeometry(), rackPos, 0, true),
+    buildBatch('Skateboard racks', createSkateRackGeometry(), skateRackPos, 0, true),
   ];
+  const skateRacks = skateRackDefs.map(r => ({ x: r.x, y: ground(r.x, r.z), z: r.z, spot: r.spot }));
+  function nearbySkateRack(x: number, y: number, z: number) {
+    return skateRacks.find(r => Math.hypot(r.x - x, r.z - z) < 2.4 && Math.abs(r.y - y) < 1.6);
+  }
 
   // Conversational pairs on Haigis Mall and the open grass bowl at Orchard Hill.
   const chairs: [number, number, number][] = [
@@ -280,7 +316,7 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
   }
   let lastX = Infinity, lastZ = Infinity, lastRadius = -1;
   return {
-    group, seats, vehicleObstacles,
+    group, seats, skateRacks, nearbySkateRack, vehicleObstacles,
     update(cameraPosition: Vector3, detailScale = 1) {
       const overview = cameraPosition.y > 115;
       for (const mesh of meshes) mesh.visible = !overview;

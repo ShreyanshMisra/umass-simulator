@@ -20,12 +20,12 @@ const BRICK: Paint = { surface: 'oldBrick', color: 0xd9c6bc };
 // Light stone knee walls under the glass; the headhouse is brick.
 const BASE: Paint = { surface: 'granite', color: 0xe6e1d8 };
 const CAP: Paint = { surface: 'concrete', color: 0xd9d4ca };
-// Whitewashed shade glass: milky roof panes, slightly clearer grey-green walls.
-// The near-white `plain` tile takes the tint; a little glow keeps the
-// whitewash luminous on the shaded slopes.
+// Whitewashed shade glass: milky roof panes, walls a shade clearer and only
+// faintly green. The near-white `plain` tile takes the tint; a little glow
+// keeps the whitewash luminous on the shaded slopes.
 const ROOF_GLASS: Paint = { surface: 'plain', color: 0xe3e9ec, glow: 0.1 };
-const WALL_GLASS: Paint = { surface: 'plain', color: 0xb6c6be, glow: 0.03 };
-const BAR: Paint = { surface: 'plain', color: 0xffffff, glow: 0.3 };
+const WALL_GLASS: Paint = { surface: 'plain', color: 0xd3ddd8, glow: 0.06 };
+const BAR: Paint = { surface: 'plain', color: 0xffffff, glow: 0.4 };
 // Seen from inside, daylight through the whitewash. The standing-seam tile's
 // fine lines stand in for the glazing bars, one per bay.
 const ROOF_INSIDE: Paint = { surface: 'metalRoof', color: 0xfbfcf8, glow: 0.62 };
@@ -36,7 +36,7 @@ const BEDS: Paint = { surface: 'foliage', color: 0xd8e6b8 };
 const PATH: Paint = { surface: 'pavers', color: 0xd2c8b8 };
 
 const KNEE = 0.6;
-const BAR_W = 0.04;
+const BAR_W = 0.03;
 const LIFT = 0.025;
 const WALL_T = 0.25;
 /** Interior deck above the house floor, clear of the sloping terrain. */
@@ -121,9 +121,9 @@ function glasshouse(kit: LandmarkKit, floor: number, footing: number, h: House) 
     }
     // Eave gutter and a transom bar across the side glass.
     const [hw, he] = lift(right[1]!);
-    kit.box([l0, he - 0.1, side > 0 ? hw - 0.02 : -hw - 0.12], [l1, he + 0.02, side > 0 ? hw + 0.12 : -hw + 0.02], BAR);
+    kit.box([l0, he - 0.06, side > 0 ? hw - 0.02 : -hw - 0.07], [l1, he + 0.02, side > 0 ? hw + 0.07 : -hw + 0.02], BAR);
     const mid = floor + KNEE + (eave - KNEE) * 0.55;
-    kit.poly([[l0, mid - 0.025, side * (half + LIFT)], [l1, mid - 0.025, side * (half + LIFT)], [l1, mid + 0.025, side * (half + LIFT)], [l0, mid + 0.025, side * (half + LIFT)]],
+    kit.poly([[l0, mid - 0.018, side * (half + LIFT)], [l1, mid - 0.018, side * (half + LIFT)], [l1, mid + 0.018, side * (half + LIFT)], [l0, mid + 0.018, side * (half + LIFT)]],
       BAR, [0, 0, side]);
   }
   // Ridge vent cap.
@@ -160,7 +160,7 @@ function glasshouse(kit: LandmarkKit, floor: number, footing: number, h: House) 
       for (let s = 1; s + 1 < right.length; s++) {
         const [w0, y0] = right[s]!, [w1, y1] = right[s + 1]!;
         const xb = u + dir * (LIFT + 0.005);
-        kit.poly([[xb, y0 + floor - 0.1, side * w0], [xb, y1 + floor - 0.1, side * w1], [xb, y1 + floor + 0.02, side * w1], [xb, y0 + floor + 0.02, side * w0]],
+        kit.poly([[xb, y0 + floor - 0.06, side * w0], [xb, y1 + floor - 0.06, side * w1], [xb, y1 + floor + 0.02, side * w1], [xb, y0 + floor + 0.02, side * w0]],
           BAR, [dir, 0, 0]);
       }
     }
@@ -170,11 +170,11 @@ function glasshouse(kit: LandmarkKit, floor: number, footing: number, h: House) 
       ? [[-half, door.w - door.half], [door.w + door.half, half]]
       : [[-half, half]];
     for (const [a, b] of runs) {
-      kit.poly([[xt, ty - 0.025, a], [xt, ty - 0.025, b], [xt, ty + 0.025, b], [xt, ty + 0.025, a]], BAR, [dir, 0, 0]);
+      kit.poly([[xt, ty - 0.018, a], [xt, ty - 0.018, b], [xt, ty + 0.018, b], [xt, ty + 0.018, a]], BAR, [dir, 0, 0]);
     }
     // White door frame round the opening.
     if (door) {
-      const d0 = door.w - door.half, d1 = door.w + door.half, yb = floor + DECK, yt = floor + doorTop, f = 0.09;
+      const d0 = door.w - door.half, d1 = door.w + door.half, yb = floor + DECK, yt = floor + doorTop, f = 0.06;
       kit.poly([[xt, yb, d0 - f], [xt, yb, d0], [xt, yt, d0], [xt, yt, d0 - f]], BAR, [dir, 0, 0]);
       kit.poly([[xt, yb, d1], [xt, yb, d1 + f], [xt, yt, d1 + f], [xt, yt, d1]], BAR, [dir, 0, 0]);
       kit.poly([[xt, yt, d0 - f], [xt, yt, d1 + f], [xt, yt + f, d1 + f], [xt, yt + f, d0 - f]], BAR, [dir, 0, 0]);
@@ -215,7 +215,8 @@ const TRUNK: Paint = { surface: 'clapboard', color: 0x9c8565, glow: 0.12 };
 const STEM: Paint = { surface: 'plain', color: 0x7f8f4c, glow: 0.12 };
 const POT: Paint = { surface: 'plain', color: 0xb76a43, glow: 0.1 };
 const WATER: Paint = { surface: 'plain', color: 0x4c7a80, glow: 0.12 };
-const SPRAY: Paint = { surface: 'plain', color: 0xeaf6f8, glow: 0.5 };
+const SPRAY: Paint = { surface: 'plain', color: 0xf2fafb, glow: 0.45 };
+const VEIL: Paint = { surface: 'plain', color: 0xbcd6da, glow: 0.3 };
 const WIRE: Paint = { surface: 'plain', color: 0x5a5a56 };
 const GREENS = [0x4f8f3a, 0x5f9d40, 0x3f7f36, 0x6aa848, 0x478a45];
 const BLOOMS = [0xd94f6e, 0xf0c43c, 0xf2f0ea, 0xe0663a, 0xb45cc0];
@@ -308,13 +309,14 @@ function palmHouse(kit: LandmarkKit, deck: number, roofAt: (x: number) => number
   kit.poly([[X0, deck, Z0], [X0, deck, Z1], [X1, deck, Z1], [X1, deck, Z0]], FLOOR_IN, [0, 1, 0]);
   kit.poly([[PX - 0.9, deck + 0.015, Z0], [PX - 0.9, deck + 0.015, Z1], [PX + 0.9, deck + 0.015, Z1], [PX + 0.9, deck + 0.015, Z0]], PAVERS_IN, [0, 1, 0]);
 
-  // Raised beds either side of the path, with cross aisles round the pool.
+  // Raised beds either side of the path, with cross aisles round the pool. The
+  // curbs stand above the player's step-up so the beds block like walls.
   const beds: [number, number, number, number][] = [
     [-6.3, 2.2, PX - 1.05, 5.25], [PX + 1.05, 2.2, 7.5, 5.25],
     [-6.3, -1.95, -2.35, 1.1], [2.9, -1.95, 7.5, 1.1],
     [-6.3, -5.35, PX - 1.05, -3.05], [PX + 1.05, -5.35, 7.5, -3.05],
   ];
-  const bedTop = deck + 0.55;
+  const bedTop = deck + 0.75;
   for (const [x0, z0, x1, z1] of beds) {
     kit.box([x0, deck - 0.1, z0], [x1, bedTop, z1], CURB, { top: SOIL });
     // Ferns crowd the edges; the far ones are larger.
@@ -367,11 +369,51 @@ function palmHouse(kit: LandmarkKit, deck: number, roofAt: (x: number) => number
     kit.poly([innerLo[k]!, innerLo[j]!, innerHi[j]!, innerHi[k]!], CURB, [-inward[0], 0, -inward[2]]);
   }
   kit.poly(ring(R - rim, water), WATER, [0, 1, 0]);
-  kit.box([PX - 0.14, water - 0.1, pz - 0.14], [PX + 0.14, deck + 0.75, pz + 0.14], CURB);
-  kit.box([PX - 0.42, deck + 0.75, pz - 0.42], [PX + 0.42, deck + 0.86, pz + 0.42], CURB, { top: WATER });
-  kit.box([PX - 0.03, deck + 0.86, pz - 0.03], [PX + 0.03, deck + 1.45, pz + 0.03], SPRAY, { skip: ['bottom', 'top'] });
-  for (const [dx, dz, s] of [[-0.75, 0.35, 0.3], [0.6, -0.65, 0.26], [0.7, 0.55, 0.22]] as const) {
-    kit.poly([[PX + dx - s, water + 0.01, pz + dz], [PX + dx, water + 0.01, pz + dz + s], [PX + dx + s, water + 0.01, pz + dz], [PX + dx, water + 0.01, pz + dz - s]], leafPaint(0x5d9a3e), [0, 1, 0]);
+  const bowl = deck + 0.86;
+  kit.box([PX - 0.12, water - 0.1, pz - 0.12], [PX + 0.12, bowl - 0.1, pz + 0.12], CURB);
+  kit.box([PX - 0.4, bowl - 0.1, pz - 0.4], [PX + 0.4, bowl, pz + 0.4], CURB, { top: WATER });
+  // The jet: a bright tapered core in three crossed planes, crowned by six
+  // pale sheets that fan out and thin away before they reach the bowl. The gaps
+  // between them let the planting show through, so it reads as spray.
+  const plane = (yaw: number, pts: P2[], paint: Paint) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const ring = pts.map(([u, v]): V3 => [PX + u * c, bowl + v, pz - u * s]);
+    kit.poly(ring, paint, [s, 0, c]);
+    kit.poly(ring, paint, [-s, 0, -c]);
+  };
+  for (let k = 0; k < 3; k++) {
+    plane((k * Math.PI) / 3, [[0, 0.8], [-0.03, 0.66], [-0.05, 0.36], [-0.012, 0], [0.012, 0], [0.05, 0.36], [0.03, 0.66]], SPRAY);
+  }
+  for (let k = 0; k < 6; k++) {
+    // Upper and lower edges of one falling sheet, from the crown out and down.
+    const top: P2[] = [[0.03, 0.76], [0.22, 0.7], [0.38, 0.3]];
+    const low: P2[] = [[0.02, 0.68], [0.16, 0.6], [0.23, 0.22]];
+    const yaw = (k * Math.PI) / 3 + Math.PI / 6;
+    for (let i = 0; i < 2; i++) plane(yaw, [low[i]!, low[i + 1]!, top[i + 1]!, top[i]!], VEIL);
+  }
+  // A low white hoop rail round the rim keeps walkers out of the pool.
+  const rail = (k: number): V3 => {
+    const a = (k + 0.5) * Math.PI / 4, rr = R - 0.04;
+    return [PX + rr * Math.cos(a), 0, pz + rr * Math.sin(a)];
+  };
+  const r0 = rimTop + 0.33, r1 = rimTop + 0.37;
+  for (let k = 0; k < 8; k++) {
+    const p = rail(k), q = rail(k + 1);
+    const band: V3[] = [[p[0], r0, p[2]], [q[0], r0, q[2]], [q[0], r1, q[2]], [p[0], r1, p[2]]];
+    const out: V3 = [(p[0] + q[0]) / 2 - PX, 0, (p[2] + q[2]) / 2 - pz];
+    kit.poly(band, BAR, out);
+    kit.poly(band, BAR, [-out[0], 0, -out[2]]);
+    kit.box([p[0] - 0.015, rimTop, p[2] - 0.015], [p[0] + 0.015, r1, p[2] + 0.015], BAR, { skip: ['bottom', 'top'] });
+  }
+  // Lily pads: rough discs, each with the notch cut to its centre.
+  for (const [dx, dz, s, turn] of [[-0.75, 0.35, 0.3, 0.6], [0.6, -0.65, 0.26, 2.4], [0.7, 0.55, 0.22, 4.4]] as const) {
+    const pts: V3[] = [[PX + dx, water + 0.01, pz + dz]];
+    // Clockwise from above, so the fan stays anchored on the centre point.
+    for (let k = 7; k >= 0; k--) {
+      const a = turn + 0.4 + (k / 7) * (Math.PI * 2 - 0.8), rr = s * (0.88 + 0.12 * ((k * 7) % 3) / 2);
+      pts.push([PX + dx + rr * Math.cos(a), water + 0.01, pz + dz + rr * Math.sin(a)]);
+    }
+    kit.poly(pts, leafPaint(0x5d9a3e), [0, 1, 0]);
   }
 
   // A young palm in a big pot closes the view at the north end of the path.

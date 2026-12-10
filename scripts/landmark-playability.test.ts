@@ -322,6 +322,36 @@ test('every enclosed landmark entrance can be walked into and back out on the ba
   assert.deepEqual(failures, []);
 });
 
+test('Durfee Conservatory: walk in through the porch doors, down the path to the pool, and back out', async () => {
+  const { SpatialHash } = await import('../src/player/collision');
+  const physics = await physicsPromise;
+  const base = new SpatialHash(buildings.map(b => b.polygon));
+  const durfee = zones.landmarks.find(a => a.id === 'durfee-conservatory')!;
+  const deckY = ground(durfee.x, durfee.z) + 0.6;
+  let [x, z] = toWorld(durfee, [0.28, 11]);
+  let y = ground(x, z);
+  // Garden walk, porch threshold, palm house path just short of the pool, then out again.
+  for (const [lx, lz, inside] of [[0.28, 7.4, true], [0.28, 2.0, true], [0.28, 11, false]] as const) {
+    const [tx, tz] = toWorld(durfee, [lx, lz]);
+    const dx = (tx - x) / 80, dz = (tz - z) / 80;
+    for (let i = 0; i < 80; i++) {
+      y = physics.sampleFloor(x, z, y, 0, ground(x, z)).y;
+      [x, z] = physics.move(x, z, y, dx, dz, 0.45, base);
+    }
+    assert.ok(Math.hypot(tx - x, tz - z) < 0.1, `reached ${lx},${lz} (stopped ${Math.hypot(tx - x, tz - z).toFixed(2)} m short)`);
+    y = physics.sampleFloor(x, z, y, 0, ground(x, z)).y;
+    if (inside) assert.ok(y > deckY, `standing on the conservatory deck at ${lx},${lz}`);
+  }
+  // The raised beds either side of the path are not a walkway.
+  [x, z] = toWorld(durfee, [0.28, 3.6]);
+  const [bx, bz] = toWorld(durfee, [-3.5, 3.6]);
+  for (let i = 0; i < 60; i++) {
+    y = physics.sampleFloor(x, z, y, 0, ground(x, z)).y;
+    [x, z] = physics.move(x, z, y, (bx - x) / (60 - i), (bz - z) / (60 - i), 0.45, base);
+  }
+  assert.ok(toLocal(durfee, [x, z])[0] > -1, 'stopped at the bed curb');
+});
+
 test('walk, bike, and skate traverse plazas, stairs, hills, restored rails, racks, and zones cleanly', async (t) => {
   const physics = await physicsPromise;
   const { player, keyboard } = makePlayer(t, physics);

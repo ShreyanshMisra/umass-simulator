@@ -18,6 +18,7 @@
     "upgrade:dem": "tsx scripts/upgrade-lidar-dem.ts",
     "enrich:lidar": "tsx scripts/enrich-lidar-heights.ts",
     "bake:ortho": "tsx scripts/bake-ortho-ground.ts",
+    "bake:ortho-ktx2": "tsx scripts/bake-ortho-ktx2.ts",
     "bake:trees": "node scripts/bake-campus-trees.mjs"
   },
   "dependencies": {

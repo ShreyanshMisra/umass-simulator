@@ -7,7 +7,7 @@ import { RAIL_JAM_COURSE, railJamToLocal } from '../player/rail-jam-course';
 import { MAX_VISIBLE } from './protocol.js';
 
 export interface Pose {
-  x: number; y: number; z: number; heading: number; phase: number; bike: boolean; skate?: boolean; snowRig?: 'ski' | 'snowboard' | undefined; character: CharacterId; seated: boolean;
+  x: number; y: number; z: number; heading: number; phase: number; bike: boolean; skate?: boolean; snowRig?: 'ski' | 'snowboard' | undefined; parachuting?: boolean; character: CharacterId; seated: boolean;
   swim?: boolean; pondIce?: boolean;
 }
 
@@ -63,8 +63,9 @@ export function createAvatars(scene: Scene) {
       const swim = Boolean(p.swim);
       const skate = Boolean(p.skate);
       const snowRig = p.snowRig;
+      const parachuting = Boolean(p.parachuting);
       const pondIce = Boolean(p.pondIce);
-      if (!mobile && distanceSq <= 30 ** 2 && (detailed || p.seated || swim || (snowRig && detailed) || (pondIce && p.character === 'makar'))) {
+      if (!mobile && ((parachuting && detailed && distanceSq <= 95 ** 2) || (distanceSq <= 30 ** 2 && (detailed || p.seated || swim || (snowRig && detailed) || (pondIce && p.character === 'makar'))))) {
         active.add(id);
         let skin = skins.get(id);
         if (!skin) {
@@ -81,13 +82,20 @@ export function createAvatars(scene: Scene) {
         const snowGrind = Boolean(snowRig) && courseZ >= RAIL_JAM_COURSE.railStartZ && courseZ <= RAIL_JAM_COURSE.railEndZ;
         const airT = snowRig ? (courseZ - RAIL_JAM_COURSE.kickerLipZ) / RAIL_JAM_COURSE.airDistance : -1;
         const inAir = airT > 0.04 && airT < 0.96;
-        skin.animate({ character: p.character, seated: p.seated, swimming: swim, onPondIce: pondIce, riding: p.bike, skating: skate, ...(snowRig ? { snowRig } : {}), phase: p.phase,
+        skin.animate({ character: p.character, seated: p.seated, swimming: swim, onPondIce: pondIce, riding: p.bike, skating: skate, parachuting, ...(parachuting ? { parachuteOpen: 1, parachuteBank: 0 } : {}), ...(snowRig ? { snowRig } : {}), phase: p.phase,
           skatePushPhase: p.phase, skatePushAmount: strideAmp, strideAmp,
           ...(snowRig ? { snowGrind, ...(inAir ? { snowTrick: snowRig === 'ski' ? 'BACKFLIP!' : '360 MUTE GRAB!', snowTrickSpin: Math.min(1, (airT - 0.15) / 0.6) } : {}) } : {}),
           steer: 0, lean: 0, sprinting: Boolean(snowRig), airHeight: inAir ? 2 : 0, airPitch: 0, landDip: 0 });
         if (frameDt > 0 && detailed) {
           const remoteSpeed = strideAmp * 5.2;
-          if (snowRig) {
+          if (parachuting) {
+        // Lightweight remote low-preset UMass maroon/cream parachute canopy overhead.
+        part(0, 3.65, 0, 1.0, 0.12, 1.45, 0, coats.sam);
+        part(-1.02, 3.60, 0, 0.96, 0.11, 1.45, 0, hats.makar);
+        part(1.02, 3.60, 0, 0.96, 0.11, 1.45, 0, hats.makar);
+        return;
+      }
+      if (snowRig) {
             const [archX, archZ] = railJamToLocal(p.x, p.z);
             const nearArch = Math.abs(archX) < 5 && Math.abs(archZ - RAIL_JAM_COURSE.archZ) < 1.6;
             if (nearArch && (lastFrameMs - (archCooldown.get(id) ?? -Infinity) > 4000)) {
@@ -133,6 +141,13 @@ export function createAvatars(scene: Scene) {
       }
       if (skate) {
         part(0, 0.08, 0, 0.22, 0.04, 0.64, 0, maple);
+        return;
+      }
+      if (parachuting) {
+        // Lightweight remote low-preset UMass maroon/cream parachute canopy overhead.
+        part(0, 3.65, 0, 1.0, 0.12, 1.45, 0, coats.sam);
+        part(-1.02, 3.60, 0, 0.96, 0.11, 1.45, 0, hats.makar);
+        part(1.02, 3.60, 0, 0.96, 0.11, 1.45, 0, hats.makar);
         return;
       }
       if (snowRig) {

@@ -32,9 +32,12 @@ test('presence accepts terrain-relative poses and drops out-of-bounds or airborn
     for (const offset of [-3, 0, 2.5, 8]) {
       assert.equal(isValidPose(x, ground + offset, z), true);
     }
-    for (const offset of [-30, 30, 120]) {
+    for (const offset of [-30, 120]) {
       assert.equal(isValidPose(x, ground + offset, z), false);
     }
+    // [0, 0] (Campus Pond) lies inside the Du Bois 26F parachute glide cone at +30 m.
+    const expectedAt30 = x === 0 && z === 0;
+    assert.equal(isValidPose(x, ground + 30, z), expectedAt30);
   }
   for (const [x, z] of [[-1500, 0], [1500, 0], [0, -1500], [0, 2000]] as const) {
     assert.equal(isValidPose(x, terrainHeight(x, z), z), false);
@@ -49,6 +52,7 @@ test('presence accepts both overlook arrivals and deck jumps within each footpri
     assert.equal(isValidPose(deck.arrivalX, rounded, deck.arrivalZ), true, deck.name);
     assert.equal(isValidPose(deck.x + deck.radius, rounded + 3, deck.z), true, deck.name);
     assert.equal(isValidPose(deck.x, rounded + 10, deck.z), false, deck.name);
-    assert.equal(isValidPose(deck.x - deck.radius - 1, rounded, deck.z), false, deck.name);
+    // Du Bois 26F allows stepping off the rim to parachute into the glide cone; McGuirk Press Box does not.
+    assert.equal(isValidPose(deck.x - deck.radius - 1, rounded, deck.z), deck.name === 'Du Bois 26F Overlook', deck.name);
   }
 });

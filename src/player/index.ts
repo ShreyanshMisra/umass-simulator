@@ -17,6 +17,7 @@ export interface PlayerState {
   ridingBus: boolean;
   swimming: boolean;
   onPondIce: boolean;
+  parachuting: boolean;
   hasFootball: boolean;
   hasBasketball: boolean;
   onBasketballCourt: boolean;
@@ -44,6 +45,7 @@ export function createPlayerState(): PlayerState {
     ridingBus: false,
     swimming: false,
     onPondIce: false,
+    parachuting: false,
     hasFootball: false,
     hasBasketball: false,
     onBasketballCourt: false,

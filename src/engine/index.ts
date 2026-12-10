@@ -243,6 +243,7 @@ export function createEngine(
   function fastTravel(target: MapTravelTarget, fromDeepLink = false) {
     if (!player || (!fromDeepLink && introActive()) || bar?.blackoutActive || kegStandActive() || !world) return;
     stats.markTeleport();
+    player.cancelParachute();
     lecture?.stop();
     busLoop?.clearRide();
     sports?.cancelQuarterback();
@@ -441,7 +442,7 @@ export function createEngine(
     const motionIntensity = onFootballField || onBasketballCourt || onPondIce || speedBoostTimer > 0
       ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0)
       : 0;
-    updateHud?.({ mode, ridePreference, skateTrick: player.lastTrickCallout, timeTrialActive: Boolean(lecture?.active), railJamActive: player.railJamActive, ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
+    updateHud?.({ mode, ridePreference, skateTrick: player.lastTrickCallout, trickCombo: player.trickCombo, parachuting: player.parachuting, parachuteGlide: player.parachuteGlideInfo, timeTrialActive: Boolean(lecture?.active), railJamActive: player.railJamActive, ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
       sportCharge: sports?.charging ? sports.chargeAmount : undefined, drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce: onHockeyIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
     draw(player.pos);
@@ -779,7 +780,7 @@ export function createEngine(
           () => mapOpen() || menuOpen() || interactionOpen() || kegStandActive(),
           zones.landmarks,
           () => {
-            if (!player || introActive()) return undefined;
+            if (!player || introActive() || player.parachuting) return undefined;
             const bus = !lecture?.active && !bar?.blackoutActive && busLoop?.getPrompt(player, drunkOverlay?.touch ?? false);
             if (bus) return bus;
             if (player.state.seated) return { action: '[E] Stand up', detail: '', availableWithBeer: true, trigger: player.stand };
@@ -811,15 +812,24 @@ export function createEngine(
               }
             }
             if (player.overlook) {
+              if (player.overlook.id === 'du-bois-overlook') {
+                return {
+                  action: drunkOverlay?.touch ? 'Parachute off Du Bois 26F' : '[E] Parachute off Du Bois 26F',
+                  detail: 'Glide across campus · A/D to steer',
+                  availableWithBeer: true,
+                  trigger: () => {
+                    player?.startParachute(distanceM => {
+                      drunkOverlay?.showDialogue('DU BOIS 26F JUMP', `LANDED! Glided ${distanceM} m from Du Bois 26F`, 3200);
+                    });
+                  },
+                };
+              }
               return {
                 action: '[E] Elevator to Ground',
                 detail: player.overlook.name,
                 trigger: () => {
                   soundscape.playBreakerClunk();
-                  const isMcGuirk = player!.overlook!.id === 'mcguirk-press-box';
-                  fastTravel(isMcGuirk
-                    ? { id: 'mcguirk-stadium', name: 'Warren McGuirk Alumni Stadium', anchor: [-765.5, 1256.1] }
-                    : { id: 'du-bois', name: 'W.E.B. Du Bois Library', anchor: [-126.4, -138.7] });
+                  fastTravel({ id: 'mcguirk-stadium', name: 'Warren McGuirk Alumni Stadium', anchor: [-765.5, 1256.1] });
                 },
               };
             }

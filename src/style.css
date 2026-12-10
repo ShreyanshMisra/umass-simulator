@@ -529,6 +529,108 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
 @media (prefers-reduced-motion: reduce) {
   .skate-trick { animation: none; }
 }
+.trick-combo {
+  position: absolute;
+  z-index: 3;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 240px;
+  max-width: min(460px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 12px 6px;
+  background: #2f2119;
+  color: #f4ebd9;
+  border: 2px solid;
+  border-color: #f4ebd9 #3f0a0a #3f0a0a #f4ebd9;
+  outline: 1px solid #881c1c;
+  border-radius: 1px;
+  font: 12px/1.25 Tahoma, Verdana, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+.trick-combo-score {
+  font: bold 14px/1.2 Georgia, Tahoma, serif;
+  letter-spacing: 0.4px;
+  color: #c89b3c;
+  text-shadow: 1px 1px 0 #1f0c0a;
+}
+.trick-combo-list {
+  font: bold 11px/1.2 Tahoma, Verdana, sans-serif;
+  color: #f4ebd9;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.trick-combo-bar {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin-top: 2px;
+  background: #1a120e;
+  border: 1px solid;
+  border-color: #151813 #7d705c #7d705c #151813;
+}
+.trick-combo-bar[hidden] { display: none; }
+.trick-combo-bar i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: #c89b3c;
+}
+.trick-combo.pop { animation: trick-combo-pop 0.16s ease-out; }
+.trick-combo.landed {
+  background: #5a1214;
+  border-color: #f4d179 #3f0a0a #3f0a0a #f4d179;
+  outline-color: #c89b3c;
+}
+.trick-combo.landed .trick-combo-score { color: #ffdf7c; }
+.trick-combo.new-best { background: #6b1518; border-color: #ffea96 #502b08 #502b08 #ffea96; }
+.trick-combo[hidden], body:has(dialog[open]) .trick-combo { display: none; }
+@keyframes trick-combo-pop {
+  0% { transform: translateX(-50%) scale(1.1); }
+  100% { transform: translateX(-50%) scale(1); }
+}
+
+.glide-hud {
+  position: absolute;
+  z-index: 3;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 12px 6px;
+  background: #2c211b;
+  color: #f4ebd9;
+  border: 2px solid;
+  border-color: #f4ebd9 #3f0a0a #3f0a0a #f4ebd9;
+  outline: 1px solid #881c1c;
+  border-radius: 1px;
+  font: 11px/1.25 Tahoma, Verdana, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.glide-hud strong { color: #c89b3c; font: bold 12px/1.2 Tahoma, Verdana, sans-serif; letter-spacing: 0.4px; }
+.glide-hud span { color: #f4ebd9; }
+.glide-hud[hidden], body:has(dialog[open]) .glide-hud { display: none; }
+
+@media (pointer: coarse) {
+  .trick-combo, .glide-hud {
+    bottom: max(154px, calc(144px + env(safe-area-inset-bottom)));
+    max-width: calc(100vw - 24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trick-combo.pop { animation: none; }
+}
 .beer-prompt.catch, .touch-pad .touch-sport.catch {
   background: #edc45f;
   color: #30220a;

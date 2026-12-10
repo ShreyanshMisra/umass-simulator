@@ -5,7 +5,7 @@ import type { PlayerState } from '../player';
 import { createAvatars, type Pose } from './avatars';
 import { createReactionIcons, type ReactionId } from './reaction-icons';
 import { REACTIONS, REACTIONS_ACK, REACTION_LO_BIT, REACTION_MS, encodeReaction, reactionCode } from './protocol.js';
-import { APPEARANCE_ACK, BIKE_BIT, ICE_BIT, SEATED_BIT, SKATE_BITS, SKIN_IDS, SNOW_BITS, SNOW_BOARD_BITS, SWIM_BIT, skinIndex, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from './protocol.js';
+import { APPEARANCE_ACK, BIKE_BIT, ICE_BIT, PARACHUTE_BITS, SEATED_BIT, SKATE_BITS, SKIN_IDS, SNOW_BITS, SNOW_BOARD_BITS, SWIM_BIT, skinIndex, MAX_VISIBLE, POSE_BYTES, RADIUS, RECORD_BYTES, TICK_MS } from './protocol.js';
 
 const turn = 2 * Math.PI;
 const angleByte = (radians: number) => Math.round(radians * 256 / turn) & 255;
@@ -118,13 +118,15 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
       const flags = view.getUint8(i + 9);
       const snow = (flags & SNOW_BITS) === SNOW_BITS;
       const skate = !snow && (flags & SKATE_BITS) === SKATE_BITS;
+      const parachuting = !snow && !(flags & BIKE_BIT) && (flags & PARACHUTE_BITS) === PARACHUTE_BITS;
       const to = {
         x: view.getInt16(i + 1, true) / 10, y: view.getInt16(i + 3, true) / 10,
         z: view.getInt16(i + 5, true) / 10, heading: view.getUint8(i + 7) * turn / 256,
         phase: view.getUint8(i + 8) * turn / 256, bike: Boolean(flags & BIKE_BIT) && !skate && !snow,
         skate, ...(snow ? { snowRig: (flags & ICE_BIT ? 'snowboard' : 'ski') as 'ski' | 'snowboard' } : {}),
-        seated: Boolean(flags & SEATED_BIT), swim: !snow && Boolean(flags & SWIM_BIT),
-        pondIce: !snow && Boolean(flags & ICE_BIT) && !skate, character: SKIN_IDS[skinIndex(flags)] ?? 'sam',
+        ...(parachuting ? { parachuting: true } : {}),
+        seated: Boolean(flags & SEATED_BIT), swim: !snow && !parachuting && Boolean(flags & SWIM_BIT),
+        pondIce: !snow && !parachuting && Boolean(flags & ICE_BIT) && !skate, character: SKIN_IDS[skinIndex(flags)] ?? 'sam',
       };
       const prev = tracks.get(id);
       const reaction = reactionCode(flags, view.getUint8(i + 8));
@@ -155,16 +157,18 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
           ? SNOW_BOARD_BITS
           : snowRig === 'ski'
             ? SNOW_BITS
-            : state.mode === 'bike'
-              ? BIKE_BIT
-              : state.mode === 'skate'
-                ? SKATE_BITS
-                : (state.onPondIce ? ICE_BIT : 0);
+            : state.parachuting
+              ? PARACHUTE_BITS
+              : state.mode === 'bike'
+                ? BIKE_BIT
+                : state.mode === 'skate'
+                  ? SKATE_BITS
+                  : (state.onPondIce ? ICE_BIT : 0);
         outbound.setUint8(8,
           modeBits |
           (SKIN_IDS.indexOf(state.character) << 1) |
-          (state.seated && !snowRig ? SEATED_BIT : 0) |
-          (state.swimming && !snowRig ? SWIM_BIT : 0) |
+          (state.seated && !snowRig && !state.parachuting ? SEATED_BIT : 0) |
+          (state.swimming && !snowRig && !state.parachuting ? SWIM_BIT : 0) |
           reactionFlag);
         if (!appearanceConfirmed) outbound.setUint8(8, outbound.getUint8(8) & BIKE_BIT);
         socket.send(outbound);

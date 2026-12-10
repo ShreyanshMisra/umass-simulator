@@ -205,6 +205,9 @@ export function createController(
   const trickCombo = new TrickComboTracker(undefined, (mult, _total, isNewBest) => {
     audio.playComboBank(mult, isNewBest);
   });
+  let postSnowRig: RailJamEquipment | undefined;
+  let postSnowTimer = 0;
+  let postSnowSpeed = 0;
   let lastTrickCallout: { text: string; id: number } | undefined;
   const emitTrick = (text: string) => {
     lastTrickCallout = { text, id: ++trickSeq };
@@ -343,6 +346,14 @@ export function createController(
     if (!state.onFootballField && !state.onBasketballCourt) triggerTransform(id);
   }
   let bikeRaceActive = false;
+  function clearPostSnow() {
+    if (!postSnowRig && postSnowTimer <= 0) return;
+    postSnowRig = undefined;
+    postSnowTimer = 0;
+    postSnowSpeed = 0;
+    audio.setSnowCarve(undefined);
+    avatar.model.visible = !first && !state.ridingBus;
+  }
   function clearSkateState() {
     activeGrind = undefined;
     skateFlipTrick = undefined;
@@ -372,6 +383,7 @@ export function createController(
   }
   function toggleBike() {
     if (frozen || railJam.active || parachute.active || state.ridingBus) return;
+    clearPostSnow();
     if (state.seated) stand();
     if (state.mode === 'walk') {
       const targetRide: RideType = bikeRaceActive ? 'bike' : state.ridePreference;
@@ -404,7 +416,7 @@ export function createController(
   }
   function toggleView() {
     first = !first;
-    avatar.model.visible = (!first || railJam.active || parachute.active) && !state.ridingBus;
+    avatar.model.visible = (!first || railJam.active || parachute.active || Boolean(postSnowRig)) && !state.ridingBus;
   }
   function reset() {
     keys.clear();
@@ -486,6 +498,7 @@ export function createController(
   /** Drop the player on foot at (x, z), facing `heading`, with the camera snapped behind. */
   function teleport(x: number, z: number, heading: number, initialPitch = DEFAULT_PITCH, overlook?: OverlookDeck) {
     railJam.cancel();
+    clearPostSnow();
     parachute.cancel();
     state.parachuting = false;
     parachutePlayedOpen = false;
@@ -675,17 +688,23 @@ export function createController(
         trickCombo.bank();
         trail.emitArchConfetti(step.x, step.y + 0.5, step.z);
         audio.setSkateGrind(undefined);
-        audio.setSnowCarve(undefined);
         audio.playRailJamFinish();
-        const standSpot = railJam.finishStandSpot(ground);
-        pos.set(standSpot.x, standSpot.y, standSpot.z);
-        follow.set(standSpot.x, standSpot.y, standSpot.z);
-        Object.assign(state.position, { x: standSpot.x, y: standSpot.y, z: standSpot.z });
-        groundY = standSpot.y;
-        hopY = hopVy = speed = 0;
-        Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
-        state.heading = yaw = standSpot.yaw;
-        avatar.model.visible = !first && !state.ridingBus;
+        postSnowRig = step.equipment;
+        postSnowTimer = 5.0;
+        postSnowSpeed = Math.min(4.6, Math.max(3.6, step.speed * 0.65));
+        pos.set(step.x, step.y, step.z);
+        follow.set(step.x, step.y, step.z);
+        Object.assign(state.position, { x: step.x, y: step.y, z: step.z });
+        groundY = step.y;
+        hopY = hopVy = airPitch = 0;
+        speed = postSnowSpeed;
+        state.heading = yaw = step.heading;
+        Object.assign(state.velocity, {
+          x: Math.sin(step.heading) * postSnowSpeed,
+          y: 0,
+          z: -Math.cos(step.heading) * postSnowSpeed,
+        });
+        avatar.model.visible = (!first || Boolean(postSnowRig)) && !state.ridingBus;
         railJamWasAir = false;
         onRailJamFinishCb?.(step.summaryToast ?? 'STOMPED IT!');
       }
@@ -990,7 +1009,27 @@ export function createController(
         v.x = sx * speed;
         v.z = sz * speed;
       }
-    } else {
+    } else if (postSnowRig && !frozen && !state.seated) {
+      postSnowTimer = Math.max(0, postSnowTimer - dt);
+      if (postSnowTimer <= 0) {
+        clearPostSnow();
+      } else {
+        steer = MathUtils.damp(steer, side * 0.72 + fx.drift * wander, 9, dt);
+        const turnDir = postSnowSpeed < -0.05 ? -1 : 1;
+        const deltaHeading = steer * 1.9 * turnDir * dt;
+        state.heading += deltaHeading;
+        yaw += deltaHeading;
+        const sx = Math.sin(state.heading),
+          sz = -Math.cos(state.heading);
+        grade = sampleGrade(sx, sz, 2);
+        const targetPostSpeed = forward > 0.05 ? 4.5 : forward < -0.1 ? 0.6 : 2.6;
+        postSnowSpeed = MathUtils.damp(postSnowSpeed, targetPostSpeed, forward < -0.1 ? 4.5 : 0.95, dt);
+        speed = postSnowSpeed;
+        v.x = sx * postSnowSpeed;
+        v.z = sz * postSnowSpeed;
+      }
+    }
+    if (!bike && !skate && !postSnowRig) {
       const moveX = Math.sin(yaw) * forward + Math.cos(yaw) * side;
       const moveZ = -Math.cos(yaw) * forward + Math.sin(yaw) * side;
       const moveLen = Math.hypot(moveX, moveZ);
@@ -1165,6 +1204,9 @@ export function createController(
         if (nextSwimming) trickCombo.cancel();
         dismountToWalk();
       }
+      if (postSnowRig && (nextSwimming || nextPondIce || waterDepth > 0.35)) {
+        clearPostSnow();
+      }
       state.swimming = nextSwimming;
       state.onPondIce = nextPondIce;
       const nextGroundY = state.onPondIce && waterY !== undefined
@@ -1240,9 +1282,15 @@ export function createController(
         audio.setSkateGrind(undefined);
         audio.setSkateRoll(hopY > 0.06 ? undefined : Math.abs(horizSpeed));
       }
+      audio.setSnowCarve(undefined);
+    } else if (postSnowRig) {
+      audio.setSkateRoll(undefined);
+      audio.setSkateGrind(undefined);
+      audio.setSnowCarve(hopY <= 0.06 && horizSpeed > 0.8 ? horizSpeed : undefined);
     } else {
       audio.setSkateRoll(undefined);
       audio.setSkateGrind(undefined);
+      audio.setSnowCarve(undefined);
     }
     const wading = !state.swimming && !state.onPondIce && waterY !== undefined && waterDepth > 0.05 && hopY <= 0.02 && !activeGrind;
     strideAmp = MathUtils.damp(
@@ -1263,7 +1311,7 @@ export function createController(
       cadence += distance;
       if (hopY <= 0.02 && cadence > (bike ? 2.5 : 1.15)) {
         if (wading) audio.playWaterSplash();
-        else if (!bike && !skate) audio.playFootstep();
+        else if (!bike && !skate && !postSnowRig) audio.playFootstep();
         else if (bike && forward <= 0) audio.playFreewheel();
         cadence = 0;
       }
@@ -1274,10 +1322,15 @@ export function createController(
         ? steer * Math.min(Math.abs(speed) / 10, 1) * 0.55 * (speed < 0 ? -1 : 1)
         : skate && !activeGrind
           ? steer * Math.min(Math.max(Math.abs(speed), 1.8) / 9.5, 1) * 0.34 * (speed < 0 ? -1 : 1)
-          : 0,
+          : postSnowRig
+            ? steer * 0.28
+            : 0,
       skate ? 9 : 7,
       dt,
     );
+    if (postSnowRig && hopY <= 0.06 && horizSpeed > 1.0) {
+      trail.emitSnowSpray(dt, pos.x, pos.y, pos.z, state.heading, horizSpeed);
+    }
     if (state.character === 'makar' && !bike && !skate && hopY < 0.18) {
       trail.emitIceStep(dt, pos.x, groundY, pos.z, state.heading, horizSpeed);
       if (state.onPondIce && waterY !== undefined) {
@@ -1307,6 +1360,7 @@ export function createController(
       character: state.character,
       riding: bike,
       skating: skate,
+      ...(postSnowRig ? { snowRig: postSnowRig } : {}),
       skatePushPhase,
       skatePushAmount,
       ...(skateFlipTrick ? { skateFlipTrick } : {}),
@@ -1339,7 +1393,7 @@ export function createController(
     trail.update(dt);
 
     // Gentle camera auto-follow behind moving player when not actively orbiting.
-    if (!touch.orbiting && clock - lastOrbitAt > 1.4 && (bike || skate ? Math.abs(speed) > 1.5 : forward > 0.3 && Math.abs(side) < 0.25)) {
+    if (!touch.orbiting && clock - lastOrbitAt > 1.4 && (bike || skate || postSnowRig ? Math.abs(speed) > 1.0 : forward > 0.3 && Math.abs(side) < 0.25)) {
       const yawDiff = Math.atan2(Math.sin(state.heading - yaw), Math.cos(state.heading - yaw));
       yaw += yawDiff * (1 - Math.exp(-((bike || skate) ? 2.3 : 1.1) * dt));
     }
@@ -1447,6 +1501,7 @@ export function createController(
     setFrozen(value: boolean) {
       frozen = value;
       if (value) {
+        clearPostSnow();
         trickCombo.cancel();
         if (parachute.active) {
           parachute.cancel();
@@ -1472,6 +1527,7 @@ export function createController(
     toggleBike,
     mountSkateboard() {
       if (railJam.active || parachute.active || bikeRaceActive || state.ridingBus) return;
+      clearPostSnow();
       if (state.seated) stand();
       setRidePreference('skate');
       if (state.mode === 'walk' && canMountRide('skate')) {
@@ -1487,12 +1543,13 @@ export function createController(
     get lastTrickCallout() { return lastTrickCallout; },
     get trickCombo() { return trickCombo.snapshot; },
     get grinding() { return Boolean(activeGrind) || railJam.currentPhase === 'grind'; },
-    get snowRig(): RailJamEquipment | undefined { return railJam.active ? railJam.currentEquipment : undefined; },
+    get snowRig(): RailJamEquipment | undefined { return railJam.active ? railJam.currentEquipment : postSnowRig; },
     get railJamActive() { return railJam.active; },
     get parachuting() { return parachute.active; },
     get parachuteGlideInfo() { return parachuteGlideInfo; },
     startParachute(onLand?: (distanceM: number) => void) {
       if (frozen || bikeRaceActive || state.ridingBus || railJam.active || parachute.active) return false;
+      clearPostSnow();
       if (state.seated) stand();
       clearSkateState();
       trickCombo.cancel();
@@ -1530,6 +1587,7 @@ export function createController(
     },
     startRailJam(equipment: RailJamEquipment, onFinish?: (summary: string) => void) {
       if (frozen || bikeRaceActive || state.ridingBus || parachute.active) return;
+      clearPostSnow();
       if (state.seated) stand();
       clearSkateState();
       state.mode = 'walk';

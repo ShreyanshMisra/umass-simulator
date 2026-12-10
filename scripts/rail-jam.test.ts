@@ -111,10 +111,21 @@ test('controller executes Southwest Rail Jam run with Space mid-air flip and ret
     assert.ok(peaked, 'climbed high over Southwest Beach big-air gap');
     assert.ok(finishedSummary.includes('STOMPED IT!'), 'arch finish fired celebration toast');
     assert.equal(player.railJamActive, false);
-    assert.equal(player.snowRig, undefined);
+    assert.equal(player.snowRig, 'snowboard', 'stays on snowboard right after finishing arch');
     assert.equal(player.state.mode, 'walk');
     const [, endZ] = railJamToLocal(player.pos.x, player.pos.z);
     assert.ok(endZ >= RAIL_JAM_COURSE.finishZ - 0.1, 'exited into finish corral');
+
+    // Keeps moving slowly forward on the snowboard during the 5-second post-run glide.
+    for (let i = 0; i < 120; i++) player.update(1 / 60);
+    assert.equal(player.snowRig, 'snowboard', 'still on snowboard 2 s after finish');
+    const [, midGlideZ] = railJamToLocal(player.pos.x, player.pos.z);
+    assert.ok(midGlideZ > endZ + 1.5, `kept moving slowly past arch (z=${midGlideZ.toFixed(1)} vs ${endZ.toFixed(1)})`);
+
+    // After 5 seconds total (~3.2 s more), dismounts cleanly back to walking.
+    for (let i = 0; i < 200; i++) player.update(1 / 60);
+    assert.equal(player.snowRig, undefined, 'snowboard comes off after 5 s');
+    assert.equal(player.state.mode, 'walk');
   } finally {
     player.dispose();
     audio.dispose();

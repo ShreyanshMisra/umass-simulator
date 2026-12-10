@@ -253,12 +253,25 @@ test('Rail Jam via the controller: ski & snowboard runs end on foot, and first-p
       assert.ok(checkedVel, `${equip}: velocity reflects yaw = -pi/2`);
       assert.match(summary, /STOMPED IT!/);
       assert.equal(player.railJamActive, false);
+      assert.equal(player.snowRig, undefined, `${equip}: sheds rig after 5 s post-finish slow glide`);
       assert.equal(player.state.mode, 'walk');
       const [, lz] = railJamToLocal(player.pos.x, player.pos.z);
-      assert.ok(lz > C.archZ && lz < C.corralEndZ + 0.5, `${equip}: standing in the finish corral past the arch (z=${lz.toFixed(1)})`);
+      assert.ok(lz > C.finishZ + 8, `${equip}: glided slowly past arch for 5 s (z=${lz.toFixed(1)})`);
     }
 
-    // First-person view (V): avatar stays visible during Rail Jam and hides again upon finish.
+    // Verify equipment stays on and moves slowly for 5 s right after finish, then clears.
+    player.startRailJam('ski');
+    for (let i = 0; i < 600 && player.railJamActive; i++) player.update(1 / 60);
+    assert.equal(player.railJamActive, false);
+    assert.equal(player.snowRig, 'ski', 'remains on skis right at arch finish');
+    const finishX = player.pos.x;
+    run(180); // 3 s after finish -> still on skis and moving west (-X)
+    assert.equal(player.snowRig, 'ski', 'remains on skis 3 s after finish');
+    assert.ok(player.pos.x < finishX - 4, 'keeps moving slowly on skis during 5 s post-run glide');
+    run(150); // +2.5 s -> past 5 s total
+    assert.equal(player.snowRig, undefined, 'skis come off cleanly after 5 s');
+
+    // First-person view (V): avatar stays visible during Rail Jam + 5 s glide and hides again after.
     key('keydown', 'KeyV'); key('keyup', 'KeyV');
     assert.equal(player.model.visible, false, 'first-person hides avatar on foot');
     player.startRailJam('snowboard');

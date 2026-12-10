@@ -70,7 +70,10 @@ export function bootGame(container: HTMLElement): () => void {
       ui.setProgress(0.95, 'Preparing golden-hour light...');
       const active = engine;
       const anisotropy = active.renderer.capabilities.getMaxAnisotropy();
-      const ortho = loadGroundOrtho(controller.signal, Math.min(4, anisotropy))
+      // Phones and Apple GPUs keep the aerial ASTC-compressed in GPU memory. ?ktx2=0 forces the WebP.
+      const astc = active.renderer.extensions.has('WEBGL_compressed_texture_astc') &&
+        new URLSearchParams(location.search).get('ktx2') !== '0';
+      const ortho = loadGroundOrtho(controller.signal, Math.min(4, anisotropy), astc)
         .then(texture => {
           if (texture && !controller.signal.aborted) active.setGroundOrtho(texture);
           else texture?.dispose();

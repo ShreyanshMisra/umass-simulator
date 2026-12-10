@@ -2,6 +2,7 @@ import { RepeatWrapping, SRGBColorSpace, Texture, TextureLoader } from 'three';
 import lawnColor from './foliage/lawn-color.webp';
 import lawnNormal from './foliage/lawn-normal.webp';
 import lawnLitter from './foliage/leaf-litter.webp';
+import { ktx2Texture } from './ktx2';
 import type { LawnMaps } from './terrain-palette';
 import type { BuildingFootprint, HeightmapMetadata, RoadsPathsData, ZonesData } from './geodata';
 
@@ -166,8 +167,20 @@ export async function loadTerrainData(
 
 /**
  * The baked MassGIS aerial for the ground shader, or undefined when it is not present.
+ * With `astc`, the GPU-compressed KTX2 is tried first (about 1.4 MB of GPU memory instead
+ * of 22 MB) and the WebP is the fallback.
  */
-export async function loadGroundOrtho(signal: AbortSignal, anisotropy = 4): Promise<Texture | undefined> {
+export async function loadGroundOrtho(signal: AbortSignal, anisotropy = 4, astc = false): Promise<Texture | undefined> {
+  if (astc) {
+    try {
+      const response = await fetch(new URL(import.meta.env.BASE_URL + 'world/ground_ortho.ktx2', document.baseURI), { signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return ktx2Texture(await response.arrayBuffer(), anisotropy);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      console.warn('Compressed ground aerial unavailable; using the WebP.', error);
+    }
+  }
   const url = new URL(import.meta.env.BASE_URL + 'world/ground_ortho.webp', document.baseURI);
   try {
     const response = await fetch(url, { signal });

@@ -90,10 +90,15 @@ test('all serialized geometry fits the map and world assets fit the Phase 3.5 de
   }
   // The 512² Float32 terrain alone takes 1 MiB. Keep the wire budget for
   // the whole bundle and a separate raw limit for static hosts without gzip.
+  // ground_ortho.ktx2 replaces ground_ortho.webp on ASTC GPUs, after the first
+  // frame, so it is budgeted on its own instead of in the boot bundle.
   const files = await readdir(world, { withFileTypes: true });
-  const assets = await Promise.all(files.filter(entry => entry.isFile()).map(entry => readFile(join(world, entry.name))));
+  const assets = await Promise.all(files.filter(entry => entry.isFile() && entry.name !== 'ground_ortho.ktx2')
+    .map(entry => readFile(join(world, entry.name))));
   const rawBytes = assets.reduce((sum, asset) => sum + asset.byteLength, 0);
   const gzipBytes = assets.reduce((sum, asset) => sum + Math.min(asset.byteLength, gzipSync(asset).byteLength), 0);
   assert.ok(rawBytes < 3_000_000, `${rawBytes} raw bytes`);
   assert.ok(gzipBytes < 2_000_000, `${gzipBytes} encoded bytes`);
+  const ktx2Bytes = (await readFile(join(world, 'ground_ortho.ktx2'))).byteLength;
+  assert.ok(ktx2Bytes < 1_500_000, `${ktx2Bytes} ground_ortho.ktx2 bytes`);
 });

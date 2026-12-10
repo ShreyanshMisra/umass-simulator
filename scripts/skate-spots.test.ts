@@ -17,7 +17,7 @@ import {
   railJamToWorld,
 } from '../src/player/rail-jam-course';
 import type { BuildingFootprint, HeightmapMetadata, LandmarkAnchor, RoadsPathsData, ZonesData } from '../src/world/geodata';
-import { buildLandmark, createSite, LANDMARK_MODULES, toLocal, toWorld } from '../src/world/landmarks';
+import { buildLandmark, createSite, LANDMARK_MODULES, toWorld } from '../src/world/landmarks';
 import type { RailSegment } from '../src/world/landmarks/kit';
 import type { TerrainData } from '../src/world/load-terrain';
 import { createTerrainSampler } from '../src/world/terrain-sampler';
@@ -34,7 +34,7 @@ const bin = readFileSync(new URL('../public/world/heightmap.bin', import.meta.ur
 const samples = Float32Array.from({ length: bin.length / 4 }, (_, i) => bin.readFloatLE(i * 4));
 const ground = createTerrainSampler(samples, meta, roadsPaths.pond).getTerrainHeight;
 
-const SPOTS = ['southwest-hubba', 'lederle-skate-plaza', 'umass-skate-park', 'southwest-rail-jam'] as const;
+const SPOTS = ['umass-skate-park', 'southwest-rail-jam'] as const;
 const anchorOf = (id: string) => zones.landmarks.find(a => a.id === id)!;
 
 /** Build one landmark and return its world-space rails plus the kit. */
@@ -84,7 +84,7 @@ function makePlayer(t: test.TestContext, physics: LandmarkPhysics) {
 const headingTo = (fx: number, fz: number, tx: number, tz: number) => Math.atan2(tx - fx, fz - tz);
 const segLen = (r: RailSegment) => Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1], r.b[2] - r.a[2]);
 
-test('all four skate & snow spots are anchored, reserved, and built within budget', async () => {
+test('both skate & snow spots are anchored, reserved, and built within budget', async () => {
   for (const id of SPOTS) {
     const anchor = anchorOf(id);
     assert.ok(anchor, `${id} anchor`);
@@ -92,46 +92,9 @@ test('all four skate & snow spots are anchored, reserved, and built within budge
     const { kit } = await buildSpot(id);
     assert.ok(kit.rails.length > 0, `${id} registers grindable edges`);
   }
-  assert.equal(zones.landmarks.some(a => a.id === 'bromery-fac' || a.id.includes('bromery')), false, 'Bromery spot stays dropped');
-});
-
-test('Southwest Hubba: 5-stair with twin angled hubba ledges, center handrail, flatbar, and manual pad', async () => {
-  const anchor = anchorOf('southwest-hubba');
-  assert.equal(anchor.sourceId, 'way/187132543', 'reserved Pierpont Hall footprint');
-  const { rails } = await buildSpot('southwest-hubba');
-  const hubba = rails.filter(r => r.label === 'Southwest Hubba');
-  assert.equal(hubba.length, 8, 'two hubbas x two coping edges x (lead-in + angled run)');
-  assert.ok(hubba.every(r => r.kind === 'ledge'));
-  const angled = hubba.filter(r => Math.abs(r.a[1] - r.b[1]) > 0.5);
-  assert.equal(angled.length, 4);
-  for (const r of angled) assert.ok(Math.abs(r.a[1] - r.b[1]) > 0.85 && Math.abs(r.a[1] - r.b[1]) < 1.25, 'hubba drops with the ~1.1 m stair');
-  const handrail = rails.filter(r => r.label === 'Southwest Hubba Handrail');
-  assert.equal(handrail.length, 1);
-  assert.equal(handrail[0]!.kind, 'rail');
-  const flat = rails.find(r => r.label === 'Southwest Flatbar')!;
-  assert.equal(flat.kind, 'rail');
-  assert.ok(Math.abs(segLen(flat) - 4.8) < 0.05, `flatbar 4.8 m (${segLen(flat).toFixed(2)})`);
-  const pad = rails.filter(r => r.label === 'Southwest Manual Pad');
-  assert.equal(pad.length, 2);
-  assert.ok(pad.every(r => r.kind === 'ledge' && Math.abs(segLen(r) - 3.5) < 0.1));
-  // Flatbar height ~0.44 m above the courtyard plaza.
-  const [fx, fz] = toWorld(anchor, [-4.4, 6.2]);
-  const apronY = ground(fx, fz);
-  assert.ok(flat.a[1] - apronY > 0.3 && flat.a[1] - apronY < 0.9);
-});
-
-test('Lederle plaza: staggered ledges, bank lip, flatbar, and twin stair rails register with rendered sizes', async () => {
-  const { rails } = await buildSpot('lederle-skate-plaza');
-  const ledges = rails.filter(r => r.label === 'Lederle Ledge');
-  assert.equal(ledges.length, 4);
-  const lengths = [...new Set(ledges.map(r => Math.round(segLen(r) * 10) / 10))].sort();
-  assert.deepEqual(lengths, [5.4, 6.4], 'one ~6.5 m and one ~5.5 m ledge (coping inset 5 cm each end)');
-  const stairRails = rails.filter(r => r.label === 'Lederle Stair Rail');
-  assert.equal(stairRails.length, 2);
-  assert.ok(stairRails.every(r => r.kind === 'rail'));
-  const flat = rails.find(r => r.label === 'Lederle Flatbar')!;
-  assert.ok(Math.abs(segLen(flat) - 5.0) < 0.05);
-  assert.ok(rails.some(r => r.label === 'Lederle Bank Lip'));
+  for (const dropped of ['bromery', 'southwest-hubba', 'lederle-skate-plaza']) {
+    assert.equal(zones.landmarks.some(a => a.id.includes(dropped)), false, `${dropped} stays absent`);
+  }
 });
 
 test('UMass Skate Park: mini-ramp & quarter-bank coping, flatbar, and manual box', async () => {
@@ -310,40 +273,6 @@ test('Rail Jam via the controller: ski & snowboard runs end on foot, and first-p
     player.cancelRailJam();
     assert.equal(player.model.visible, false, 'cancelRailJam restores first-person hidden avatar');
   });
-});
-
-test('walk, bike, and skate traverse the Hubba stairs, Lederle colonnade ramp, and the skate park', async t => {
-  const physics = await physicsPromise;
-  const { player, key, run } = makePlayer(t, physics);
-  const hubba = anchorOf('southwest-hubba');
-  const [deckRefX, deckRefZ] = toWorld(hubba, [0, 2]);
-  const deckY = ground(deckRefX, deckRefZ);
-  // Up the 5-stair from the courtyard plaza onto Pierpont's undercroft deck in all three modes (clear of center rail at z=2.0).
-  for (const mode of ['walk', 'bike', 'skate'] as const) {
-    const [sx, sz] = toWorld(hubba, [0.5, 1.0]);
-    const [tx, tz] = toWorld(hubba, [10.5, 1.0]);
-    player.teleport(sx, sz, headingTo(sx, sz, tx, tz));
-    if (mode !== 'walk') { player.setRidePreference(mode); player.toggleBike(); assert.equal(player.state.mode, mode); }
-    key('keydown', 'KeyW');
-    run(320, () => { if (toLocal(hubba, [player.pos.x, player.pos.z])[0] > 8.2) key('keyup', 'KeyW'); });
-    key('keyup', 'KeyW');
-    const [lx] = toLocal(hubba, [player.pos.x, player.pos.z]);
-    assert.ok(lx > 7.0, `${mode} climbed the Southwest Hubba stair (lx=${lx.toFixed(2)})`);
-    assert.ok(player.pos.y > deckY + 0.9, `${mode} stands on the raised undercroft deck`);
-    assert.ok(Number.isFinite(player.pos.y));
-  }
-  // Lederle: bike up the accessible ramp onto the Lowrise colonnade deck.
-  const led = anchorOf('lederle-skate-plaza');
-  const [rx, rz] = toWorld(led, [-0.6, 7.6]);
-  const [dx, dz] = toWorld(led, [-7.0, 7.6]);
-  const [refX, refZ] = toWorld(led, [0, 0]);
-  const toLocalLed = (x: number, z: number) => toLocal(led, [x, z]);
-  player.teleport(rx, rz, headingTo(rx, rz, dx, dz));
-  player.setRidePreference('bike'); player.toggleBike();
-  key('keydown', 'KeyW');
-  run(150, () => { if (toLocalLed(player.pos.x, player.pos.z)[0] < -5.2) key('keyup', 'KeyW'); });
-  key('keyup', 'KeyW');
-  assert.ok(player.pos.y > ground(refX, refZ) + 0.85, `bike rolled up onto the Lederle colonnade deck (dy=${(player.pos.y - ground(refX, refZ)).toFixed(2)})`);
 });
 
 test('skateboard never rolls backwards on a 15% campus hill', t => {

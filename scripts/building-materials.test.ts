@@ -72,20 +72,13 @@ test('CHC, Sylvan, Southwest low-rises, Central/Orchard Hill, and Northeast map 
   }
 
   for (const name of [
-    /^Cance Hall$/, /^Moore Hall$/, /^Thoreau Hall$/, /^Melville Hall$/,
+    /^Cance Hall$/, /^Moore Hall$/, /^Pierpont Hall$/, /^Thoreau Hall$/, /^Melville Hall$/,
     /^James Hall$/, /^Crampton Hall$/, /^Prince Hall$/, /^Patterson Hall$/, /^MacKimmie Hall$/, /^Emerson Hall$/,
   ]) {
     const b = byName(name);
     assert.equal(b.archetype, 'southwest_lowrise', b.name);
     assert.equal(b.facadeRow, 13, b.name);
   }
-  const pierpont = classify({
-    id: 'way/187132543',
-    tags: { name: 'Pierpont Hall', building: 'dormitory' },
-    polygon: [[[0, 0], [10, 0], [10, 10], [0, 10]]],
-  }, zones);
-  assert.equal(pierpont.archetype, 'southwest_lowrise');
-  assert.equal(pierpont.facadeRow, 13);
 
   for (const name of ['Grayson Hall', 'Field Hall', 'Noah Webster House', 'Emily E. Dickinson House']) {
     const oh = classify({
@@ -122,7 +115,7 @@ test('Academic Core buildings map to curated precast, brick, modern glass, and c
     [/^Fernald Hall$/, 0],
     [/^French Hall$/, 0],
   ];
-  for (const id of ['herter-hall', 'design-building', 'isenberg', 'south-college', 'whitmore', 'ilc', 'isb', 'worcester-dining', 'lederle', 'conte', 'rec-center', 'life-science-laboratories', 'physical-sci-building', 'boyden-gym', 'berkshire-dining', 'hampshire-dining', 'franklin-dining', 'curry-hicks-cage', 'newman-center', 'pub-health', 'cics', 'commonwealth-honors-college', 'orchard-hill-quad', 'southwest-hubba']) {
+  for (const id of ['herter-hall', 'design-building', 'isenberg', 'south-college', 'whitmore', 'ilc', 'isb', 'worcester-dining', 'lederle', 'conte', 'rec-center', 'life-science-laboratories', 'physical-sci-building', 'boyden-gym', 'berkshire-dining', 'hampshire-dining', 'franklin-dining', 'curry-hicks-cage', 'newman-center', 'pub-health', 'cics', 'commonwealth-honors-college', 'orchard-hill-quad']) {
     assert.ok(landmarks.some(anchor => anchor.id === id), id + ' has a dedicated facade');
   }
   for (const [pattern, expectedRow] of expectations) {

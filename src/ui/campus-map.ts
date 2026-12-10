@@ -43,7 +43,7 @@ function center(polygon: Polygon): Point {
 function prepare(data: TerrainData) {
   const woods = outline(data.zones.zones.filter(zone => zone.kind === 'woodland').map(zone => zone.polygon));
   // Open-air skate/snow spots reserve ground for grass & tree culling but are not buildings on the map.
-  const openAir = new Set(['custom/southwest-hubba', 'custom/lederle-skate-plaza', 'custom/umass-skate-park', 'custom/southwest-rail-jam']);
+  const openAir = new Set(['custom/umass-skate-park', 'custom/southwest-rail-jam']);
   const buildings = outline([...data.buildings, ...data.zones.landmarkFootprints.filter(f => !openAir.has(f.id))].map(b => b.polygon));
   const pond = outline(data.roadsPaths.pond);
   const roads = new Path2D(), lanes = new Path2D(), walks = new Path2D();

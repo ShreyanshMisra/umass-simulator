@@ -14,6 +14,7 @@ export const landmarkRegions: Record<string, readonly string[]> = {
     'cics', 'conte', 'physical-sci-building', 'worcester-dining',
     'franklin-dining', 'orchard-hill-quad', 'design-building', 'herter-hall',
     'whitmore', 'isenberg', 'newman-center', 'pub-health', 'umass-skate-park',
+    'durfee-conservatory',
   ],
   'downtown': [
     'the-spoke', 'stackers', 'monkey-bar', 'mcmurphys',

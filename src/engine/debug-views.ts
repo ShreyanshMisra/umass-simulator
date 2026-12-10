@@ -37,6 +37,8 @@ export const DEBUG_VIEWS = {
   boyden_gym: { position: [-252, 4.5, 295], look: [-309, 10, 245] },
   berkshire_commons: { position: [-215, 4.5, 732], look: [-258, 6, 742] },
   hampshire_commons: { position: [-362, 4.5, 522], look: [-313, 6, 528] },
+  // Durfee Conservatory's glass gable from the garden seat walls.
+  durfee: { position: [326, 2.2, -199], look: [343, 5, -229] },
   franklin_commons: { position: [298, 4.5, -116], look: [342, 7, -74] },
   curry_hicks: { position: [-182, 5.5, 222], look: [-126, 9, 158] },
   newman_center: { position: [348, 5, 118], look: [388, 7, 148] },

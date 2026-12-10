@@ -145,6 +145,7 @@ const heroes: readonly [string, string, RegExp, (readonly string[])?][] = [
   ['herter-hall', 'Herter Hall', /^herter hall$/],
   ['thompson-hall', 'Thompson Hall', /^thompson hall$/],
   ['goodell-hall', 'Goodell Hall', /^goodell hall$/],
+  ['durfee-conservatory', 'Durfee Conservatory', /^durfee conservatory$/],
   ['du-bois', 'W.E.B. Du Bois Library', /^(w\s*e\s*b\s*)?du\s?bois library$/],
   ['fine-arts-center', 'Fine Arts Center', /^(fine arts center|.*bromery center for (the )?arts)$/],
   ['old-chapel', 'Old Chapel', /^old chapel$/],

@@ -648,6 +648,102 @@ const decalPainters: Record<Decal, (ctx: Ctx, w: number, h: number) => void> = {
     c.fillStyle = '#7c7468'; c.fillRect(0, h - 10, w, 10);
     lettering(c, 'AMHERST', w, h - 10, 'bold $px Georgia, serif', '#4a4339', { tracking: 3 });
   },
+  umassSkateSign: (c, w, h) => {
+    // Weathered plywood offcut, hand-stencilled "UMASS SKATE" in UMass maroon spray paint.
+    c.fillStyle = '#c9a36c'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = 'rgba(120, 86, 48, 0.35)'; c.lineWidth = 2;
+    for (let y = 9; y < h; y += 14) { c.beginPath(); c.moveTo(0, y); c.bezierCurveTo(w * 0.3, y + 4, w * 0.6, y - 4, w, y + 2); c.stroke(); }
+    c.fillStyle = 'rgba(92, 64, 36, 0.28)';
+    for (const [x, y, r] of [[30, 28, 7], [214, 132, 9], [140, 20, 5], [50, 140, 6]] as const) { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
+    c.strokeStyle = '#6f5132'; c.lineWidth = 4; c.strokeRect(2, 2, w - 4, h - 4);
+    for (const [x, y] of [[10, 10], [w - 10, 10], [10, h - 10], [w - 10, h - 10]] as const) {
+      c.fillStyle = '#4a4b4d'; c.beginPath(); c.arc(x, y, 3.2, 0, Math.PI * 2); c.fill();
+    }
+    c.save(); c.translate(0, 18);
+    lettering(c, 'UMASS', w, 70, 'bold $px Impact, "Arial Black", sans-serif', '#881c1c', { tracking: 3 });
+    c.translate(0, 62);
+    lettering(c, 'SKATE', w, 70, 'bold $px Impact, "Arial Black", sans-serif', '#881c1c', { tracking: 3 });
+    c.restore();
+    c.strokeStyle = '#881c1c'; c.lineWidth = 5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(w * 0.2, h - 22); c.quadraticCurveTo(w * 0.5, h - 30, w * 0.8, h - 20); c.stroke();
+    c.fillStyle = 'rgba(136, 28, 28, 0.55)';
+    for (const [x, y] of [[w * 0.84, h - 26], [w * 0.9, h - 38], [w * 0.12, 34]] as const) { c.beginPath(); c.arc(x, y, 2.4, 0, Math.PI * 2); c.fill(); }
+  },
+  umassRailJamBanner: (c, w, h) => {
+    // Student-club vinyl banner: UMass maroon field, navy & silver bands, bold white type.
+    c.fillStyle = '#881c1c'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#1d2a4a'; c.fillRect(0, 0, w, 12); c.fillRect(0, h - 12, w, 12);
+    c.fillStyle = '#c9ced6'; c.fillRect(0, 12, w, 4); c.fillRect(0, h - 16, w, 4);
+    c.fillStyle = '#ffffff';
+    for (const x of [14, w - 14]) for (const y of [6, h - 6]) { c.beginPath(); c.arc(x, y, 3, 0, Math.PI * 2); c.fill(); }
+    c.save(); c.translate(0, 14);
+    lettering(c, 'UMASS RAIL JAM', w, 62, 'bold $px Impact, "Arial Black", sans-serif', '#ffffff', { tracking: 4, stroke: '#1d2a4a' });
+    c.translate(w * 0.1, 56);
+    lettering(c, 'UMASS SKI & BOARD CLUB · UMSBC', w * 0.8, 22, 'bold $px Verdana, sans-serif', '#e8ebf0', { tracking: 2 });
+    c.restore();
+  },
+  umsbcBanner: (c, w, h) => {
+    c.fillStyle = '#1d2a4a'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#881c1c'; c.fillRect(0, 0, 54, h); c.fillRect(w - 54, 0, 54, h);
+    c.fillStyle = '#c9ced6'; c.fillRect(0, h - 5, w, 5);
+    c.save(); c.translate(60, 3);
+    lettering(c, 'UMASS SKI & BOARD CLUB', w - 120, h - 6, 'bold $px Impact, "Arial Black", sans-serif', '#ffffff', { tracking: 2 });
+    c.restore();
+    c.save(); c.translate(0, 0);
+    lettering(c, 'UMSBC', 54, h, 'bold $px Impact, sans-serif', '#ffffff');
+    c.translate(w - 54, 0);
+    lettering(c, 'UMSBC', 54, h, 'bold $px Impact, sans-serif', '#ffffff');
+    c.restore();
+  },
+  umsbcSideBanner: (c, w, h) => {
+    // Tall upright banner: stacked UMSBC letters on maroon with a navy/silver edge.
+    c.fillStyle = '#881c1c'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#1d2a4a'; c.fillRect(0, 0, w, 26); c.fillRect(0, h - 26, w, 26);
+    c.fillStyle = '#c9ced6'; c.fillRect(0, 26, w, 3); c.fillRect(0, h - 29, w, 3);
+    const letters = 'UMSBC';
+    letters.split('').forEach((ch, i) => {
+      c.save(); c.translate(0, 34 + i * 42);
+      lettering(c, ch, w, 42, 'bold $px Impact, "Arial Black", sans-serif', '#ffffff');
+      c.restore();
+    });
+    c.save(); c.translate(0, 2);
+    lettering(c, 'SKI&BOARD', w, 22, 'bold $px Verdana, sans-serif', '#ffffff');
+    c.restore();
+  },
+  snowFence: (c, w, h) => {
+    // Orange plastic snow-fence mesh: top/bottom selvedge, vertical strands, wavy horizontal strands.
+    c.strokeStyle = '#ef6a1d'; c.lineJoin = 'round'; c.lineCap = 'round';
+    c.lineWidth = 4; c.beginPath(); c.moveTo(0, 2.5); c.lineTo(w, 2.5); c.moveTo(0, h - 2.5); c.lineTo(w, h - 2.5); c.stroke();
+    c.lineWidth = 2.4;
+    for (let x = 4; x < w; x += 11) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, h); c.stroke(); }
+    c.lineWidth = 3;
+    for (let y = 10; y < h - 6; y += 9) {
+      c.beginPath();
+      for (let x = 0; x <= w; x += 5.5) c.lineTo(x, y + ((x / 5.5) % 2 ? 2.2 : -2.2));
+      c.stroke();
+    }
+  },
+  skateScuffs: (c, w, h) => {
+    // Subtle maroon paint transfer & wheel scuffs for weathered concrete / Jersey barriers.
+    c.lineCap = 'round';
+    for (let i = 0; i < 22; i++) {
+      const x = (i * 53) % w, y = 8 + ((i * 29) % (h - 16));
+      c.strokeStyle = i % 3 ? 'rgba(136, 28, 28, 0.75)' : 'rgba(40, 36, 34, 0.7)';
+      c.lineWidth = 2 + (i % 4);
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + 18 + (i % 5) * 7, y + ((i % 2) ? 3 : -2)); c.stroke();
+    }
+  },
+  flagUmsbc: (c, w, h) => {
+    // Feather flag skin: maroon sail, navy leading edge, vertical "UMSBC".
+    c.fillStyle = '#881c1c'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#1d2a4a'; c.fillRect(0, 0, 12, h);
+    c.fillStyle = '#ffffff'; c.fillRect(12, 0, 3, h);
+    'UMSBC'.split('').forEach((ch, i) => {
+      c.save(); c.translate(14, 18 + i * 44);
+      lettering(c, ch, w - 16, 44, 'bold $px Impact, sans-serif', '#ffffff');
+      c.restore();
+    });
+  },
 };
 
 function paintDecals(): HTMLCanvasElement {

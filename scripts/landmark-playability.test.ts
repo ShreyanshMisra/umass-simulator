@@ -256,7 +256,7 @@ test('Athletic fields, fences, patio railings, and projecting towers behave as p
   assert.ok(Math.hypot(player.pos.x - sfInX, player.pos.z - sfInZ) > 1.8, 'The Spoke patio fence blocks player from clipping through railing');
 });
 
-test('all 48 landmarks have reachable clearSpot destinations without NaNs', async (t) => {
+test('all 50 landmarks have reachable clearSpot destinations without NaNs', async (t) => {
   const physics = await physicsPromise;
   const { player } = makePlayer(t, physics);
   for (const anchor of zones.landmarks) {
@@ -428,11 +428,12 @@ test('walk, bike, and skate traverse plazas, stairs, hills, restored rails, rack
   assert.equal(player.state.ridePreference, 'skate', 'frozen/blackout blocks [K] ride swap');
   player.setFrozen(false);
 
-  // 5. Restored skateboard racks sit on clear walkable ground and omit Northeast DIY.
+  // 5. Skateboard racks (incl. the UMass Skate Park rack) sit on clear walkable ground; no Bromery rack.
   const data = { buildings, zones, roadsPaths, campus: { metadata: meta, samples } } as unknown as TerrainData;
   const props = createStreetProps(data, ground);
-  assert.equal(props.skateRacks.length, 5);
-  assert.equal(props.skateRacks.some(r => r.spot.includes('DIY') || r.spot.includes('10-Stair') || r.spot.includes('Hubba')), false);
+  assert.equal(props.skateRacks.length, 6);
+  assert.ok(props.skateRacks.some(r => r.spot === 'UMass Skate Park'), 'Northeast skate park has a rack');
+  assert.equal(props.skateRacks.some(r => r.spot.includes('DIY') || r.spot.includes('10-Stair')), false);
   for (const rack of props.skateRacks) {
     assert.ok(physics.canStand(rack.x, rack.z, rack.y, 0.55), `skate rack at ${rack.spot} stands cleanly on clear ground`);
     assert.ok(props.nearbySkateRack(rack.x + 1.0, rack.y, rack.z + 1.0), `nearbySkateRack finds ${rack.spot}`);

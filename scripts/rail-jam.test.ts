@@ -19,7 +19,7 @@ import {
 } from '../src/presence/protocol.js';
 import type { HeightmapMetadata, RoadsPathsData, ZonesData } from '../src/world/geodata';
 import type { TerrainData } from '../src/world/load-terrain';
-import { RAIL_JAM_COURSE } from '../src/player/rail-jam-course';
+import { RAIL_JAM_COURSE, railJamToLocal } from '../src/player/rail-jam-course';
 import { createTerrainSampler } from '../src/world/terrain-sampler';
 
 function asset<T>(name: string): T {
@@ -98,7 +98,8 @@ test('controller executes Southwest Rail Jam run with Space mid-air flip and ret
     let peaked = false;
     for (let i = 0; i < 600; i++) {
       player.update(1 / 60);
-      if (!jumped && player.pos.y > ground(RAIL_JAM_COURSE.anchorX, RAIL_JAM_COURSE.anchorZ) + 4.0 && player.pos.z > RAIL_JAM_COURSE.anchorZ - 5) {
+      const [, lz] = railJamToLocal(player.pos.x, player.pos.z);
+      if (!jumped && player.pos.y > ground(RAIL_JAM_COURSE.anchorX, RAIL_JAM_COURSE.anchorZ) + 4.0 && lz > -5) {
         key('keydown', 'Space');
         key('keyup', 'Space');
         jumped = true;
@@ -112,7 +113,8 @@ test('controller executes Southwest Rail Jam run with Space mid-air flip and ret
     assert.equal(player.railJamActive, false);
     assert.equal(player.snowRig, undefined);
     assert.equal(player.state.mode, 'walk');
-    assert.ok(player.pos.z >= RAIL_JAM_COURSE.anchorZ + RAIL_JAM_COURSE.finishZ, 'exited into finish corral');
+    const [, endZ] = railJamToLocal(player.pos.x, player.pos.z);
+    assert.ok(endZ >= RAIL_JAM_COURSE.finishZ - 0.1, 'exited into finish corral');
   } finally {
     player.dispose();
     audio.dispose();

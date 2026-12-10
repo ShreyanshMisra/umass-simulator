@@ -26,6 +26,13 @@ const decks = Object.values(OVERLOOKS).map(deck => ({
   y: terrainHeight(deck.x, deck.z) + deck.heightAboveTerrain,
 }));
 
+// Raised play volumes where riders legitimately exceed the standard +12 m band.
+// Southwest Beach UMass Rail Jam: 9.2 m scaffold drop-in + big-air apex over the gap.
+// Must cover RAIL_JAM_BOUNDS from src/player/rail-jam-course.ts (checked in presence tests).
+export const VERTICAL_PARK_ZONES = [
+  { id: 'southwest-rail-jam', xMin: -392, xMax: -321, zMin: 633, zMax: 663, maxAboveGround: 24 },
+];
+
 export function isValidPose(x, y, z) {
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false;
   if (x < xMin || x > xMax || z < zMin || z > zMax) return false;
@@ -33,6 +40,9 @@ export function isValidPose(x, y, z) {
   const ground = terrainHeight(x, z);
   // Allow jumps, buses, and local differences between raw terrain and walkable surfaces.
   if (y >= ground - 8 && y <= ground + 12) return true;
+  if (VERTICAL_PARK_ZONES.some(zBox => x >= zBox.xMin && x <= zBox.xMax && z >= zBox.zMin && z <= zBox.zMax && y >= ground - 8 && y <= ground + zBox.maxAboveGround)) {
+    return true;
+  }
   return decks.some(deck =>
     y >= deck.y - 2 && y <= deck.y + 5 &&
     ((x - deck.x) ** 2 + (z - deck.z) ** 2 <= (deck.radius + poseRounding) ** 2 ||

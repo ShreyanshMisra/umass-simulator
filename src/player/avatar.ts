@@ -900,12 +900,18 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
     if (snowRig) {
       const spinP = Math.max(0, Math.min(1, input.snowTrickSpin ?? 0));
       const trick = input.snowTrick ?? '';
-      const flipRx = trick === 'BACKFLIP!' ? spinP * Math.PI * 2 : trick === 'FRONTFLIP!' ? -spinP * Math.PI * 2 : 0;
-      const spinRy = trick.includes('360') ? spinP * Math.PI * 2 : 0;
-      const grabRoll = trick.includes('INDY') || trick.includes('MUTE') ? Math.sin(spinP * Math.PI) * 0.36 : 0;
+      // Eased rotation so flips snap round mid-air and settle for the landing.
+      const ease = spinP * spinP * (3 - 2 * spinP);
+      const rodeo = trick === 'RODEO 540!';
+      const flipRx = trick === 'BACKFLIP!' ? ease * Math.PI * 2 : trick === 'FRONTFLIP!' ? -ease * Math.PI * 2
+        : rodeo ? Math.sin(ease * Math.PI) * Math.PI * 0.85 : 0;
+      const spinRy = trick.includes('360') ? ease * Math.PI * 2 : rodeo ? ease * Math.PI * 3 : 0;
+      const grabbing = trick.includes('INDY') || trick.includes('MUTE') || rodeo;
+      const grabHold = grabbing ? Math.sin(spinP * Math.PI) : 0;
+      const grabRoll = trick.includes('INDY') ? grabHold * 0.42 : trick.includes('MUTE') ? -grabHold * 0.3 : 0;
       const grindYaw = input.snowGrind && snowRig === 'snowboard' ? 1.18 : 0;
       root.rotation.set(airPitch + flipRx, spinRy, -lean + grabRoll);
-      const tuck = snowRig === 'ski' ? (airborne ? 0.42 : 0.32) : (airborne ? 0.36 : 0.24);
+      const tuck = (snowRig === 'ski' ? (airborne ? 0.42 : 0.32) : (airborne ? 0.36 : 0.24)) + grabHold * 0.35 + (flipRx !== 0 ? Math.sin(spinP * Math.PI) * 0.3 : 0);
       body.position.set(0, 0.04 - tuck * 0.20, 0);
       body.rotation.set(0, snowRig === 'snowboard' ? -1.32 + grindYaw * 0.35 : 0, 0);
       torso.rotation.set(-(0.24 + tuck * 0.65), snowRig === 'snowboard' ? 0.22 : 0, 0);
@@ -915,8 +921,13 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
         const side = i === 0 ? -1 : 1;
         leg.rotation.set(tuck * 0.95, 0, snowRig === 'snowboard' ? side * 0.24 : side * 0.05);
         shins[i]!.rotation.set(-tuck * 1.55, 0, snowRig === 'snowboard' ? -side * 0.20 : 0);
-        arms[i]!.rotation.set(snowRig === 'ski' ? -0.58 : -0.15, 0, side * (snowRig === 'ski' ? 0.38 : 0.72));
-        forearms[i]!.rotation.set(snowRig === 'ski' ? 1.18 : 0.45, 0, 0);
+        // Grab arm reaches down to the board/ski tips; the other arm flares for style.
+        const grabArm = grabHold > 0 && (trick.includes('MUTE') ? i === 0 : i === 1);
+        arms[i]!.rotation.set(
+          grabArm ? -0.15 + grabHold * 1.05 : snowRig === 'ski' ? -0.58 : -0.15,
+          0,
+          side * (grabArm ? 0.15 : (snowRig === 'ski' ? 0.38 : 0.72) + grabHold * 0.6));
+        forearms[i]!.rotation.set(grabArm ? 0.25 : snowRig === 'ski' ? 1.18 : 0.45, 0, 0);
       }
     } else if (input.seated) {
       root.rotation.set(0, 0, 0);

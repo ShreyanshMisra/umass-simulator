@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { Vector3 } from 'three';
 import type { ZonesData } from '../src/world/geodata';
-import { buildLandmark, createSite, LANDMARK_MODULES, terrainCutouts, toLocal, toWorld } from '../src/world/landmarks';
+import { buildLandmark, createSite, LANDMARK_MODULES, LANDMARK_TRIANGLE_BUDGETS, terrainCutouts, toLocal, toWorld } from '../src/world/landmarks';
 import { DECAL_SHEET, DECALS, LandmarkKit, ringArea, SURFACES } from '../src/world/landmarks/kit';
 import { subtractConvex } from '../src/world/terrain';
 import { world } from './files';
@@ -97,7 +97,7 @@ for (const [id, load] of Object.entries(LANDMARK_MODULES)) {
     assert.ok(anchor, `${id} has an anchor`);
     const site = createSite(zones, anchor, tilted);
     const kit = buildLandmark((await load()).default, site);
-    assert.ok(kit.triangles > 50 && kit.triangles < (id === 'mcguirk-stadium' ? 5500 : id === 'garber-field' ? 3500 : 4000), `${id}: ${kit.triangles} triangles`);
+    assert.ok(kit.triangles > 50 && kit.triangles < (LANDMARK_TRIANGLE_BUDGETS[id] ?? 4000), `${id}: ${kit.triangles} triangles`);
     const { surfaces, decals } = kit.geometries();
     for (const g of [surfaces, decals]) {
       if (!g) continue;

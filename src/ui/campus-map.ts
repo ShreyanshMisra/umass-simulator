@@ -6,6 +6,7 @@ import type { TerrainData } from '../world/load-terrain';
 import { BANKS } from '../world/pond-fires';
 import './campus-map.css';
 import { mountAbout } from './about';
+import { RAIL_JAM_TRAVEL, SKATE_PARK_TRAVEL } from '../world/skate-spots';
 
 type Sheet = 'campus' | 'downtown';
 // The downtown approach begins just north of the Triangle Street rotary.
@@ -41,7 +42,9 @@ function center(polygon: Polygon): Point {
 
 function prepare(data: TerrainData) {
   const woods = outline(data.zones.zones.filter(zone => zone.kind === 'woodland').map(zone => zone.polygon));
-  const buildings = outline([...data.buildings, ...data.zones.landmarkFootprints].map(b => b.polygon));
+  // Open-air skate/snow spots reserve ground for grass & tree culling but are not buildings on the map.
+  const openAir = new Set(['custom/umass-skate-park', 'custom/southwest-rail-jam']);
+  const buildings = outline([...data.buildings, ...data.zones.landmarkFootprints.filter(f => !openAir.has(f.id))].map(b => b.polygon));
   const pond = outline(data.roadsPaths.pond);
   const roads = new Path2D(), lanes = new Path2D(), walks = new Path2D();
   for (const road of data.roadsPaths.roads) {
@@ -61,6 +64,8 @@ function prepare(data: TerrainData) {
     { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', kind: 'viewpoint', sheet: 'campus', anchor: [-126.4, -158] },
     { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', kind: 'viewpoint', sheet: 'campus', anchor: [554, -246] },
     { id: 'mcguirk-press-box', name: 'McGuirk Press Box', kind: 'viewpoint', sheet: 'campus', anchor: [-832, 1256] },
+    { id: 'umass-skate-park', name: 'UMass Skate Park', kind: 'viewpoint', sheet: 'campus', anchor: SKATE_PARK_TRAVEL },
+    { id: 'southwest-rail-jam', name: 'Southwest Rail Jam', kind: 'viewpoint', sheet: 'campus', anchor: RAIL_JAM_TRAVEL },
   ];
   for (const vp of viewpoints) {
     if (places.some(p => p.id === vp.id)) continue;
@@ -299,8 +304,8 @@ export function createCampusMap(
   }, { capture: true });
   const QUICK: [string, string][] = [
     ['campus-pond', 'Pond'], ['du-bois-overlook', 'Du Bois 26F'], ['mcguirk-stadium', 'McGuirk'],
-    ['garber-field', 'Garber'], ['southwest', 'Southwest'], ['orchard-hill', 'O-Hill'],
-    ['the-spoke', 'The Spoke'], ['antonios', "Antonio's"],
+    ['garber-field', 'Garber'], ['southwest-rail-jam', 'Rail Jam'], ['umass-skate-park', 'Skate Park'],
+    ['southwest', 'Southwest'], ['orchard-hill', 'O-Hill'], ['the-spoke', 'The Spoke'], ['antonios', "Antonio's"],
   ];
   const quick = dialog.querySelector<HTMLElement>('.map-quick')!;
   if (!onTravel) quick.hidden = true;

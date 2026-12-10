@@ -3,6 +3,7 @@ export const PASSPORT_STAMPS = [
   ['football', 'Minuteman QB', 'Throw a football at McGuirk'],
   ['skating', 'Cale Makar Mode', 'Skate on Campus Pond'],
   ['skate', 'Shred the Valley', 'Land a skateboard flip trick on campus'],
+  ['rail-jam', 'Send It', 'Complete a run at the UMass Rail Jam'],
   ['pizza', 'Late-Night Slice', "Get a slice at Antonio’s"],
   ['lobster', '#1 Campus Dining', 'Eat a UMass Dining lobster'],
   ['double-jump', 'Zero Gravity', 'Double jump as Cady Coleman'],

@@ -70,7 +70,7 @@ test('the expanded west strip contains complete stadium buildings and four mappe
 });
 
 test('all landmark anchors reference reserved footprints and retain distinct generic building IDs', () => {
-  assert.equal(new Set(landmarks.map(a => a.id)).size, 48);
+  assert.equal(new Set(landmarks.map(a => a.id)).size, 52);
   const reserved = new Set(landmarkFootprints.map(b => b.id));
   assert.ok(buildings.every(b => !reserved.has(b.id) && b.height > 0));
   assert.equal(new Set(buildings.map(b => b.id)).size, buildings.length);

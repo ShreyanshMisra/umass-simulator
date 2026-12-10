@@ -25,6 +25,8 @@ export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkB
   'haigis-mall': () => import('./haigis-mall'),
   'campus-pond': () => import('./campus-pond'),
   'southwest-basketball-court': () => import('./southwest-basketball-court'),
+  'southwest-rail-jam': () => import('./southwest-rail-jam'),
+  'southwest-hubba': () => import('./southwest-hubba'),
   'orchard-hill-quad': () => import('./orchard-hill-quad'),
   'commonwealth-honors-college': () => import('./commonwealth-honors-college'),
   'baseball-field': () => import('./baseball-field'),
@@ -63,8 +65,17 @@ export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkB
   'the-spoke': () => import('./the-spoke'),
   'stackers': () => import('./stackers'),
   'monkey-bar': () => import('./monkey-bar'),
+  'umass-skate-park': () => import('./umass-skate-park'),
+  'lederle-skate-plaza': () => import('./lederle-skate-plaza'),
   'mcmurphys': () => import('./mcmurphys'),
   'antonios': () => import('./antonios'),
+};
+
+/** Per-landmark triangle budgets (default 4000). The Rail Jam is a whole event venue. */
+export const LANDMARK_TRIANGLE_BUDGETS: Record<string, number> = {
+  'mcguirk-stadium': 5500,
+  'garber-field': 3500,
+  'southwest-rail-jam': 7000,
 };
 
 /** Footprints whose courtyard holes are sunk below the terrain. */
@@ -208,7 +219,7 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
       const module = await load();
       if (disposed) return;
       const kit = buildLandmark(module.default, createSite(zones, anchor, ground));
-      const budget = anchor.id === 'mcguirk-stadium' ? 5500 : anchor.id === 'garber-field' ? 3500 : 4000;
+      const budget = LANDMARK_TRIANGLE_BUDGETS[anchor.id] ?? 4000;
       if (import.meta.env.DEV && kit.triangles >= budget) console.warn(`${anchor.id}: ${kit.triangles} triangles exceeds the ${budget} budget.`);
       const { surfaces, decals } = kit.geometries();
       const model = new Group();

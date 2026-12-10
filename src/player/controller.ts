@@ -120,13 +120,13 @@ export function createController(
     const tg = ground(px, pz);
     return landmarkPhysics ? landmarkPhysics.sampleFloor(px, pz, refFootY, jumpY, tg) : { y: tg, elevated: false };
   }
-  function sampleGrade(dx: number, dz: number, span: number) {
+  function sampleGrade(dx: number, dz: number, span: number, limit = 0.58) {
     const fy = sampleWalkable(pos.x + dx, pos.z + dz, groundY, 0).y;
     const by = sampleWalkable(pos.x - dx, pos.z - dz, groundY, 0).y;
     // Ignore sheer retaining-wall/courtyard drops so pitch and gravity stay stable near edges.
     const cf = Math.abs(fy - groundY) > 0.72 ? groundY : fy;
     const cb = Math.abs(by - groundY) > 0.72 ? groundY : by;
-    return MathUtils.clamp((cf - cb) / span, -0.58, 0.58);
+    return MathUtils.clamp((cf - cb) / span, -limit, limit);
   }
   const keys = new Set<string>(),
     events = new AbortController(),
@@ -246,6 +246,32 @@ export function createController(
         if (wasWallride) emitTrick('WALLIE!');
         onHop?.();
         return;
+      }
+      if (hopY <= 0.02 && hopVy <= 0 && speed > 0.4 && prevSkateGrade >= 0.62 && landmarkPhysics) {
+        // Popping while climbing a steep transition just under the coping: LIP AIR 180 back in.
+        const nearCoping = landmarkPhysics.nearbyRails(pos.x, pos.z, 1.6).some(r => {
+          if (r.kind !== 'coping') return false;
+          const rx = r.b[0] - r.a[0], rz = r.b[2] - r.a[2], len2 = rx * rx + rz * rz || 1;
+          const t = MathUtils.clamp(((pos.x - r.a[0]) * rx + (pos.z - r.a[2]) * rz) / len2, 0, 1);
+          const cy = r.a[1] + (r.b[1] - r.a[1]) * t;
+          return Math.hypot(pos.x - r.a[0] - rx * t, pos.z - r.a[2] - rz * t) < 1.6 && cy - pos.y > -0.1 && cy - pos.y < 1.2;
+        });
+        if (nearCoping) {
+          hopY = 0.08;
+          hopVy = Math.max(4.6, Math.min(6.2, Math.abs(speed) * 0.7 + 4.2));
+          speed = Math.min(Math.abs(speed), 1.4);
+          skateAirTurnRemaining = Math.PI;
+          skateAirSource = 'ollie';
+          skateFlipTrick = undefined;
+          skateFlipClock = 0;
+          airJumps = 1;
+          rampLaunchCooldown = 0.42;
+          audio.setSkateRoll(undefined);
+          audio.playSkateOllie();
+          emitTrick('LIP AIR!');
+          onHop?.();
+          return;
+        }
       }
       if ((hopY <= 0.02 && hopVy <= 0) || (skateAirSource === 'drop' && skateDropClock < 0.18 && hopY < 0.45)) {
         hopVy = SKATE_OLLIE_VEL;
@@ -594,9 +620,10 @@ export function createController(
       yaw += yawDiff * (1 - Math.exp(-4.5 * dt));
       follow.x = MathUtils.damp(follow.x, step.x, 12, dt);
       follow.z = MathUtils.damp(follow.z, step.z, 12, dt);
-      follow.y = MathUtils.damp(follow.y, groundY + hopY * 0.52, 12, dt);
+      follow.y = MathUtils.damp(follow.y, groundY + hopY * 0.8, 10, dt);
       const wide = portrait || camera.aspect < 0.85;
-      camera.fov = MathUtils.damp(camera.fov, (wide ? 78 : 64) + Math.min(8, step.speed * 0.45), 5, dt);
+      // Speed widens the lens on the in-run for a real sense of velocity.
+      camera.fov = MathUtils.damp(camera.fov, (wide ? 78 : 64) + Math.min(13, step.speed * 0.68), 4, dt);
       camera.updateProjectionMatrix();
       look.copy(follow);
       look.y += 1.45;
@@ -645,6 +672,7 @@ export function createController(
       skate = state.mode === 'skate',
       v = state.velocity;
     let grade = 0;
+    let rampGrade = 0;
     if (bike) {
       steer = MathUtils.damp(steer, side * 0.5 + fx.drift * wander, 9, dt);
       // Do not spin in place at zero rolling speed; reverse steering pivots cleanly when backing out.
@@ -706,6 +734,8 @@ export function createController(
         const sx = Math.sin(state.heading),
           sz = -Math.cos(state.heading);
         grade = sampleGrade(sx * 0.65, sz * 0.65, 1.3);
+        // Unclamped (true) slope for transition/lip detection; gravity keeps the clamped grade.
+        rampGrade = sampleGrade(sx * 0.65, sz * 0.65, 1.3, 1.6);
         const reversingInput = !frozen && forward < -0.1;
         const pushing = !frozen && forward > 0.05 && hopY <= 0.02;
         skatePushAmount = MathUtils.damp(skatePushAmount, pushing ? Math.min(1, forward) : 0, 10, dt);
@@ -715,9 +745,12 @@ export function createController(
           reverseHold = 0;
           const brake = frozen || reversingInput ? 1 : 0;
           const push = !frozen && forward > 0 ? forward * (sprinting ? 0.84 : 0.68) : 0;
+          // Pumping: holding forward while dropping down a transition carries extra speed,
+          // so back-and-forth passes on a mini-ramp build height toward the coping.
+          const pump = !airHopping && push > 0 && rampGrade < -0.15 ? 5.5 * push * Math.min(1, -rampGrade) : 0;
           const acceleration = airHopping
             ? -0.008 * speed * speed
-            : skateAcceleration(speed, grade, push, brake, skatePushPhase);
+            : skateAcceleration(speed, grade, push, brake, skatePushPhase) + pump;
           speed = MathUtils.clamp(speed + acceleration * dt, 0, SKATE_MAX_SPEED);
         } else if (reversingInput) {
           reverseHold += dt;
@@ -728,14 +761,20 @@ export function createController(
           }
         } else {
           reverseHold = 0;
+          // On ramps/transitions gravity rolls a stalled rider back down fakie (so pumping a
+          // mini-ramp works); on flat ground a backward roll just bleeds off.
+          const onSlope = !airHopping && Math.abs(grade) > 0.12;
           if (speed < 0) {
-            speed = Math.min(0, speed + 5.5 * dt);
+            speed = onSlope
+              ? MathUtils.clamp(speed + (-11.0 * grade + 0.16 + 0.014 * speed * speed) * dt, -SKATE_MAX_SPEED, SKATE_MAX_SPEED)
+              // Fakie off a ramp keeps rolling across the flat bottom; a slow manual reverse stops quickly.
+              : Math.min(0, speed + (speed < SKATE_REVERSE_MAX - 0.3 ? 0.45 + 0.014 * speed * speed : 5.5) * dt);
           } else {
             const push = !frozen && forward > 0 ? forward * (sprinting ? 0.84 : 0.68) : 0;
             const acceleration = airHopping
               ? -0.008 * speed * speed
               : skateAcceleration(speed, grade, push, frozen ? 1 : 0, skatePushPhase);
-            speed = MathUtils.clamp(speed + acceleration * dt, 0, SKATE_MAX_SPEED);
+            speed = MathUtils.clamp(speed + acceleration * dt, onSlope && !frozen ? -SKATE_MAX_SPEED : 0, SKATE_MAX_SPEED);
           }
         }
         v.x = sx * speed;
@@ -828,7 +867,15 @@ export function createController(
     }
 
     if (skate && hopping && grindCooldown <= 0 && hopY > 0.04 && landmarkPhysics) {
-      const candidates = landmarkPhysics.nearbyRails(x, z, 2.5);
+      // Coping only locks in when travelling along it: dropping in off a deck or launching a
+      // lip air straight over the coping must roll/fly through, not snap into a sideways grind.
+      const horiz = Math.hypot(v.x, v.z);
+      const candidates = landmarkPhysics.nearbyRails(x, z, 2.5).filter(r => {
+        if (r.kind !== 'coping') return true;
+        if (skateAirSource === 'drop' || skateAirTurnRemaining > 0) return false;
+        const rx = r.b[0] - r.a[0], rz = r.b[2] - r.a[2], rl = Math.hypot(rx, rz) || 1;
+        return horiz > 0.5 && Math.abs((v.x * rx + v.z * rz) / rl) / horiz >= 0.5;
+      });
       const snap = findGrindSnap({ x, y: groundY + hopY, z }, { x: v.x, z: v.z }, state.heading, candidates);
       if (snap) {
         activeGrind = snap;
@@ -940,8 +987,8 @@ export function createController(
           } else if (state.swimming) audio.playWaterSplash();
           else audio.playFootstep();
         }
-      } else if (skate && rampLaunchCooldown <= 0 && skateRampLaunchVy(speed, prevSkateGrade, grade) > 0) {
-        const launchVy = skateRampLaunchVy(speed, prevSkateGrade, grade);
+      } else if (skate && rampLaunchCooldown <= 0 && skateRampLaunchVy(speed, prevSkateGrade, rampGrade) > 0) {
+        const launchVy = skateRampLaunchVy(speed, prevSkateGrade, rampGrade);
         hopY = Math.max(0.08, groundY - nextGroundY);
         hopVy = launchVy;
         rampLaunchCooldown = 0.42;
@@ -967,7 +1014,7 @@ export function createController(
         }
       }
       groundY = nextGroundY;
-      if (skate && hopY <= 0.02 && !activeGrind) prevSkateGrade = grade;
+      if (skate && hopY <= 0.02 && !activeGrind) prevSkateGrade = rampGrade;
       else if (!skate) prevSkateGrade = 0;
     }
     const y = groundY + hopY;

@@ -3,7 +3,7 @@ import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMateria
 import { createAvatar } from '../player/avatar';
 import { createPlayerTrail } from '../player/effects-trail';
 import type { CharacterId } from '../player';
-import { RAIL_JAM_COURSE } from '../player/rail-jam-course';
+import { RAIL_JAM_COURSE, railJamToLocal } from '../player/rail-jam-course';
 import { MAX_VISIBLE } from './protocol.js';
 
 export interface Pose {
@@ -75,18 +75,27 @@ export function createAvatars(scene: Scene) {
         }
         skin.model.position.set(p.x, p.y, p.z);
         skin.model.rotation.y = -p.heading;
+        // Rail Jam riders: infer the rail grind and a big-air trick from their spot on the course,
+        // so bystanders see the same show the rider does (poses carry no trick bits).
+        const [, courseZ] = snowRig ? railJamToLocal(p.x, p.z) : [0, 0];
+        const snowGrind = Boolean(snowRig) && courseZ >= RAIL_JAM_COURSE.railStartZ && courseZ <= RAIL_JAM_COURSE.railEndZ;
+        const airT = snowRig ? (courseZ - RAIL_JAM_COURSE.kickerLipZ) / RAIL_JAM_COURSE.airDistance : -1;
+        const inAir = airT > 0.04 && airT < 0.96;
         skin.animate({ character: p.character, seated: p.seated, swimming: swim, onPondIce: pondIce, riding: p.bike, skating: skate, ...(snowRig ? { snowRig } : {}), phase: p.phase,
           skatePushPhase: p.phase, skatePushAmount: strideAmp, strideAmp,
-          steer: 0, lean: 0, sprinting: Boolean(snowRig), airHeight: 0, airPitch: 0, landDip: 0 });
+          ...(snowRig ? { snowGrind, ...(inAir ? { snowTrick: snowRig === 'ski' ? 'BACKFLIP!' : '360 MUTE GRAB!', snowTrickSpin: Math.min(1, (airT - 0.15) / 0.6) } : {}) } : {}),
+          steer: 0, lean: 0, sprinting: Boolean(snowRig), airHeight: inAir ? 2 : 0, airPitch: 0, landDip: 0 });
         if (frameDt > 0 && detailed) {
           const remoteSpeed = strideAmp * 5.2;
           if (snowRig) {
-            const finishZ = RAIL_JAM_COURSE.anchorZ + RAIL_JAM_COURSE.finishZ;
-            const nearArch = Math.abs(p.x - RAIL_JAM_COURSE.anchorX) < 5 && Math.abs(p.z - finishZ) < 1.8;
+            const [archX, archZ] = railJamToLocal(p.x, p.z);
+            const nearArch = Math.abs(archX) < 5 && Math.abs(archZ - RAIL_JAM_COURSE.archZ) < 1.6;
             if (nearArch && (lastFrameMs - (archCooldown.get(id) ?? -Infinity) > 4000)) {
               archCooldown.set(id, lastFrameMs);
               remoteTrail.emitArchConfetti(p.x, p.y + 0.4, p.z);
-            } else {
+            } else if (snowGrind) {
+              remoteTrail.emitGrindSparks(frameDt, p.x, p.y, p.z, p.heading, 9);
+            } else if (!inAir) {
               remoteTrail.emitSnowSpray(frameDt, p.x, p.y, p.z, p.heading, Math.max(4, remoteSpeed * 2.2));
             }
           } else if (pondIce && p.character === 'makar' && !p.bike) {

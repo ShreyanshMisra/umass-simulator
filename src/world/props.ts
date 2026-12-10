@@ -252,6 +252,7 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
     { x: 39, z: 98, yaw: 0.3, spot: 'Fine Arts Center' },
     { x: -222.13, z: 734.06, yaw: 1.63, spot: 'Southwest Concourse' },
     { x: -66.77, z: -594.62, yaw: 1.97, spot: 'Lederle Plaza' },
+    { x: 130.5, z: -689.2, yaw: -Math.PI / 2, spot: 'UMass Skate Park' },
   ];
   const skateRackPos = skateRackDefs.map(r => [r.x, r.z, r.yaw] as [number, number, number]);
 

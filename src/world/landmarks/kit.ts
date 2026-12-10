@@ -94,6 +94,13 @@ export const DECALS = {
   haigisSign: [0, 512, 320, 36],
   cinemaSign: [0, 552, 256, 64],
   rotarySign: [0, 620, 192, 48],
+  umassSkateSign: [0, 744, 256, 168],
+  umassRailJamBanner: [256, 744, 512, 112],
+  umsbcBanner: [256, 856, 512, 56],
+  umsbcSideBanner: [768, 744, 96, 280],
+  snowFence: [0, 912, 256, 64],
+  skateScuffs: [256, 912, 256, 64],
+  flagUmsbc: [864, 744, 64, 256],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 export type Decal = keyof typeof DECALS;
 export const DECAL_SHEET = 1024;

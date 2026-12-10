@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PASSPORT_STAMPS, createPassport } from '../src/world/passport';
 
-test('passport keeps skate stamp achievable anywhere on campus (12 total)', () => {
-  assert.equal(PASSPORT_STAMPS.length, 12);
+test('passport includes the skate and UMass Rail Jam "Send It" stamps (13 total)', () => {
+  assert.equal(PASSPORT_STAMPS.length, 13);
   assert.ok(PASSPORT_STAMPS.some(([id]) => id === 'skate'));
-  assert.equal(PASSPORT_STAMPS.some(([id]) => (id as string) === 'rail-jam'), false);
+  const railJam = PASSPORT_STAMPS.find(([id]) => id === 'rail-jam');
+  assert.deepEqual(railJam, ['rail-jam', 'Send It', 'Complete a run at the UMass Rail Jam']);
 });
 
 test('passport restores earned stamps and accepts only improving sub-minute lecture finishes', t => {

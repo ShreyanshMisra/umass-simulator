@@ -41,6 +41,7 @@ import { isMobileClient, computeEffectiveDpr, createQualityScaler, QUALITY_LABEL
 import { mountTitle } from '../ui/title';
 import { createStatsTracker } from '../stats/tracker';
 import { OVERLOOKS } from '../world/overlooks.js';
+import { RAIL_JAM_TRAVEL, SKATE_PARK_TRAVEL, SPOT_ARRIVALS } from '../world/skate-spots';
 
 export interface EngineMenuSync {
   onEnterGame?: (canvas: HTMLCanvasElement) => void;
@@ -257,9 +258,10 @@ export function createEngine(
         deckY: world.sampler.getTerrainHeight(deck.x, deck.z) + heightAboveTerrain,
       });
     } else {
-      const [ax, az] = target.anchor;
-      const arrival = (target.id !== 'amherst-town-common' && landmarks?.arrivals.get(target.id)) || target.anchor;
-      const clear = player.clearSpot(...arrival, 90) ?? arrival;
+      const spot = SPOT_ARRIVALS[target.id];
+      const [ax, az] = spot?.look ?? target.anchor;
+      const arrival = spot?.arrival ?? ((target.id !== 'amherst-town-common' && landmarks?.arrivals.get(target.id)) || target.anchor);
+      const clear = player.clearSpot(...arrival, spot ? 12 : 90) ?? arrival;
       const [tx, tz] = clear;
       const lookTarget: Point = Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45];
       const heading = target.id === 'orchard-hill-crest'
@@ -718,6 +720,37 @@ export function createEngine(
               decline: () => drunkOverlay?.showDialogue('Thad', 'Lame'),
             });
           },
+          () => {
+            if (interactionOpen() || !player || !bar || bar.blackoutActive || lecture?.active || player.railJamActive) return;
+            player.resetInput();
+            drunkOverlay?.offerChoice(
+              'UMSBC Rail Jam Organizer',
+              'Welcome to the UMass Rail Jam! Ready to drop in?',
+              'Ski',
+              'Snowboard',
+              {
+                first: () => {
+                  bar?.cancelHold();
+                  drunkOverlay?.hidePrompt();
+                  drunkOverlay?.hideDialogue();
+                  player?.startRailJam('ski', summary => {
+                    passport.award('rail-jam');
+                    drunkOverlay?.showDialogue('UMass Rail Jam', summary, 4200);
+                  });
+                },
+                second: () => {
+                  bar?.cancelHold();
+                  drunkOverlay?.hidePrompt();
+                  drunkOverlay?.hideDialogue();
+                  player?.startRailJam('snowboard', summary => {
+                    passport.award('rail-jam');
+                    drunkOverlay?.showDialogue('UMass Rail Jam', summary, 4200);
+                  });
+                },
+                decline: () => drunkOverlay?.showDialogue('UMSBC Organizer', 'No worries, grab a spot on the snowbank and watch!'),
+              },
+            );
+          },
         );
         sports = createSportsInteractions(
           player,
@@ -869,6 +902,8 @@ export function createEngine(
             spoke: { id: 'the-spoke', name: 'The Spoke', anchor: [620.8, 937.6] },
             pond: { id: 'campus-pond', name: 'Campus Pond', anchor: [-10, -45] },
             chapel: { id: 'old-chapel', name: 'Old Chapel', anchor: [-103.5, -42.9] },
+            'skate-park': { id: 'umass-skate-park', name: 'UMass Skate Park', anchor: SKATE_PARK_TRAVEL },
+            'rail-jam': { id: 'southwest-rail-jam', name: 'Southwest Rail Jam', anchor: RAIL_JAM_TRAVEL },
           };
           const dz = zones.discoveryZones.find(z => z.id === deepLoc);
           const lm = zones.landmarks.find(l => l.id === deepLoc);

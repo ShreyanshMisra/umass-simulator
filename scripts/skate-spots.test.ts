@@ -10,13 +10,14 @@ import { railJamFloorY, RailJamRun } from '../src/player/rail-jam';
 import {
   RAIL_JAM_BOUNDS,
   RAIL_JAM_COURSE as C,
+  RAIL_JAM_HEADING,
   RAIL_JAM_RAIL_LENGTH,
   railJamProfileY,
   railJamToLocal,
   railJamToWorld,
 } from '../src/player/rail-jam-course';
 import type { BuildingFootprint, HeightmapMetadata, LandmarkAnchor, RoadsPathsData, ZonesData } from '../src/world/geodata';
-import { buildLandmark, createSite, LANDMARK_MODULES, toWorld } from '../src/world/landmarks';
+import { buildLandmark, createSite, LANDMARK_MODULES, toLocal, toWorld } from '../src/world/landmarks';
 import type { RailSegment } from '../src/world/landmarks/kit';
 import type { TerrainData } from '../src/world/load-terrain';
 import { createTerrainSampler } from '../src/world/terrain-sampler';
@@ -95,6 +96,8 @@ test('all four skate & snow spots are anchored, reserved, and built within budge
 });
 
 test('Southwest Hubba: 5-stair with twin angled hubba ledges, center handrail, flatbar, and manual pad', async () => {
+  const anchor = anchorOf('southwest-hubba');
+  assert.equal(anchor.sourceId, 'way/187132543', 'reserved Pierpont Hall footprint');
   const { rails } = await buildSpot('southwest-hubba');
   const hubba = rails.filter(r => r.label === 'Southwest Hubba');
   assert.equal(hubba.length, 8, 'two hubbas x two coping edges x (lead-in + angled run)');
@@ -111,8 +114,9 @@ test('Southwest Hubba: 5-stair with twin angled hubba ledges, center handrail, f
   const pad = rails.filter(r => r.label === 'Southwest Manual Pad');
   assert.equal(pad.length, 2);
   assert.ok(pad.every(r => r.kind === 'ledge' && Math.abs(segLen(r) - 3.5) < 0.1));
-  // Flatbar height ~0.44 m above the apron.
-  const apronY = ground(-244, 706);
+  // Flatbar height ~0.44 m above the courtyard plaza.
+  const [fx, fz] = toWorld(anchor, [-4.4, 6.2]);
+  const apronY = ground(fx, fz);
   assert.ok(flat.a[1] - apronY > 0.3 && flat.a[1] - apronY < 0.9);
 });
 
@@ -148,11 +152,17 @@ test('UMass Skate Park: mini-ramp & quarter-bank coping, flatbar, and manual box
   assert.ok(120 < Math.min(...xs) - 5 && 128 < Math.min(...xs) - 1, 'bike rack (120,-684) and cooler (128,-685) unobstructed');
 });
 
-test('Rail Jam course: one shared frame for landmark, runner, NPC, and server allowance', async () => {
+test('Rail Jam course: East->West frame shared by landmark, runner, NPC, and server allowance', async () => {
   const anchor: LandmarkAnchor = anchorOf('southwest-rail-jam');
   assert.equal(anchor.x, C.anchorX);
   assert.equal(anchor.z, C.anchorZ);
   assert.equal(anchor.rotY, C.yaw);
+  assert.equal(C.yaw, -Math.PI / 2, 'Rail Jam oriented East -> West');
+  const [towerX, towerZ] = railJamToWorld(0, -30);
+  assert.ok(Math.abs(towerX - (-327)) < 1.5 && Math.abs(towerZ - 648) < 1, `tower near (-327, 648): (${towerX.toFixed(1)}, ${towerZ.toFixed(1)})`);
+  const [archX, archZ] = railJamToWorld(0, C.archZ);
+  assert.ok(Math.abs(archX - (-385)) < 1.5 && Math.abs(archZ - 648) < 1, `arch near (-385, 648): (${archX.toFixed(1)}, ${archZ.toFixed(1)})`);
+  assert.ok(Math.sin(RAIL_JAM_HEADING) < -0.99 && Math.abs(Math.cos(RAIL_JAM_HEADING)) < 0.01, 'RAIL_JAM_HEADING points west (-X)');
   for (const [x, z] of [[0, 0], [3, -20], [-6, 25]] as const) {
     const [wx, wz] = railJamToWorld(x, z);
     const [lx, lz] = toWorld(anchor, [x, z]);
@@ -172,18 +182,19 @@ test('Rail Jam course: one shared frame for landmark, runner, NPC, and server al
   const { rails } = await buildSpot('southwest-rail-jam');
   const jam = rails.filter(r => r.label === 'UMass Rail Jam Rail');
   assert.equal(jam.length, 2);
-  const floor = railJamFloorY(ground);
+  const railFloor = railJamFloorY(ground, C.railStartZ);
   const [sx, sz] = railJamToWorld(0, C.railStartZ);
   const start = jam.find(r => Math.hypot(r.a[0] - sx, r.a[2] - sz) < 0.01)!;
   assert.ok(start, 'rail starts at RAIL_JAM_COURSE.railStartZ');
-  assert.ok(Math.abs(start.a[1] - (floor + C.railTopY)) < 0.01, 'rail top height matches the runner');
+  assert.ok(Math.abs(start.a[1] - (railFloor + C.railTopY)) < 0.01, 'rail top height matches the runner');
 
   // Server never rubber-bands riders on the 9 m deck or at the big-air apex, and still rejects fliers.
   const zone = VERTICAL_PARK_ZONES.find(z => z.id === 'southwest-rail-jam')!;
   assert.ok(zone.xMin <= RAIL_JAM_BOUNDS.xMin && zone.xMax >= RAIL_JAM_BOUNDS.xMax && zone.zMin <= RAIL_JAM_BOUNDS.zMin && zone.zMax >= RAIL_JAM_BOUNDS.zMax);
   assert.equal(zone.maxAboveGround, 24);
   const [tx, tz] = railJamToWorld(0, C.dropInZ);
-  assert.equal(isValidPose(tx, floor + C.dropInY, tz), true, 'tower deck pose accepted');
+  const towerFloor = railJamFloorY(ground, C.dropInZ);
+  assert.equal(isValidPose(tx, towerFloor + C.dropInY, tz), true, 'tower deck pose accepted');
   const run = new RailJamRun();
   run.start('snowboard', ground);
   let apex = { x: 0, y: -Infinity, z: 0 };
@@ -201,7 +212,7 @@ test('Rail Jam runner: ~2.3 s big air, trick, pop onto the rail, grind the full 
   for (const equip of ['ski', 'snowboard'] as const) {
     const run = new RailJamRun();
     run.start(equip, ground);
-    const floor = railJamFloorY(ground);
+    const floor = railJamFloorY(ground, C.kickerLipZ);
     let air = 0, grind = 0, maxSpeed = 0, maxAir = 0, summary = '';
     let threw: string | undefined;
     for (let i = 0; i < 1200 && run.active; i++) {
@@ -233,7 +244,7 @@ test('Rail Jam runner: ~2.3 s big air, trick, pop onto the rail, grind the full 
   assert.match(popped ?? '', /POP-OUT!/);
 });
 
-test('Rail Jam access: only the organizer gets you up the tower; the campus footpath still runs under the in-run', async t => {
+test('Rail Jam access: only the organizer gets you up the tower; crossing under the in-run stays clear', async t => {
   const physics = await physicsPromise;
   const { player, key, run } = makePlayer(t, physics);
   // Walking from the gap floor up the kicker/in-run toward the tower is blocked.
@@ -243,20 +254,21 @@ test('Rail Jam access: only the organizer gets you up the tower; the campus foot
   key('keydown', 'ShiftLeft'); key('keydown', 'KeyW');
   run(600);
   key('keyup', 'KeyW'); key('keyup', 'ShiftLeft');
-  const floor = railJamFloorY(ground);
+  const floor = railJamFloorY(ground, C.kickerLipZ);
   assert.ok(player.pos.y < floor + 2.5, `cannot walk up onto the in-run (y=${(player.pos.y - floor).toFixed(2)})`);
   assert.ok(railJamToLocal(player.pos.x, player.pos.z)[1] > C.kickerLipZ - 0.5, 'stopped at the kicker');
-  // The footpath diagonal crossing passes under the scaffolded in-run.
-  const [ax, az] = [-349.9, 635.1], [bx, bz] = [-326.6, 616.1];
-  player.teleport(ax + (bx - ax) * 0.05, az + (bz - az) * 0.05, headingTo(ax, az, bx, bz));
+  // Crossing north->south underneath the scaffolded upper in-run passes cleanly under the deck.
+  const [ax, az] = railJamToWorld(-7, -23.5);
+  const [bx, bz] = railJamToWorld(7, -23.5);
+  player.teleport(ax, az, headingTo(ax, az, bx, bz));
   key('keydown', 'KeyW');
-  run(900, () => { if (Math.hypot(player.pos.x - bx, player.pos.z - bz) < 4) key('keyup', 'KeyW'); });
+  run(420, () => { if (Math.hypot(player.pos.x - bx, player.pos.z - bz) < 1.5) key('keyup', 'KeyW'); });
   key('keyup', 'KeyW');
-  assert.ok(Math.hypot(player.pos.x - bx, player.pos.z - bz) < 6, `walked under the in-run to the far side (${player.pos.x.toFixed(1)}, ${player.pos.z.toFixed(1)})`);
-  assert.ok(player.pos.y < ground(player.pos.x, player.pos.z) + 0.6, 'stayed on the path, not on the scaffold');
+  assert.ok(Math.hypot(player.pos.x - bx, player.pos.z - bz) < 3, `walked under the scaffolded in-run (${player.pos.x.toFixed(1)}, ${player.pos.z.toFixed(1)})`);
+  assert.ok(player.pos.y < ground(player.pos.x, player.pos.z) + 0.6, 'stayed on the ground, not on the scaffold');
 });
 
-test('Rail Jam via the controller: ski & snowboard runs end on foot in the finish corral', t => {
+test('Rail Jam via the controller: ski & snowboard runs end on foot, and first-person keeps avatar visible during run', t => {
   return physicsPromise.then(physics => {
     const { player, key, run } = makePlayer(t, physics);
     for (const equip of ['ski', 'snowboard'] as const) {
@@ -264,18 +276,39 @@ test('Rail Jam via the controller: ski & snowboard runs end on foot in the finis
       player.startRailJam(equip, s => { summary = s; });
       assert.equal(player.snowRig, equip);
       let tapped = false;
+      let checkedVel = false;
       run(900, () => {
-        if (!tapped && player.railJamActive && player.pos.y > railJamFloorY(ground) + 6 && railJamToLocal(player.pos.x, player.pos.z)[1] > C.kickerLipZ) {
+        if (!checkedVel && player.railJamActive && player.state.velocity.x < -5) {
+          assert.ok(Math.abs(player.state.velocity.z) < 0.5, 'Rail Jam velocity moves West (-X)');
+          checkedVel = true;
+        }
+        if (!tapped && player.railJamActive && player.pos.y > railJamFloorY(ground, C.kickerLipZ) + 6 && railJamToLocal(player.pos.x, player.pos.z)[1] > C.kickerLipZ) {
           key('keydown', 'Space'); key('keyup', 'Space'); tapped = true;
         }
       });
       assert.ok(tapped, `${equip}: Space in big air`);
+      assert.ok(checkedVel, `${equip}: velocity reflects yaw = -pi/2`);
       assert.match(summary, /STOMPED IT!/);
       assert.equal(player.railJamActive, false);
       assert.equal(player.state.mode, 'walk');
       const [, lz] = railJamToLocal(player.pos.x, player.pos.z);
       assert.ok(lz > C.archZ && lz < C.corralEndZ + 0.5, `${equip}: standing in the finish corral past the arch (z=${lz.toFixed(1)})`);
     }
+
+    // First-person view (V): avatar stays visible during Rail Jam and hides again upon finish.
+    key('keydown', 'KeyV'); key('keyup', 'KeyV');
+    assert.equal(player.model.visible, false, 'first-person hides avatar on foot');
+    player.startRailJam('snowboard');
+    assert.equal(player.model.visible, true, 'startRailJam keeps rider visible in first-person');
+    run(900);
+    assert.equal(player.railJamActive, false);
+    assert.equal(player.model.visible, false, 'first-person restores hidden avatar after finish');
+
+    // Also test cancelRailJam in first-person.
+    player.startRailJam('ski');
+    assert.equal(player.model.visible, true);
+    player.cancelRailJam();
+    assert.equal(player.model.visible, false, 'cancelRailJam restores first-person hidden avatar');
   });
 });
 
@@ -283,30 +316,59 @@ test('walk, bike, and skate traverse the Hubba stairs, Lederle colonnade ramp, a
   const physics = await physicsPromise;
   const { player, key, run } = makePlayer(t, physics);
   const hubba = anchorOf('southwest-hubba');
-  const deckY = ground(hubba.x, hubba.z);
-  // Up the 5-stair from the apron onto the undercroft deck in all three modes.
+  const [deckRefX, deckRefZ] = toWorld(hubba, [0, 2]);
+  const deckY = ground(deckRefX, deckRefZ);
+  // Up the 5-stair from the courtyard plaza onto Pierpont's undercroft deck in all three modes (clear of center rail at z=2.0).
   for (const mode of ['walk', 'bike', 'skate'] as const) {
-    const [sx, sz] = [hubba.x - 5, hubba.z - 1.0];
-    player.teleport(sx, sz, headingTo(sx, sz, hubba.x + 6, hubba.z - 1.0));
+    const [sx, sz] = toWorld(hubba, [0.5, 1.0]);
+    const [tx, tz] = toWorld(hubba, [10.5, 1.0]);
+    player.teleport(sx, sz, headingTo(sx, sz, tx, tz));
     if (mode !== 'walk') { player.setRidePreference(mode); player.toggleBike(); assert.equal(player.state.mode, mode); }
     key('keydown', 'KeyW');
-    run(320, () => { if (player.pos.x > hubba.x + 4.2) key('keyup', 'KeyW'); });
+    run(320, () => { if (toLocal(hubba, [player.pos.x, player.pos.z])[0] > 8.2) key('keyup', 'KeyW'); });
     key('keyup', 'KeyW');
-    assert.ok(player.pos.x > hubba.x + 3.2, `${mode} climbed the Southwest Hubba stair (x=${(player.pos.x - hubba.x).toFixed(2)})`);
-    assert.ok(player.pos.y > deckY + 0.9, `${mode} stands on the raised deck`);
+    const [lx] = toLocal(hubba, [player.pos.x, player.pos.z]);
+    assert.ok(lx > 7.0, `${mode} climbed the Southwest Hubba stair (lx=${lx.toFixed(2)})`);
+    assert.ok(player.pos.y > deckY + 0.9, `${mode} stands on the raised undercroft deck`);
     assert.ok(Number.isFinite(player.pos.y));
   }
-  // Lederle: bike up the accessible ramp onto the covered colonnade deck.
+  // Lederle: bike up the accessible ramp onto the Lowrise colonnade deck.
   const led = anchorOf('lederle-skate-plaza');
-  const [rx, rz] = toWorld(led, [7.8, 12]);
-  const [dx, dz] = toWorld(led, [7.8, -4]);
-  const toLocalLed = (x: number, z: number) => { const c = Math.cos(led.rotY), s2 = Math.sin(led.rotY), ox = x - led.x, oz = z - led.z; return [ox * c - oz * s2, ox * s2 + oz * c] as const; };
+  const [rx, rz] = toWorld(led, [-0.6, 7.6]);
+  const [dx, dz] = toWorld(led, [-7.0, 7.6]);
+  const [refX, refZ] = toWorld(led, [0, 0]);
+  const toLocalLed = (x: number, z: number) => toLocal(led, [x, z]);
   player.teleport(rx, rz, headingTo(rx, rz, dx, dz));
   player.setRidePreference('bike'); player.toggleBike();
   key('keydown', 'KeyW');
-  run(360, () => { if (toLocalLed(player.pos.x, player.pos.z)[1] < -1) key('keyup', 'KeyW'); });
+  run(150, () => { if (toLocalLed(player.pos.x, player.pos.z)[0] < -5.2) key('keyup', 'KeyW'); });
   key('keyup', 'KeyW');
-  assert.ok(player.pos.y > ground(dx, dz) + 0.75, `bike rolled up onto the Lederle colonnade deck (dy=${(player.pos.y - ground(dx, dz)).toFixed(2)})`);
+  assert.ok(player.pos.y > ground(refX, refZ) + 0.85, `bike rolled up onto the Lederle colonnade deck (dy=${(player.pos.y - ground(refX, refZ)).toFixed(2)})`);
+});
+
+test('skateboard never rolls backwards on a 15% campus hill', t => {
+  const keyboard = new EventTarget();
+  Object.defineProperty(globalThis, 'window', { value: keyboard, configurable: true });
+  Object.defineProperty(globalThis, 'HTMLInputElement', { value: class {}, configurable: true });
+  Object.defineProperty(globalThis, 'HTMLButtonElement', { value: class {}, configurable: true });
+  t.after(() => { for (const k of ['window', 'HTMLInputElement', 'HTMLButtonElement']) Reflect.deleteProperty(globalThis, k); });
+  // Synthetic 15% uphill slope along heading = 0 (-Z).
+  const hillGround = (_x: number, z: number) => Math.max(0, 10 - 0.15 * z);
+  const data = { buildings: [], zones: { ...zones, landmarkFootprints: [], landmarks: [] }, roadsPaths: { roads: [], pond: [] }, campus: { metadata: meta, samples } } as unknown as TerrainData;
+  const audio = createSoundscape();
+  const player = createController(new EventTarget() as HTMLCanvasElement, new PerspectiveCamera(58, 1, 0.5, 1000), data, hillGround, audio, () => false);
+  t.after(() => { player.dispose(); audio.dispose(); });
+  const key = (type: string, code: string) => keyboard.dispatchEvent(Object.assign(new Event(type), { code }));
+
+  player.teleport(0, 0, 0);
+  player.mountSkateboard();
+  assert.equal(player.state.mode, 'skate');
+  key('keydown', 'KeyW');
+  for (let i = 0; i < 60; i++) player.update(1 / 60);
+  key('keyup', 'KeyW');
+  const zAtRelease = player.pos.z;
+  for (let i = 0; i < 180; i++) player.update(1 / 60);
+  assert.ok(player.pos.z <= zAtRelease + 0.05, `skater did not roll backwards down 15% hill (z=${player.pos.z.toFixed(2)} vs ${zAtRelease.toFixed(2)})`);
 });
 
 test('UMass Skate Park mini-ramp: smooth transitions let a skater pump up the wall and launch a lip air', async t => {
@@ -333,15 +395,25 @@ test('UMass Skate Park mini-ramp: smooth transitions let a skater pump up the wa
   let popped = false;
   let headingAtPop = 0;
   const padY = physics.rails.find(r => r.label === 'UMass Skate Mini-Ramp')!.a[1] - 2.01;
+  let wDown = true;
   key('keydown', 'ShiftLeft'); key('keydown', 'KeyW');
   run(900, () => {
     maxY = Math.max(maxY, player.pos.y);
     const lz = player.pos.z - park.z;
+    if (!popped) {
+      const wantPush = player.state.velocity.z <= 0.15;
+      if (wantPush !== wDown) {
+        wDown = wantPush;
+        key(wantPush ? 'keydown' : 'keyup', 'KeyW');
+        key(wantPush ? 'keydown' : 'keyup', 'ShiftLeft');
+      }
+    }
     // Pop at the coping while climbing the opposite wall.
     if (!popped && lz < 3.2 && player.pos.y > padY + 1.2 && player.state.velocity.z < -0.3) {
       headingAtPop = player.state.heading;
       key('keydown', 'Space'); key('keyup', 'Space');
       key('keyup', 'KeyW'); key('keyup', 'ShiftLeft');
+      wDown = false;
       popped = true;
     }
     if (player.lastTrickCallout?.text === 'LIP AIR!') lipAir = true;

@@ -9,10 +9,10 @@
  * All heights are metres above the levelled snow floor (`railJamFloorY`).
  */
 export const RAIL_JAM_COURSE = {
-  anchorX: -338.0,
-  anchorZ: 648.6,
-  /** Landmark rotY (radians). The course runs world-south (+Z) when 0. */
-  yaw: 0,
+  anchorX: -357.0,
+  anchorZ: 648.0,
+  /** Landmark rotY (radians). -pi/2 runs straight world-west (-X) from the basketball courts. */
+  yaw: -Math.PI / 2,
 
   // Scaffold drop-in tower (plywood deck + start gate).
   towerBackZ: -31.6,
@@ -61,10 +61,10 @@ export const RAIL_JAM_COURSE = {
   finishZ: 29.6,
   corralEndZ: 30.6,
 
-  // UMSBC organizer NPC (snow edge beside the arch, outside the fence line).
-  npcX: 6.4,
-  npcZ: 26.4,
-  npcYaw: -2.3,
+  // UMSBC organizer NPC (open snow beside/in front of the west finish arch, unobstructed).
+  npcX: 3.4,
+  npcZ: 29.6,
+  npcYaw: 0.25,
 } as const;
 
 /** Total down-flat rail length (m). */
@@ -145,9 +145,27 @@ export const RAIL_JAM_HEADING = Math.PI - C.yaw;
 /** Local footprint samples used to level the snow floor (run centre-line strip). */
 export const RAIL_JAM_FLOOR_SAMPLES: readonly (readonly [number, number])[] = (() => {
   const out: [number, number][] = [];
-  for (let z = C.towerBackZ; z <= C.corralEndZ; z += 3) for (const x of [-3.5, 0, 3.5]) out.push([x, z]);
+  for (let z = -19; z <= C.corralEndZ; z += 3) for (const x of [-3.5, 0, 3.5]) out.push([x, z]);
   return out;
 })();
+
+/**
+ * Linear ground-following baseline for the East -> West hill so the snow floor stays
+ * ~0.15-0.4 m above the natural lawn from the lower in-run (-19 m) to the west corral (+30.6 m).
+ */
+export function railJamFloorLine(sampleGround: (wx: number, wz: number) => number): { baseZ: number; floorA: number; slope: number } {
+  const zA = -19;
+  const zB = C.corralEndZ;
+  const gA = Math.max(...[-3.5, 0, 3.5].map(x => sampleGround(...railJamToWorld(x, zA))));
+  const gB = Math.max(...[-7.0, 0, 7.0].map(x => sampleGround(...railJamToWorld(x, zB))));
+  const slope = (gB - gA) / (zB - zA);
+  let lift = 0.14;
+  for (const [lx, lz] of RAIL_JAM_FLOOR_SAMPLES) {
+    const raw = gA + slope * (lz - zA);
+    lift = Math.max(lift, sampleGround(...railJamToWorld(lx, lz)) + 0.14 - raw);
+  }
+  return { baseZ: zA, floorA: gA + lift, slope };
+}
 
 /** World-space bounding box of the course incl. tower and big-air apex corridor (server allowance). */
 export const RAIL_JAM_BOUNDS = (() => {

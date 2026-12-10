@@ -1,9 +1,9 @@
 import {
   RAIL_JAM_COURSE,
-  RAIL_JAM_FLOOR_SAMPLES,
   RAIL_JAM_HEADING,
   RAIL_JAM_RAIL_LENGTH,
   RAIL_JAM_TROUGH_START_Z,
+  railJamFloorLine,
   railJamProfileY,
   railJamRailY,
   railJamToWorld,
@@ -42,29 +42,26 @@ export interface RailJamStepResult {
 }
 
 /** Snow surface world Y at course-local Z. */
-export function snowSurfaceY(localZ: number, floorY: number): number {
-  return floorY + railJamProfileY(localZ);
+export function snowSurfaceY(localZ: number, floorY: number | ((z: number) => number)): number {
+  const f = typeof floorY === 'function' ? floorY(localZ) : floorY;
+  return f + railJamProfileY(localZ);
 }
 
 /** Rail top world Y at course-local Z (clamped to the rail ends). */
-export function railSurfaceY(localZ: number, floorY: number): number {
+export function railSurfaceY(localZ: number, floorY: number | ((z: number) => number)): number {
   const c = RAIL_JAM_COURSE;
-  return floorY + (railJamRailY(Math.max(c.railStartZ, Math.min(c.railEndZ, localZ))) ?? c.railFlatY);
+  const cz = Math.max(c.railStartZ, Math.min(c.railEndZ, localZ));
+  const f = typeof floorY === 'function' ? floorY(cz) : floorY;
+  return f + (railJamRailY(cz) ?? c.railFlatY);
 }
 
 /**
  * Levelled snow-floor world elevation shared with `southwest-rail-jam.ts`:
- * the highest terrain along the run's centre strip plus a thin packed base.
+ * linear ground-following baseline along the East -> West hill.
  */
-export function railJamFloorY(ground: (x: number, z: number) => number): number {
-  let maxG = -Infinity;
-  for (const [lx, lz] of RAIL_JAM_FLOOR_SAMPLES) maxG = Math.max(maxG, ground(...railJamToWorld(lx, lz)));
-  return maxG + 0.12;
-}
-
-/** Slope angle of the snow profile (radians, positive = climbing) at local Z. */
-function profileSlope(z: number) {
-  return Math.atan2(railJamProfileY(z + 0.15) - railJamProfileY(z - 0.15), 0.3);
+export function railJamFloorY(ground: (x: number, z: number) => number, localZ = 0): number {
+  const { baseZ, floorA, slope } = railJamFloorLine(ground);
+  return floorA + slope * (localZ - baseZ);
 }
 
 /**
@@ -75,7 +72,9 @@ function profileSlope(z: number) {
 export class RailJamRun {
   private phase: RailJamPhase = 'idle';
   private equipment: RailJamEquipment = 'snowboard';
-  private floorY = 0;
+  private floorBaseZ = -19;
+  private floorA = 0;
+  private floorSlope = 0;
   private localZ: number = RAIL_JAM_COURSE.dropInZ;
   private worldY = 0;
   private speed = 0;
@@ -94,6 +93,18 @@ export class RailJamRun {
   private grindStartZ = 0;
   private grindDistance = 0;
 
+  private floorAt(z: number) {
+    return this.floorA + this.floorSlope * (z - this.floorBaseZ);
+  }
+
+  private snowAt(z: number) {
+    return this.floorAt(z) + railJamProfileY(z);
+  }
+
+  private slopeAt(z: number) {
+    return Math.atan2(this.snowAt(z + 0.15) - this.snowAt(z - 0.15), 0.3);
+  }
+
   get active() {
     return this.phase !== 'idle' && this.phase !== 'finished';
   }
@@ -107,15 +118,18 @@ export class RailJamRun {
   }
 
   get localPosition() {
-    return { z: this.localZ, y: this.worldY - this.floorY };
+    return { z: this.localZ, y: this.worldY - this.floorAt(this.localZ) };
   }
 
   start(equipment: RailJamEquipment, ground: (x: number, z: number) => number) {
     this.equipment = equipment;
-    this.floorY = railJamFloorY(ground);
+    const line = railJamFloorLine(ground);
+    this.floorBaseZ = line.baseZ;
+    this.floorA = line.floorA;
+    this.floorSlope = line.slope;
     this.phase = 'drop-in';
     this.localZ = RAIL_JAM_COURSE.dropInZ;
-    this.worldY = this.floorY + RAIL_JAM_COURSE.dropInY;
+    this.worldY = this.floorAt(this.localZ) + RAIL_JAM_COURSE.dropInY;
     this.speed = 0;
     this.vz = 0;
     this.vy = 0;
@@ -164,12 +178,12 @@ export class RailJamRun {
   /** Exit spot in the finish corral just past the arch, turned round to look back up at the jump. */
   finishStandSpot(ground: (x: number, z: number) => number): { x: number; y: number; z: number; yaw: number } {
     const [x, z] = railJamToWorld(2.2, RAIL_JAM_COURSE.finishZ);
-    return { x, y: Math.max(ground(x, z), railJamFloorY(ground) + railJamProfileY(RAIL_JAM_COURSE.finishZ)), z, yaw: RAIL_JAM_HEADING + Math.PI };
+    return { x, y: Math.max(ground(x, z), railJamFloorY(ground, RAIL_JAM_COURSE.finishZ) + railJamProfileY(RAIL_JAM_COURSE.finishZ)), z, yaw: RAIL_JAM_HEADING + Math.PI };
   }
 
   private result(extra: Partial<RailJamStepResult> = {}): RailJamStepResult {
     const [x, z] = railJamToWorld(0, this.localZ);
-    const surf = snowSurfaceY(this.localZ, this.floorY);
+    const surf = this.snowAt(this.localZ);
     const airHeight = this.phase === 'grind' ? 0 : Math.max(0, this.worldY - surf);
     return {
       active: this.active,
@@ -201,9 +215,9 @@ export class RailJamRun {
 
     const followSurface = (accel: number, maxSpeed: number) => {
       this.speed = Math.max(0, Math.min(maxSpeed, this.speed + accel * dt));
-      this.vz = this.speed * Math.cos(profileSlope(this.localZ));
+      this.vz = this.speed * Math.cos(this.slopeAt(this.localZ));
       this.localZ += this.vz * dt;
-      const y = snowSurfaceY(this.localZ, this.floorY);
+      const y = this.snowAt(this.localZ);
       this.vy = dt > 0 ? (y - this.worldY) / dt : 0;
       this.worldY = y;
     };
@@ -219,9 +233,9 @@ export class RailJamRun {
       if (this.localZ >= c.kickerLipZ) {
         // Launch: solve for the planned hang time & touchdown on the landing slope.
         this.localZ = c.kickerLipZ;
-        this.worldY = this.floorY + c.kickerLipY;
+        this.worldY = this.snowAt(c.kickerLipZ);
         const touchZ = c.kickerLipZ + c.airDistance;
-        const dy = railJamProfileY(touchZ) - c.kickerLipY;
+        const dy = this.snowAt(touchZ) - this.worldY;
         this.vz = c.airDistance / c.airTime;
         this.vy = (dy + 0.5 * c.airGravity * c.airTime * c.airTime) / c.airTime;
         this.speed = Math.hypot(this.vz, this.vy);
@@ -235,7 +249,7 @@ export class RailJamRun {
       this.localZ += this.vz * dt;
       this.vy -= c.airGravity * dt;
       this.worldY += this.vy * dt;
-      const deckY = snowSurfaceY(this.localZ, this.floorY);
+      const deckY = this.snowAt(this.localZ);
       if (this.localZ >= c.landingStartZ && this.worldY <= deckY && this.vy <= 0) {
         this.worldY = deckY;
         this.speed = Math.max(11, Math.hypot(this.vz, this.vy) * 0.82);
@@ -255,7 +269,7 @@ export class RailJamRun {
           // Ollie onto the rail start: ballistic hop reaching rail height at railStartZ.
           const g = 16;
           const t = (c.railStartZ - this.localZ) / Math.max(1, this.vz);
-          const target = railSurfaceY(c.railStartZ, this.floorY) + 0.02;
+          const target = railSurfaceY(c.railStartZ, z => this.floorAt(z)) + 0.02;
           this.vy = (target - this.worldY + 0.5 * g * t * t) / t;
           this.popping = true;
         }
@@ -268,7 +282,7 @@ export class RailJamRun {
           this.phase = 'grind';
           this.phaseTime = 0;
           this.grindStartZ = this.localZ;
-          this.worldY = railSurfaceY(this.localZ, this.floorY);
+          this.worldY = railSurfaceY(this.localZ, z => this.floorAt(z));
           const railCall = this.equipment === 'snowboard'
             ? (this.airTricks.length ? 'FRONTSIDE BOARDSLIDE!' : 'BOARDSLIDE!')
             : (this.airTricks.length ? 'SWITCH 50-50!' : '50-50 RAIL JAM!');
@@ -280,7 +294,7 @@ export class RailJamRun {
       this.speed = Math.max(8.5, this.speed - 0.6 * dt);
       this.vz = this.speed;
       this.localZ += this.vz * dt;
-      const y = railSurfaceY(this.localZ, this.floorY);
+      const y = railSurfaceY(this.localZ, z => this.floorAt(z));
       this.vy = dt > 0 ? (y - this.worldY) / dt : 0;
       this.worldY = y;
       this.grindDistance = Math.min(RAIL_JAM_RAIL_LENGTH, this.localZ - this.grindStartZ);
@@ -294,7 +308,7 @@ export class RailJamRun {
       this.speed = Math.max(6.5, this.speed - 2.4 * dt);
       this.vz = this.speed;
       this.localZ += this.vz * dt;
-      const surf = snowSurfaceY(this.localZ, this.floorY);
+      const surf = this.snowAt(this.localZ);
       if (this.worldY > surf + 0.001 || this.vy > 0) {
         this.vy -= 15 * dt;
         this.worldY = Math.max(surf, this.worldY + this.vy * dt);
@@ -313,12 +327,12 @@ export class RailJamRun {
       }
     }
 
-    const surfNow = snowSurfaceY(this.localZ, this.floorY);
+    const surfNow = this.snowAt(this.localZ);
     const airHeight = this.phase === 'grind' ? 0 : Math.max(0, this.worldY - surfNow);
     let airPitch = 0;
     if (this.phase === 'big-air') airPitch = Math.max(-0.42, Math.min(0.38, this.vy * 0.045));
-    else if (this.phase === 'drop-in' || this.phase === 'in-run' || this.phase === 'landing') airPitch = profileSlope(this.localZ) * 0.85;
-    else if (this.phase === 'grind') airPitch = Math.atan2(railSurfaceY(this.localZ + 0.2, 0) - railSurfaceY(this.localZ - 0.2, 0), 0.4) * 0.85;
+    else if (this.phase === 'drop-in' || this.phase === 'in-run' || this.phase === 'landing') airPitch = this.slopeAt(this.localZ) * 0.85;
+    else if (this.phase === 'grind') airPitch = Math.atan2(railSurfaceY(this.localZ + 0.2, z => this.floorAt(z)) - railSurfaceY(this.localZ - 0.2, z => this.floorAt(z)), 0.4) * 0.85;
     const callout = frameCallout ?? this.pendingCallout;
     this.pendingCallout = undefined;
     const trickSpin = this.trickKind && this.trickClock > 0 ? Math.min(1, this.trickClock / RAIL_JAM_TRICK_DURATION) : 0;

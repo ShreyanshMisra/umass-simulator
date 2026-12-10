@@ -1,23 +1,25 @@
 import {
   RAIL_JAM_COURSE as C,
-  RAIL_JAM_FLOOR_SAMPLES,
   RAIL_JAM_GAP_Y,
   RAIL_JAM_RUNOUT_Y,
+  railJamFloorLine,
   railJamProfileY,
   railJamRailY,
+  railJamToLocal,
 } from '../../player/rail-jam-course';
 import type { LandmarkBuilder, Paint, V3 } from './kit';
 
 /**
  * Southwest Beach "UMASS RAIL JAM" — a student-run UMass Ski & Board Club event
- * on the lawn west of the Southwest basketball courts.
+ * on the lawn running East -> West from the Southwest basketball courts toward
+ * the west parking lot.
  *
- * Local frame = RAIL_JAM_COURSE (anchor & yaw shared with the scripted runner):
- * +Z runs from the 9.2 m galvanized scaffold drop-in tower, down a ~30 degree
- * in-run carried on scaffolding (the campus footpath passes underneath), over a
- * 3.5 m sculpted kicker and 12 m gap onto a 3.6 m landing, then down a single
- * 13 m maroon down-flat rail and out under the truss + banner finish arch.
- * Trucked-in snow is drifted 6-10 m into the grass on both sides.
+ * Local frame = RAIL_JAM_COURSE (anchor & yaw = -pi/2 shared with the scripted runner):
+ * +Z runs West (-X world) from the 9.2 m galvanized scaffold drop-in tower on the
+ * east, down a ~30 degree in-run carried on scaffolding, over a 3.5 m sculpted
+ * kicker and 12 m gap onto a 3.6 m landing, then down a single 13 m maroon
+ * down-flat rail and out under the truss + banner finish arch on the west.
+ * Trucked-in snow drifts gently 7-11 m into the grass on both sides.
  */
 
 const SNOW: Paint = { surface: 'plain', color: 0xf3f6fa };
@@ -36,18 +38,20 @@ const TRAILER: Paint = { surface: 'metalRoof', color: 0xe0b52a };
 const LAMP: Paint = { surface: 'plain', color: 0xfff2cf, glow: -0.9 };
 const SCREEN: Paint = { surface: 'plain', color: 0x7fb6ff, glow: 0.35 };
 const UP: V3 = [0, 1, 0];
-/** Local x of the east snow limit (2 m inside the basketball-court west fence). */
-const EAST_LIMIT = 11.4;
 
-/** Course top half-width at local z. */
+const smooth01 = (t: number) => {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+};
+
+/** Course top half-width at local z (smoothly flared into the finish corral). */
 function halfWidth(z: number): number {
   if (z < -19) return C.inRunHalfWidth;
-  if (z < C.troughEndZ) return C.inRunHalfWidth + (z + 19) / (C.troughEndZ + 19) * 0.6;
-  if (z <= C.kickerLipZ) return 3.4 - (z - C.troughEndZ) / (C.kickerLipZ - C.troughEndZ) * (3.4 - C.kickerHalfWidth);
-  if (z < C.landingStartZ) return 5.0;
+  if (z < C.troughEndZ) return C.inRunHalfWidth + smooth01((z + 19) / (C.troughEndZ + 19)) * 0.6;
+  if (z <= C.kickerLipZ) return 3.4 - smooth01((z - C.troughEndZ) / (C.kickerLipZ - C.troughEndZ)) * (3.4 - C.kickerHalfWidth);
+  if (z < C.landingStartZ) return C.kickerHalfWidth + smooth01((z - C.kickerLipZ) / (C.landingStartZ - C.kickerLipZ)) * (C.landingHalfWidth - C.kickerHalfWidth);
   if (z < 16) return C.landingHalfWidth;
-  if (z < 20.5) return C.landingHalfWidth - (z - 16) / 4.5 * 0.4;
-  if (z < 23) return C.landingHalfWidth - 0.4 + (z - 20.5) / 2.5 * (7.5 - C.landingHalfWidth + 0.4);
+  if (z < 21.5) return C.landingHalfWidth + smooth01((z - 16) / 5.5) * (7.5 - C.landingHalfWidth);
   return 7.5;
 }
 
@@ -56,27 +60,45 @@ function wobble(z: number, seed: number) {
   return Math.sin(z * 0.37 + seed) * 0.55 + Math.sin(z * 0.93 + seed * 2.1) * 0.3 + Math.sin(z * 2.3 + seed * 0.7) * 0.15;
 }
 
-/** Snow berm height (above floor) at the course edge — kept below the run so the packed walls read. */
+/**
+ * Smooth C1 snow shoulder height (above floor F(z)) right beside the run edge:
+ * stays flush/gently rounded along the kicker, dips smoothly across the gap,
+ * rises organically into the landing shoulder, and settles into the run-out.
+ */
 function bermEdgeHeight(z: number): number {
   const p = railJamProfileY(z);
-  if (z < C.kickerLipZ) return Math.max(0.35, p * 0.55);
-  if (z < C.landingStartZ) return 0.85 + 0.25 * Math.sin((z - C.kickerLipZ) / (C.landingStartZ - C.kickerLipZ) * Math.PI);
-  if (z < 22) return Math.max(0.45, p * 0.72);
-  return RAIL_JAM_RUNOUT_Y + 0.05;
+  if (z <= -19) return Math.max(0.15, railJamProfileY(-19) * 0.65 * smooth01((z + 21.5) / 2.5));
+  if (z < C.kickerLipZ) {
+    const t = smooth01((z + 19) / (C.kickerLipZ + 19));
+    return Math.max(0.25, Math.min(2.05, p * 0.68) * (0.65 + 0.35 * t));
+  }
+  if (z < C.landingStartZ) {
+    const t = (z - C.kickerLipZ) / (C.landingStartZ - C.kickerLipZ);
+    const kickH = 1.95;
+    const landH = 2.05;
+    const dip = -0.85 * Math.sin(t * Math.PI);
+    return kickH + (landH - kickH) * smooth01(t) + dip;
+  }
+  if (z < 20.5) {
+    const t = smooth01((z - C.landingStartZ) / (20.5 - C.landingStartZ));
+    const peak = 2.05;
+    const end = RAIL_JAM_RUNOUT_Y + 0.04;
+    return Math.max(end, peak + (end - peak) * t);
+  }
+  return RAIL_JAM_RUNOUT_Y + 0.04;
 }
 
 const build: LandmarkBuilder = (kit, site) => {
   const g = site.ground;
-  let floorTop = -Infinity;
-  for (const [x, z] of RAIL_JAM_FLOOR_SAMPLES) floorTop = Math.max(floorTop, g(x, z));
-  const F = floorTop + 0.12; // levelled snow floor (matches railJamFloorY)
-  const Y = (z: number) => F + railJamProfileY(z);
+  const line = railJamFloorLine((wx, wz) => g(...railJamToLocal(wx, wz)));
+  const F = (z: number) => line.floorA + line.slope * (z - line.baseZ);
+  const Y = (z: number) => F(z) + railJamProfileY(z);
   const footingAt = (x: number, z: number) => g(x, z) - 0.9;
 
   // Sample points along Z (dense through curves).
   const zs: number[] = [];
   for (let z = C.deckFrontZ; z < C.corralEndZ - 1e-6; z += 0.5) zs.push(+z.toFixed(3));
-  for (const k of [C.troughEndZ, C.kickerLipZ, C.landingStartZ, C.landingStartZ + C.landingCrestLen, -19, 20.5, 23, C.corralEndZ]) zs.push(k);
+  for (const k of [C.troughEndZ, C.kickerLipZ, C.landingStartZ, C.landingStartZ + C.landingCrestLen, -19, 21.5, C.corralEndZ]) zs.push(k);
   zs.sort((a, b) => a - b);
   const uniq = zs.filter((z, i) => i === 0 || z - zs[i - 1]! > 0.05);
 
@@ -98,64 +120,68 @@ const build: LandmarkBuilder = (kit, site) => {
         kit.poly([[s * (w0 - 0.25), y0, z0], [s * (w1 - 0.25), y1, z1], [s * w1, y1 + 0.22, z1], [s * w0, y0 + 0.22, z0]], SNOW_PACK, UP);
       }
     } else {
-      // Solid packed snow mass down to the ground.
+      // Gentle packed-snow shoulder sealing only the small groomed lip above the berm (no vertical bunker walls).
+      const b0 = F(z0) + bermEdgeHeight(z0), b1 = F(z1) + bermEdgeHeight(z1);
       for (const s of [-1, 1] as const) {
-        kit.poly([[s * w0, footingAt(s * w0, z0) + 0.4, z0], [s * w1, footingAt(s * w1, z1) + 0.4, z1], [s * w1, y1, z1], [s * w0, y0, z0]], SNOW_PACK, [s, 0, 0]);
+        if (y0 > b0 - 0.05 || y1 > b1 - 0.05) {
+          kit.poly([[s * w0, Math.min(b0, y0) - 0.12, z0], [s * w1, Math.min(b1, y1) - 0.12, z1], [s * w1, y1, z1], [s * w0, y0, z0]], SNOW_PACK, [s, 0.3, 0]);
+        }
       }
     }
   }
-  // Snow mass face where the scaffolded in-run meets the solid lower in-run.
+  // Sloped snow transition where the scaffolded in-run meets the natural snow bank.
   {
     const w = halfWidth(scaffoldEnd + 1e-4), y = Y(scaffoldEnd);
-    kit.poly([[-w, g(0, scaffoldEnd) - 0.3, scaffoldEnd], [w, g(0, scaffoldEnd) - 0.3, scaffoldEnd], [w, y - 0.38, scaffoldEnd], [-w, y - 0.38, scaffoldEnd]], SNOW_SHADE, [0, 0, -1]);
+    const zBack = scaffoldEnd - 2.4;
+    kit.poly([[-w, g(-w, zBack) - 0.05, zBack], [w, g(w, zBack) - 0.05, zBack], [w, y - 0.38, scaffoldEnd], [-w, y - 0.38, scaffoldEnd]], SNOW_SHADE, [0, 0.4, -1]);
   }
-  // Kicker lip face (packed, slightly raked) and landing take-off face, with hay-bale cores.
+  // Kicker lip face (packed, raked) and sculpted landing front slope, with hay-bale cores at the base.
   {
-    const w = C.kickerHalfWidth, ly = F + C.kickerLipY, gy = F + RAIL_JAM_GAP_Y;
-    kit.poly([[-w, gy, C.kickerLipZ + 0.45], [w, gy, C.kickerLipZ + 0.45], [w, ly, C.kickerLipZ], [-w, ly, C.kickerLipZ]], SNOW_SHADE, [0, 0.15, 1]);
-    const lw = C.landingHalfWidth, cy = F + C.landingCrestY;
-    kit.poly([[lw, gy, C.landingStartZ - 0.35], [-lw, gy, C.landingStartZ - 0.35], [-lw, cy, C.landingStartZ], [lw, cy, C.landingStartZ]], SNOW_SHADE, [0, 0.1, -1]);
-    for (const [bx, bz] of [[-2.4, C.landingStartZ - 0.95], [-0.8, C.landingStartZ - 0.95], [0.8, C.landingStartZ - 0.95], [2.4, C.landingStartZ - 0.95]] as const) {
-      kit.box([bx - 0.72, gy - 0.05, bz - 0.45], [bx + 0.72, gy + 0.62, bz + 0.45], HAY, { top: SNOW });
+    const w = C.kickerHalfWidth, ly = F(C.kickerLipZ) + C.kickerLipY, gyKick = F(C.kickerLipZ) + RAIL_JAM_GAP_Y;
+    kit.poly([[-w, gyKick, C.kickerLipZ + 0.75], [w, gyKick, C.kickerLipZ + 0.75], [w, ly, C.kickerLipZ], [-w, ly, C.kickerLipZ]], SNOW_SHADE, [0, 0.25, 1]);
+    const lw = C.landingHalfWidth, cy = F(C.landingStartZ) + C.landingCrestY, gyLand = F(C.landingStartZ) + RAIL_JAM_GAP_Y;
+    // Raked snow front slope (~1.4 m run) so the landing reads like sculpted snow rather than a boxy concrete step.
+    kit.poly([[lw, gyLand, C.landingStartZ - 1.4], [-lw, gyLand, C.landingStartZ - 1.4], [-lw, cy, C.landingStartZ], [lw, cy, C.landingStartZ]], SNOW_SHADE, [0, 0.35, -1]);
+    for (const [bx, bz] of [[-2.4, C.landingStartZ - 1.85], [-0.8, C.landingStartZ - 1.85], [0.8, C.landingStartZ - 1.85], [2.4, C.landingStartZ - 1.85]] as const) {
+      kit.box([bx - 0.72, gyLand - 0.05, bz - 0.45], [bx + 0.72, gyLand + 0.62, bz + 0.45], HAY, { top: SNOW });
     }
-    // Groomed gap floor between the kicker and the landing.
-    kit.poly([[-5.2, gy, C.kickerLipZ], [-5.2, gy, C.landingStartZ], [5.2, gy, C.landingStartZ], [5.2, gy, C.kickerLipZ]], SNOW, UP);
+    // Groomed gap floor sloping gently with the hill between the kicker and the landing.
+    kit.poly([[-5.2, gyKick, C.kickerLipZ], [-5.2, gyLand, C.landingStartZ], [5.2, gyLand, C.landingStartZ], [5.2, gyKick, C.kickerLipZ]], SNOW, UP);
   }
   // Finish corral tongue: feathered snow edge back down into the lawn past the corral.
   {
-    const ry = F + RAIL_JAM_RUNOUT_Y;
+    const ry = F(C.corralEndZ) + RAIL_JAM_RUNOUT_Y;
     const xs = [-7.5, -5, -2.5, 0, 2.5, 5, 7.5];
     for (let i = 0; i + 1 < xs.length; i++) {
       const a = xs[i]!, b = xs[i + 1]!;
-      const za = C.corralEndZ + 1.0 + wobble(a, 4.2) * 0.5, zb = C.corralEndZ + 1.0 + wobble(b, 4.2) * 0.5;
+      const za = C.corralEndZ + 2.4 + wobble(a, 4.2) * 0.7, zb = C.corralEndZ + 2.4 + wobble(b, 4.2) * 0.7;
       kit.poly([[a, ry, C.corralEndZ], [a, g(a, za) - 0.05, za], [b, g(b, zb) - 0.05, zb], [b, ry, C.corralEndZ]], SNOW, UP);
     }
   }
 
   // ------------------------------------------------------------ 2. DRIFTED SNOW BERMS
-  // Heightfield ribbons 6-10 m wide on both sides with irregular outer edges & mounds.
-  const bermZ0 = scaffoldEnd + 0.5, bermZ1 = C.corralEndZ;
-  // Rows every ~1.25 m plus both sides of each width step so the snow meets the run without lawn gaps.
+  // Organic heightfield ribbons 7-11 m wide on both sides, feathering smoothly to g(x, z) - 0.05.
+  const bermZ0 = -21.0, bermZ1 = C.corralEndZ;
   const bermRows: number[] = [];
   for (let z = bermZ0; z < bermZ1; z += 1.25) bermRows.push(z);
-  for (const k of [C.troughEndZ, C.kickerLipZ - 0.02, C.kickerLipZ + 0.02, C.landingStartZ - 0.02, C.landingStartZ + 0.02, 16, 20.5, 23, bermZ1]) bermRows.push(k);
+  for (const k of [-19, C.troughEndZ, C.kickerLipZ, C.landingStartZ, C.landingStartZ + C.landingCrestLen, 16, 21.5, bermZ1]) bermRows.push(k);
   bermRows.sort((a, b) => a - b);
-  for (let i = bermRows.length - 1; i > 0; i--) if (bermRows[i]! - bermRows[i - 1]! < 0.01) bermRows.splice(i, 1);
-  const cols = 7;
-  /** East berms stop 2 m short of the basketball-court fence; the west side drifts out further. */
-  const bermWidth = (s: number, z: number) => s > 0
-    ? Math.min(EAST_LIMIT - halfWidth(z), 6.0 + 1.4 * wobble(z, 1.7))
-    : Math.min(9.8, 7.6 + 1.8 * wobble(z, 5.3));
+  for (let i = bermRows.length - 1; i > 0; i--) if (bermRows[i]! - bermRows[i - 1]! < 0.05) bermRows.splice(i, 1);
+  const cols = 8;
+  const bermWidth = (s: number, z: number) => {
+    const taper = smooth01((z - bermZ0) / 3.0);
+    const base = 8.4 + 1.6 * wobble(z, s > 0 ? 1.7 : 5.3);
+    return Math.max(6.8, Math.min(10.8, base)) * (0.45 + 0.55 * taper);
+  };
   const bermAt = (s: number, z: number, u: number) => {
     const x = s * (halfWidth(z) + u * bermWidth(s, z));
-    const edge = F + bermEdgeHeight(z);
-    const groundY = g(x, z) - 0.06;
+    const edge = F(z) + bermEdgeHeight(z);
+    const groundY = g(x, z) - 0.05;
     const k = u * u * (3 - 2 * u);
-    const mound = Math.max(0, Math.sin(u * Math.PI) * (0.35 + 0.3 * wobble(z * 1.3, s * 3.1)));
-    // Never thinner than a packed blanket over the lawn (fades out only at the feathered rim),
-    // so rising ground like the court embankment stays buried under snow.
-    const blanket = groundY + 0.3 * (1 - k);
-    return Math.max(blanket, edge + (groundY - edge) * k + mound);
+    const falloff = Math.pow(1 - k, 1.35);
+    const mound = Math.sin(u * Math.PI) * (0.18 + 0.16 * wobble(z * 1.1, s * 3.1));
+    const h = groundY + (edge - groundY) * falloff + mound * (1 - u);
+    return Math.max(groundY + 0.06 * (1 - k), h);
   };
   const bermY = (s: number, z: number, u: number) => ({ x: s * (halfWidth(z) + u * bermWidth(s, z)), y: bermAt(s, z, u) });
   /** Snow surface height beside the run at local (x, z) (berm or plain ground outside it). */
@@ -175,19 +201,19 @@ const build: LandmarkBuilder = (kit, site) => {
         kit.poly([pa, pb, pc], SNOW, UP);
         kit.poly([pa, pc, pd], SNOW, UP);
       }
-      // Where the berm edge stands above the run beside it (gap floor, run-out), close the step
-      // with an inward packed-snow face so the lawn never shows through.
-      const runTop = (z: number) => (z > C.kickerLipZ && z < C.landingStartZ ? F + RAIL_JAM_GAP_Y : Y(z));
+      // Close the inward face along the gap floor / run-out only where the berm rises softly above the run.
+      const runTop = (z: number) => (z > C.kickerLipZ && z < C.landingStartZ ? F(z) + RAIL_JAM_GAP_Y : Y(z));
       const e0 = bermY(s, z0, 0), e1 = bermY(s, z1, 0);
-      const r0 = runTop(z0 + (z0 === C.kickerLipZ + 0.02 ? 0 : 1e-3)), r1 = runTop(z1 - 1e-3);
-      if (e0.y > r0 + 0.01 || e1.y > r1 + 0.01) {
-        kit.poly([[e0.x, Math.min(r0, e0.y) - 0.05, z0], [e1.x, Math.min(r1, e1.y) - 0.05, z1], [e1.x, e1.y, z1], [e0.x, e0.y, z0]], SNOW_PACK, [-s, 0, 0]);
+      const r0 = runTop(z0 + 1e-3), r1 = runTop(z1 - 1e-3);
+      if (e0.y > r0 + 0.02 || e1.y > r1 + 0.02) {
+        kit.poly([[e0.x, Math.min(r0, e0.y) - 0.05, z0], [e1.x, Math.min(r1, e1.y) - 0.05, z1], [e1.x, e1.y, z1], [e0.x, e0.y, z0]], SNOW_PACK, [-s, 0.3, 0]);
       }
     }
   }
 
   // ------------------------------------------------------------ 3. SCAFFOLD DROP-IN TOWER
-  const deckY = F + C.dropInY;
+  const deckY = F(C.dropInZ) + C.dropInY;
+  const fTower = F(C.dropInZ);
   const tw = C.towerHalfWidth;
   const tz0 = C.towerBackZ, tz1 = C.deckFrontZ;
   kit.box([-tw, deckY - 0.28, tz0], [tw, deckY, tz1], PLYWOOD, { top: SNOW_PACK, skip: [] });
@@ -200,7 +226,7 @@ const build: LandmarkBuilder = (kit, site) => {
     kit.box([lx - 0.3, g(lx, lz) - 0.02, lz - 0.14], [lx + 0.3, g(lx, lz) + 0.06, lz + 0.14], TIMBER);
   }
   // Multi-tier ledgers + cross-bracing on all four faces.
-  for (let y = F + 1.0; y < deckY - 0.6; y += 2.05) {
+  for (let y = fTower + 1.0; y < deckY - 0.6; y += 2.05) {
     for (const lx of legXs) kit.beam([lx, y, tz0 + 0.15], [lx, y, tz1 - 0.15], 0.06, GALV);
     for (const lz of [tz0 + 0.15, tz1 - 0.15]) kit.beam([legXs[0]!, y, lz], [legXs[1]!, y, lz], 0.06, GALV);
     const y1 = Math.min(deckY - 0.4, y + 2.05);
@@ -231,8 +257,8 @@ const build: LandmarkBuilder = (kit, site) => {
   // Rear access ladder (rungs thin enough that they are never standable).
   for (const s of [-1, 1] as const) kit.beam([s * 0.28, g(s * 0.28, tz0 - 0.32) - 0.2, tz0 - 0.32], [s * 0.28, deckY + 1.1, tz0 - 0.32], 0.05, GALV);
   for (let y = g(0, tz0) + 0.3; y < deckY; y += 0.32) kit.beam([-0.28, y, tz0 - 0.32], [0.28, y, tz0 - 0.32], 0.03, GALV);
-  // Snow-piled hay bales & pads round the tower base (kept off the campus footpath).
-  for (const [bx, bz, rot] of [[-tw - 0.9, tz0 + 0.4, 0], [-tw - 0.9, tz0 + 1.9, 0], [tw + 0.9, tz0 + 0.4, 0], [tw + 0.9, tz0 + 1.9, 0], [-1.8, tz0 - 1.2, 1], [1.8, tz0 - 1.2, 1]] as const) {
+  // Snow-piled hay bales & pads round the tower base.
+  for (const [bx, bz, rot] of [[-tw - 0.9, tz0 + 0.4, 0], [-tw - 0.9, tz0 + 1.9, 0], [tw + 0.9, tz0 + 0.4, 0], [tw + 0.9, tz0 + 1.9, 0], [-1.8, tz0 - 1.1, 1], [1.8, tz0 - 1.1, 1]] as const) {
     const gy = g(bx, bz);
     const [hx, hz] = rot ? [0.75, 0.45] : [0.45, 0.75];
     kit.box([bx - hx, gy - 0.3, bz - hz], [bx + hx, gy + 0.62, bz + hz], HAY, { top: SNOW });
@@ -265,14 +291,14 @@ const build: LandmarkBuilder = (kit, site) => {
   }
   kit.beam([-inLegX, Y(tz1) - 0.5, tz1 - 0.15], [-inLegX, Y(inLegZs[0]!) - 0.5, inLegZs[0]!], 0.06, GALV);
   kit.beam([inLegX, Y(tz1) - 0.5, tz1 - 0.15], [inLegX, Y(inLegZs[0]!) - 0.5, inLegZs[0]!], 0.06, GALV);
-  // UMSBC banner hung along the east in-run scaffold over the footpath crossing.
+  // UMSBC banners hung along both sides of the in-run scaffold.
   kit.decal('umsbcBanner', [inLegX + 0.06, Y(-23.6) - 1.3, -23.6], [1, 0, 0], 4.6, 0.55);
   kit.decal('umsbcBanner', [-inLegX - 0.06, Y(-23.6) - 1.3, -23.6], [-1, 0, 0], 4.6, 0.55);
-  // Riders only reach the run via the organizer: the lower in-run, trough and kicker are fenced off.
+  // Riders only reach the run via the organizer: the lower in-run, trough and kicker are closed off.
   kit.solidBox(-halfWidth(-12) - 0.35, scaffoldEnd, halfWidth(-12) + 0.35, C.kickerLipZ + 0.45);
 
   // ------------------------------------------------------------ 5. THE RAIL
-  const railTop = (z: number) => F + (railJamRailY(z) ?? C.railFlatY);
+  const railTop = (z: number) => F(z) + (railJamRailY(z) ?? C.railFlatY);
   const ra: V3 = [0, railTop(C.railStartZ), C.railStartZ];
   const rb: V3 = [0, railTop(C.railBendZ), C.railBendZ];
   const rc: V3 = [0, railTop(C.railEndZ), C.railEndZ];
@@ -292,7 +318,7 @@ const build: LandmarkBuilder = (kit, site) => {
   }
 
   // ------------------------------------------------------------ 6. TRUSS + BANNER FINISH ARCH
-  const az = C.archZ, ay = F + RAIL_JAM_RUNOUT_Y;
+  const az = C.archZ, ay = F(az) + RAIL_JAM_RUNOUT_Y;
   const truss = (a: V3, b: V3, size: number) => {
     const d: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const len = Math.hypot(...d);
@@ -330,28 +356,7 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.decal('umassRailJamBanner', [0, hy - 0.2, az + 0.03], [0, 0, 1], 9.2, 1.5);
   kit.decal('umassRailJamBanner', [0, hy - 0.2, az - 0.03], [0, 0, -1], 9.2, 1.5);
 
-  // ------------------------------------------------------------ 7. EVENT DRESSING
-  // Orange mesh snow fencing on stakes, both sides of the hill (on the berms) and round the corral.
-  const fenceLine = (pts: [number, number, number][]) => {
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const [x0, y0, z0] = pts[i]!, [x1, y1, z1] = pts[i + 1]!;
-      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, cy = Math.min(y0, y1);
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      const nx = (z1 - z0) / len, nz = -(x1 - x0) / len;
-      for (const n of [1, -1]) kit.decal('snowFence', [cx, cy + 0.58, cz], [n * nx, 0, n * nz], len, 1.0);
-    }
-    for (const [x, y, z] of pts) kit.beam([x, y - 0.35, z], [x, y + 1.2, z], 0.045, DARK);
-  };
-  for (const s of [-1, 1] as const) {
-    const pts: [number, number, number][] = [];
-    for (let z = -16.5; z <= 21.5; z += 2.5) {
-      const x = s * (halfWidth(z) + 1.4);
-      pts.push([x, snowSideY(x, z) - 0.04, z]);
-    }
-    fenceLine(pts);
-    fenceLine([[s * 7.4, ay, 22.4], [s * 7.4, ay, 26.0], [s * 7.4, ay, 29.6], [s * 7.4, ay, C.corralEndZ - 0.3]]);
-  }
-
+  // ------------------------------------------------------------ 7. EVENT DRESSING (open snow sides, zero orange fence)
   // Portable stadium work-light towers aimed at the kicker, landing and rail.
   const lightTower = (x: number, z: number, aim: number) => {
     const gy = snowSideY(x, z);
@@ -369,26 +374,27 @@ const build: LandmarkBuilder = (kit, site) => {
     });
   };
   lightTower(-14.6, -7.5, Math.PI / 2 + 0.35);
-  lightTower(10.2, 1.0, -Math.PI / 2 - 0.15);
+  lightTower(14.2, 1.0, -Math.PI / 2 - 0.15);
   lightTower(-14.8, 16.5, Math.PI / 2 - 0.25);
-  lightTower(9.9, -14.5, -Math.PI / 2 + 0.45);
+  lightTower(13.8, -14.5, -Math.PI / 2 + 0.45);
 
   // Student DJ booth: folding table, laptop + mixer, stacked PA speakers on tripods.
   {
-    const dx = -6.2, dz = 24.6, ty = ay + 0.76;
+    const dx = -6.2, dz = 24.6, dy = F(dz) + RAIL_JAM_RUNOUT_Y, ty = dy + 0.76;
     kit.box([dx - 0.4, ty - 0.04, dz - 0.95], [dx + 0.4, ty, dz + 0.95], { surface: 'plain', color: 0xe9e7e2 });
-    for (const [lx, lz] of [[-0.35, -0.9], [0.35, -0.9], [-0.35, 0.9], [0.35, 0.9]] as const) kit.beam([dx + lx, ay, dz + lz], [dx + lx, ty - 0.04, dz + lz], 0.03, DARK);
+    for (const [lx, lz] of [[-0.35, -0.9], [0.35, -0.9], [-0.35, 0.9], [0.35, 0.9]] as const) kit.beam([dx + lx, dy, dz + lz], [dx + lx, ty - 0.04, dz + lz], 0.03, DARK);
     kit.box([dx - 0.22, ty, dz - 0.55], [dx + 0.18, ty + 0.06, dz - 0.05], DARK); // mixer
     kit.box([dx - 0.15, ty, dz + 0.1], [dx + 0.15, ty + 0.02, dz + 0.5], { surface: 'plain', color: 0xb8bcc2 });
     kit.poly([[dx - 0.15, ty + 0.02, dz + 0.1], [dx - 0.15, ty + 0.02, dz + 0.5], [dx - 0.3, ty + 0.27, dz + 0.5], [dx - 0.3, ty + 0.27, dz + 0.1]], SCREEN, [1, 0.5, 0]);
     for (const sz of [dz - 2.2, dz + 2.1]) {
-      for (const [lx, lz] of [[0.45, 0], [-0.25, 0.4], [-0.25, -0.4]] as const) kit.beam([dx + lx, ay, sz + lz], [dx, ay + 1.1, sz], 0.035, DARK);
-      kit.beam([dx, ay + 1.0, sz], [dx, ay + 1.75, sz], 0.045, DARK);
-      kit.box([dx - 0.28, ay + 1.75, sz - 0.24], [dx + 0.28, ay + 2.55, sz + 0.24], DARK);
-      kit.box([dx - 0.24, ay + 2.55, sz - 0.2], [dx + 0.24, ay + 3.05, sz + 0.2], DARK);
-      kit.box([dx + 0.28, ay + 1.95, sz - 0.12], [dx + 0.29, ay + 2.2, sz + 0.12], { surface: 'plain', color: 0x4a4e55 });
+      const sy = F(sz) + RAIL_JAM_RUNOUT_Y;
+      for (const [lx, lz] of [[0.45, 0], [-0.25, 0.4], [-0.25, -0.4]] as const) kit.beam([dx + lx, sy, sz + lz], [dx, sy + 1.1, sz], 0.035, DARK);
+      kit.beam([dx, sy + 1.0, sz], [dx, sy + 1.75, sz], 0.045, DARK);
+      kit.box([dx - 0.28, sy + 1.75, sz - 0.24], [dx + 0.28, sy + 2.55, sz + 0.24], DARK);
+      kit.box([dx - 0.24, sy + 2.55, sz - 0.2], [dx + 0.24, sy + 3.05, sz + 0.2], DARK);
+      kit.box([dx + 0.28, sy + 1.95, sz - 0.12], [dx + 0.29, sy + 2.2, sz + 0.12], { surface: 'plain', color: 0x4a4e55 });
     }
-    kit.box([dx - 0.3, ay, dz + 1.05], [dx + 0.3, ay + 0.42, dz + 1.5], { surface: 'plain', color: 0x2c5a8a }); // gear crate
+    kit.box([dx - 0.3, dy, dz + 1.05], [dx + 0.3, dy + 0.42, dz + 1.5], { surface: 'plain', color: 0x2c5a8a }); // gear crate
   }
 
   // UMSBC feather flags.

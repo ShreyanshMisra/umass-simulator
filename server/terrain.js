@@ -30,7 +30,7 @@ const decks = Object.values(OVERLOOKS).map(deck => ({
 // Southwest Beach UMass Rail Jam: 9.2 m scaffold drop-in + big-air apex over the gap.
 // Must cover RAIL_JAM_BOUNDS from src/player/rail-jam-course.ts (checked in presence tests).
 export const VERTICAL_PARK_ZONES = [
-  { id: 'southwest-rail-jam', xMin: -356, xMax: -322, zMin: 611, zMax: 687, maxAboveGround: 24 },
+  { id: 'southwest-rail-jam', xMin: -392, xMax: -321, zMin: 633, zMax: 663, maxAboveGround: 24 },
 ];
 
 export function isValidPose(x, y, z) {

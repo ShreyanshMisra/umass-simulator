@@ -325,6 +325,8 @@ export function createController(
     skateAirSource = 'ground';
     skatePushAmount = 0;
     skateDropClock = 0;
+    skateAirTurnRemaining = 0;
+    prevSkateGrade = 0;
     grindCooldown = 0;
     audio.setSkateRoll(undefined);
     audio.setSkateGrind(undefined);
@@ -377,7 +379,7 @@ export function createController(
   }
   function toggleView() {
     first = !first;
-    avatar.model.visible = !first && !state.ridingBus;
+    avatar.model.visible = (!first || railJam.active) && !state.ridingBus;
   }
   function reset() {
     keys.clear();
@@ -464,8 +466,8 @@ export function createController(
     if (state.ridingBus) {
       state.ridingBus = false;
       touch.setRidingBus(false);
-      avatar.model.visible = !first;
     }
+    avatar.model.visible = !first && !state.ridingBus;
     state.seated = false;
     clearSkateState();
     state.mode = 'walk';
@@ -583,7 +585,11 @@ export function createController(
       groundY = step.y - step.airHeight;
       hopY = step.airHeight;
       airPitch = step.airPitch;
-      Object.assign(state.velocity, { x: 0, y: step.vy, z: step.speed });
+      Object.assign(state.velocity, {
+        x: Math.sin(step.heading) * step.speed,
+        y: step.vy,
+        z: -Math.cos(step.heading) * step.speed,
+      });
       if (step.grinding) {
         trail.emitGrindSparks(dt, step.x, step.y, step.z, step.heading, step.speed);
         audio.setSkateGrind(step.speed);
@@ -640,11 +646,13 @@ export function createController(
         audio.playRailJamFinish();
         const standSpot = railJam.finishStandSpot(ground);
         pos.set(standSpot.x, standSpot.y, standSpot.z);
+        follow.set(standSpot.x, standSpot.y, standSpot.z);
         Object.assign(state.position, { x: standSpot.x, y: standSpot.y, z: standSpot.z });
         groundY = standSpot.y;
         hopY = hopVy = speed = 0;
         Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
         state.heading = yaw = standSpot.yaw;
+        avatar.model.visible = !first && !state.ridingBus;
         railJamWasAir = false;
         onRailJamFinishCb?.(step.summaryToast ?? 'STOMPED IT!');
       }
@@ -762,15 +770,15 @@ export function createController(
         } else {
           reverseHold = 0;
           // On ramps/transitions gravity rolls a stalled rider back down fakie (so pumping a
-          // mini-ramp works); on flat ground a backward roll just bleeds off.
-          const onSlope = !airHopping && Math.abs(grade) > 0.12;
+          // mini-ramp works); on ordinary campus hills/flat ground a rider stays forward.
+          const onSlope = !airHopping && Math.abs(rampGrade) > 0.25;
+          const push = !frozen && forward > 0 ? forward * (sprinting ? 0.84 : 0.68) : 0;
           if (speed < 0) {
             speed = onSlope
-              ? MathUtils.clamp(speed + (-11.0 * grade + 0.16 + 0.014 * speed * speed) * dt, -SKATE_MAX_SPEED, SKATE_MAX_SPEED)
+              ? MathUtils.clamp(speed + (-11.0 * MathUtils.clamp(rampGrade, -1.0, 1.0) + 0.16 + 0.014 * speed * speed + push * 4.5) * dt, -SKATE_MAX_SPEED, SKATE_MAX_SPEED)
               // Fakie off a ramp keeps rolling across the flat bottom; a slow manual reverse stops quickly.
               : Math.min(0, speed + (speed < SKATE_REVERSE_MAX - 0.3 ? 0.45 + 0.014 * speed * speed : 5.5) * dt);
           } else {
-            const push = !frozen && forward > 0 ? forward * (sprinting ? 0.84 : 0.68) : 0;
             const acceleration = airHopping
               ? -0.008 * speed * speed
               : skateAcceleration(speed, grade, push, frozen ? 1 : 0, skatePushPhase);
@@ -1267,11 +1275,12 @@ export function createController(
     get snowRig(): RailJamEquipment | undefined { return railJam.active ? railJam.currentEquipment : undefined; },
     get railJamActive() { return railJam.active; },
     startRailJam(equipment: RailJamEquipment, onFinish?: (summary: string) => void) {
-      if (bikeRaceActive || state.ridingBus) return;
+      if (frozen || bikeRaceActive || state.ridingBus) return;
       if (state.seated) stand();
       clearSkateState();
       state.mode = 'walk';
       state.hasFootball = state.hasBasketball = state.hasLobster = false;
+      avatar.model.visible = true;
       onRailJamFinishCb = onFinish;
       railJamWasAir = false;
       railJam.start(equipment, ground);
@@ -1291,6 +1300,7 @@ export function createController(
       audio.setSnowCarve(undefined);
       const standSpot = railJam.finishStandSpot(ground);
       teleport(standSpot.x, standSpot.z, standSpot.yaw);
+      avatar.model.visible = !first && !state.ridingBus;
     },
     setBikeRaceActive(active: boolean) {
       bikeRaceActive = active;

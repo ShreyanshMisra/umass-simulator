@@ -678,7 +678,7 @@ const decalPainters: Record<Decal, (ctx: Ctx, w: number, h: number) => void> = {
     for (const x of [14, w - 14]) for (const y of [6, h - 6]) { c.beginPath(); c.arc(x, y, 3, 0, Math.PI * 2); c.fill(); }
     c.save(); c.translate(0, 14);
     lettering(c, 'UMASS RAIL JAM', w, 62, 'bold $px Impact, "Arial Black", sans-serif', '#ffffff', { tracking: 4, stroke: '#1d2a4a' });
-    c.translate(0, 56);
+    c.translate(w * 0.1, 56);
     lettering(c, 'UMASS SKI & BOARD CLUB · UMSBC', w * 0.8, 22, 'bold $px Verdana, sans-serif', '#e8ebf0', { tracking: 2 });
     c.restore();
   },
@@ -686,7 +686,9 @@ const decalPainters: Record<Decal, (ctx: Ctx, w: number, h: number) => void> = {
     c.fillStyle = '#1d2a4a'; c.fillRect(0, 0, w, h);
     c.fillStyle = '#881c1c'; c.fillRect(0, 0, 54, h); c.fillRect(w - 54, 0, 54, h);
     c.fillStyle = '#c9ced6'; c.fillRect(0, h - 5, w, 5);
+    c.save(); c.translate(60, 3);
     lettering(c, 'UMASS SKI & BOARD CLUB', w - 120, h - 6, 'bold $px Impact, "Arial Black", sans-serif', '#ffffff', { tracking: 2 });
+    c.restore();
     c.save(); c.translate(0, 0);
     lettering(c, 'UMSBC', 54, h, 'bold $px Impact, sans-serif', '#ffffff');
     c.translate(w - 54, 0);

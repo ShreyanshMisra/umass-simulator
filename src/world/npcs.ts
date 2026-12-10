@@ -591,7 +591,7 @@ export function createNpcSystem(
   if (railJam) {
     // Stands on the finish-corral snow beside the arch, outside the rider's lane.
     const [rx, rz] = railJamToWorld(RAIL_JAM_COURSE.npcX, RAIL_JAM_COURSE.npcZ);
-    const ry = Math.max(ground(rx, rz), railJamFloorY(ground) + RAIL_JAM_RUNOUT_Y);
+    const ry = Math.max(ground(rx, rz), railJamFloorY(ground, RAIL_JAM_COURSE.npcZ) + RAIL_JAM_RUNOUT_Y);
     const npcYaw = RAIL_JAM_COURSE.npcYaw + RAIL_JAM_COURSE.yaw;
     const coach = createRailJamNpc(material);
     coach.root.position.set(rx, ry, rz);

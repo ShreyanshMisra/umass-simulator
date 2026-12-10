@@ -322,6 +322,131 @@ test('every enclosed landmark entrance can be walked into and back out on the ba
   assert.deepEqual(failures, []);
 });
 
+test('Durfee Conservatory: walk in through the porch doors, down the path to the pool, and back out', async () => {
+  const { SpatialHash } = await import('../src/player/collision');
+  const physics = await physicsPromise;
+  const base = new SpatialHash(buildings.map(b => b.polygon));
+  const durfee = zones.landmarks.find(a => a.id === 'durfee-conservatory')!;
+  const deckY = ground(durfee.x, durfee.z) + 0.6;
+  let [x, z] = toWorld(durfee, [0.28, 11]);
+  let y = ground(x, z);
+  // Garden walk, porch threshold, palm house path just short of the pool, then out again.
+  for (const [lx, lz, inside] of [[0.28, 7.4, true], [0.28, 2.0, true], [0.28, 11, false]] as const) {
+    const [tx, tz] = toWorld(durfee, [lx, lz]);
+    const dx = (tx - x) / 80, dz = (tz - z) / 80;
+    for (let i = 0; i < 80; i++) {
+      y = physics.sampleFloor(x, z, y, 0, ground(x, z)).y;
+      [x, z] = physics.move(x, z, y, dx, dz, 0.45, base);
+    }
+    assert.ok(Math.hypot(tx - x, tz - z) < 0.1, `reached ${lx},${lz} (stopped ${Math.hypot(tx - x, tz - z).toFixed(2)} m short)`);
+    y = physics.sampleFloor(x, z, y, 0, ground(x, z)).y;
+    if (inside) assert.ok(y > deckY, `standing on the conservatory deck at ${lx},${lz}`);
+  }
+  // The raised beds either side of the path are not a walkway.
+  [x, z] = toWorld(durfee, [0.28, 3.6]);
+  const [bx, bz] = toWorld(durfee, [-3.5, 3.6]);
+  for (let i = 0; i < 60; i++) {
+    y = physics.sampleFloor(x, z, y, 0, ground(x, z)).y;
+    [x, z] = physics.move(x, z, y, (bx - x) / (60 - i), (bz - z) / (60 - i), 0.45, base);
+  }
+  assert.ok(toLocal(durfee, [x, z])[0] > -1, 'stopped at the bed curb');
+});
+
+test('Durfee Conservatory: every raised bed, the lily pool rim and the fountain block the player from every open side', async () => {
+  const { SpatialHash } = await import('../src/player/collision');
+  const physics = await physicsPromise;
+  const base = new SpatialHash(buildings.map(b => b.polygon));
+  const durfee = zones.landmarks.find(a => a.id === 'durfee-conservatory')!;
+  const R = 0.45, PX = 0.28;
+  const [px, pz] = toWorld(durfee, [PX, 2.0]);
+  const deckY = physics.sampleFloor(px, pz, ground(px, pz) + 0.3, 0, ground(px, pz)).y;
+  /** Walk in a straight line between two local points; report where the player stopped and the highest foot height. */
+  const walk = (from: [number, number], to: [number, number], steps = 60) => {
+    let [x, z] = toWorld(durfee, from);
+    const [tx, tz] = toWorld(durfee, to);
+    let y = deckY, top = -Infinity;
+    for (let i = 0; i < steps; i++) {
+      y = physics.sampleFloor(x, z, y, 0, ground(x, z)).y;
+      top = Math.max(top, y);
+      [x, z] = physics.move(x, z, y, (tx - x) / (steps - i), (tz - z) / (steps - i), R, base);
+    }
+    top = Math.max(top, physics.sampleFloor(x, z, y, 0, ground(x, z)).y);
+    return { at: toLocal(durfee, [x, z]), climbed: top - deckY };
+  };
+  const failures: string[] = [];
+  // Raised beds (local x0, z0, x1, z1) and their open sides: the path, the cross aisles and the side aisles by the benches.
+  // The south and north ends of the outer beds sit against the knee wall and are not reachable.
+  type Side = 'west' | 'east' | 'north' | 'south';
+  const beds: [string, [number, number, number, number], Side[], number[]][] = [
+    ['south-west', [-6.3, 2.2, PX - 1.05, 5.25], ['east', 'north', 'west'], [0.2, 0.5, 0.8]],
+    ['south-east', [PX + 1.05, 2.2, 7.5, 5.25], ['west', 'north', 'east'], [0.2, 0.5, 0.8]],
+    ['middle-west', [-6.3, -1.95, -2.35, 1.1], ['east', 'north', 'south', 'west'], [0.2, 0.5, 0.8]],
+    ['middle-east', [2.9, -1.95, 7.5, 1.1], ['west', 'north', 'south', 'east'], [0.2, 0.5, 0.8]],
+    // The north beds' path sides are sampled clear of the big pot at the end of the path.
+    ['north-west', [-6.3, -5.35, PX - 1.05, -3.05], ['east', 'south', 'west'], [0.2, 0.5, 0.8]],
+    ['north-east', [PX + 1.05, -5.35, 7.5, -3.05], ['west', 'south', 'east'], [0.2, 0.5, 0.8]],
+  ];
+  const gap = 0.55;
+  for (const [name, [x0, z0, x1, z1], sides, fractions] of beds) {
+    for (const side of sides) {
+      const pathSide = (side === 'east' && x1 < PX) || (side === 'west' && x0 > PX);
+      const alongs = name.startsWith('north') && pathSide ? [-3.3, -3.6]
+        : fractions.map(f => side === 'west' || side === 'east' ? z0 + (z1 - z0) * f : x0 + (x1 - x0) * f);
+      for (const along of alongs) {
+        let from: [number, number], to: [number, number], outside: (p: [number, number]) => number;
+        if (side === 'west') { from = [x0 - gap, along]; to = [x0 + 1.6, along]; outside = p => x0 - p[0]; }
+        else if (side === 'east') { from = [x1 + gap, along]; to = [x1 - 1.6, along]; outside = p => p[0] - x1; }
+        else if (side === 'north') { from = [along, z0 - gap]; to = [along, z0 + 1.6]; outside = p => z0 - p[1]; }
+        else { from = [along, z1 + gap]; to = [along, z1 - 1.6]; outside = p => p[1] - z1; }
+        const { at, climbed } = walk(from, to);
+        // Stopped at the curb: not inside it, not on top of it, and not hung up short of it.
+        if (outside(at) < R - 0.05 || outside(at) > R + 0.1 || climbed > 0.1) {
+          failures.push(`${name} bed from the ${side} at ${along.toFixed(2)}: stopped ${outside(at).toFixed(2)} m out, climbed ${climbed.toFixed(2)} m`);
+        }
+      }
+    }
+  }
+  // The lily pool and the fountain in it, from the path, both cross aisles and the diagonals.
+  const pool: [number, number] = [PX, -0.42], RIM = 1.45;
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 4, start = RIM + 0.6;
+    const from: [number, number] = [pool[0] + start * Math.cos(a), pool[1] + start * Math.sin(a)];
+    const { at, climbed } = walk(from, pool);
+    const d = Math.hypot(at[0] - pool[0], at[1] - pool[1]);
+    // Kept off the rim (the player's centre never crosses its outer edge) and not hung up short of it.
+    if (d < RIM || d > RIM + R + 0.1 || climbed > 0.1) {
+      failures.push(`pool from ${(k * 45)} deg: stopped ${d.toFixed(2)} m from the fountain, climbed ${climbed.toFixed(2)} m`);
+    }
+  }
+  // The play-test route: up the path from the porch straight at the fountain.
+  const hit = walk([PX, 1.8], [PX, -0.4]);
+  if (hit.at[1] < pool[1] + RIM || hit.climbed > 0.1) {
+    failures.push(`path to the fountain: reached z ${hit.at[1].toFixed(2)}, climbed ${hit.climbed.toFixed(2)} m`);
+  }
+  assert.deepEqual(failures, []);
+});
+
+test('Durfee Conservatory: the cross aisles stay on the floor past the bed ends', async () => {
+  const { SpatialHash } = await import('../src/player/collision');
+  const physics = await physicsPromise;
+  const base = new SpatialHash(buildings.map(b => b.polygon));
+  const durfee = zones.landmarks.find(a => a.id === 'durfee-conservatory')!;
+  const [px, pz] = toWorld(durfee, [0.28, 2.0]);
+  const deckY = physics.sampleFloor(px, pz, ground(px, pz) + 0.3, 0, ground(px, pz)).y;
+  for (const [lz, x0, x1] of [[1.5, 0.28, -6.6], [1.5, 0.28, 7.9], [-2.5, 0.28, -6.6], [-2.5, 0.28, 7.9]] as const) {
+    let [x, z] = toWorld(durfee, [x0, lz]);
+    const [tx, tz] = toWorld(durfee, [x1, lz]);
+    let y = deckY, top = deckY;
+    for (let i = 0; i < 120; i++) {
+      y = physics.sampleFloor(x, z, y, 0, ground(x, z)).y;
+      top = Math.max(top, y);
+      [x, z] = physics.move(x, z, y, (tx - x) / (120 - i), (tz - z) / (120 - i), 0.45, base);
+    }
+    assert.ok(top - deckY < 0.1, `cross aisle at z ${lz} toward x ${x1}: climbed ${(top - deckY).toFixed(2)} m`);
+    assert.ok(Math.hypot(tx - x, tz - z) < 0.6, `cross aisle at z ${lz} reaches x ${x1} (stopped ${Math.hypot(tx - x, tz - z).toFixed(2)} m short)`);
+  }
+});
+
 test('walk, bike, and skate traverse plazas, stairs, hills, restored rails, racks, and zones cleanly', async (t) => {
   const physics = await physicsPromise;
   const { player, keyboard } = makePlayer(t, physics);

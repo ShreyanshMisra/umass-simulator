@@ -50,6 +50,7 @@ export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkB
   'south-college': () => import('./south-college'),
   'whitmore': () => import('./whitmore'),
   'goodell-hall': () => import('./goodell-hall'),
+  'durfee-conservatory': () => import('./durfee-conservatory'),
   'thompson-hall': () => import('./thompson-hall'),
   'herter-hall': () => import('./herter-hall'),
   'design-building': () => import('./design-building'),

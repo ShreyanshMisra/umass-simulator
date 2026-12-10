@@ -14,6 +14,10 @@ export interface AudioSystem {
   playSkateOllie(): void;
   playSkateFlip(): void;
   playSkateLand(): void;
+  playComboBank(multiplier: number, isNewBest?: boolean): void;
+  playParachuteOpen(): void;
+  playParachuteLand(): void;
+  setParachuteWind(speed: number | undefined): void;
   playRailJamFinish(): void;
   playGrabBeer(): void;
   playBottlePop(): void;
@@ -72,6 +76,7 @@ function makeAmbience(context: AudioContext) {
   const fire = layer(embers, 4200).gain;
   const skateRoll = layer(pink, 380, 'bandpass', 0.9);
   const skateGrind = layer(embers, 2200, 'bandpass', 2.8);
+  const parachuteWind = layer(pink, 640, 'bandpass', 0.65);
   const engine = context.createOscillator();
   const engineGain = context.createGain();
   engine.type = 'triangle';
@@ -79,7 +84,7 @@ function makeAmbience(context: AudioContext) {
   engineGain.gain.value = 0;
   engine.connect(engineGain).connect(master);
   engine.start();
-  return { master, wind, fire, skateRoll, skateGrind, pink, engine, engineGain };
+  return { master, wind, fire, skateRoll, skateGrind, parachuteWind, pink, engine, engineGain };
 }
 
 export function createSoundscape(): AudioSystem {
@@ -90,6 +95,7 @@ export function createSoundscape(): AudioSystem {
   let busSpeed: number | undefined;
   let rollSpeed: number | undefined;
   let grindSpeed: number | undefined;
+  let chuteWindSpeed: number | undefined;
 
   function update(groundElevation: number, nearestFireDistance: number) {
     const hill = Math.min(1, Math.max(0, (groundElevation - 22) / 46));
@@ -238,6 +244,40 @@ export function createSoundscape(): AudioSystem {
       effect(true, 1450, 260, 0.23, 0.042);
       effect(true, 1220, 220, 0.19, 0.045, 0.024);
       effect(false, 160, 72, 0.15, 0.04);
+    },
+    playComboBank(multiplier: number, isNewBest = false) {
+      if (multiplier < 2 && !isNewBest) return;
+      effect(false, 523.25, 523.25, 0.07, 0.12);
+      effect(false, 659.25, 659.25, 0.075, 0.14, 0.065);
+      if (multiplier >= 3 || isNewBest) {
+        effect(false, 783.99, 783.99, 0.085, 0.19, 0.13);
+      }
+      if (isNewBest) {
+        effect(false, 1046.5, 1046.5, 0.07, 0.24, 0.20);
+      }
+    },
+    playParachuteOpen() {
+      effect(true, 480, 1450, 0.24, 0.26);
+      effect(false, 180, 92, 0.20, 0.14, 0.05);
+      effect(true, 2600, 900, 0.18, 0.18, 0.06);
+    },
+    playParachuteLand() {
+      effect(true, 880, 160, 0.26, 0.14);
+      effect(false, 125, 55, 0.22, 0.11);
+    },
+    setParachuteWind(speed: number | undefined) {
+      const quant = speed === undefined ? undefined : Math.round(speed * 2) / 2;
+      if (chuteWindSpeed === quant) return;
+      chuteWindSpeed = quant;
+      if (context && ambience) {
+        const now = context.currentTime;
+        if (quant === undefined) {
+          ambience.parachuteWind.gain.gain.setTargetAtTime(0, now, 0.12);
+        } else {
+          ambience.parachuteWind.gain.gain.setTargetAtTime(Math.min(0.22, 0.05 + quant * 0.011), now, 0.12);
+          ambience.parachuteWind.filter.frequency.setTargetAtTime(420 + quant * 44, now, 0.12);
+        }
+      }
     },
     playGrabBeer() {
       effect(false, 940, 1560, 0.09, 0.04);

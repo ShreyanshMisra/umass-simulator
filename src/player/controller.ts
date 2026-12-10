@@ -15,6 +15,13 @@ import { bikeAcceleration } from './bike-physics';
 import { saveRidePreference, type RideType } from './ride-preference';
 import { RailJamRun, type RailJamEquipment } from './rail-jam';
 import {
+  ParachuteGlide,
+  PARACHUTE_CRUISE_SPEED,
+  PARACHUTE_DIVE_SPEED,
+  PARACHUTE_FLARE_SPEED,
+} from './parachute';
+import { TrickComboTracker } from './trick-combo';
+import {
   SKATE_FLIP_DURATION,
   SKATE_GRAVITY,
   SKATE_MAX_SPEED,
@@ -190,8 +197,19 @@ export function createController(
   const railJam = new RailJamRun();
   let railJamWasAir = false;
   let onRailJamFinishCb: ((summary: string) => void) | undefined;
+  const parachute = new ParachuteGlide();
+  let parachutePlayedOpen = false;
+  let parachuteFlareQueued = false;
+  let parachuteGlideInfo = { heightM: 0, distanceM: 0 };
+  let onParachuteLandCb: ((distanceM: number) => void) | undefined;
+  const trickCombo = new TrickComboTracker(undefined, (mult, _total, isNewBest) => {
+    audio.playComboBank(mult, isNewBest);
+  });
   let lastTrickCallout: { text: string; id: number } | undefined;
-  const emitTrick = (text: string) => { lastTrickCallout = { text, id: ++trickSeq }; };
+  const emitTrick = (text: string) => {
+    lastTrickCallout = { text, id: ++trickSeq };
+    trickCombo.recordTrick(text);
+  };
   state.heading = yaw;
   const touch = createTouchControls(canvas, {
     inputPaused,
@@ -221,6 +239,11 @@ export function createController(
   function hop() {
     if (state.seated) { stand(); return; }
     if (frozen || state.ridingBus) return;
+    if (parachute.active) {
+      parachuteFlareQueued = true;
+      onHop?.();
+      return;
+    }
     if (railJam.active) {
       const trick = railJam.triggerJump();
       if (trick) {
@@ -244,6 +267,7 @@ export function createController(
         skateFlipClock = 0;
         airJumps = 1;
         if (wasWallride) emitTrick('WALLIE!');
+        else emitTrick('OLLIE!');
         onHop?.();
         return;
       }
@@ -282,6 +306,7 @@ export function createController(
         airJumps = 1;
         audio.setSkateRoll(undefined);
         audio.playSkateOllie();
+        emitTrick('OLLIE!');
         onHop?.();
       } else if (skateAirSource === 'ollie' && hopY > 0.04) {
         skateAirSource = 'flipped';
@@ -332,7 +357,7 @@ export function createController(
     audio.setSkateGrind(undefined);
   }
   function canMountRide(ride: RideType) {
-    return !frozen && !railJam.active && !state.ridingBus && !state.swimming && !state.onPondIce &&
+    return !frozen && !railJam.active && !parachute.active && !state.ridingBus && !state.swimming && !state.onPondIce &&
       !state.onBasketballCourt && !state.onFootballField &&
       !(bikeRaceActive && ride === 'skate');
   }
@@ -346,7 +371,7 @@ export function createController(
     reverseHold = 0;
   }
   function toggleBike() {
-    if (frozen || railJam.active || state.ridingBus) return;
+    if (frozen || railJam.active || parachute.active || state.ridingBus) return;
     if (state.seated) stand();
     if (state.mode === 'walk') {
       const targetRide: RideType = bikeRaceActive ? 'bike' : state.ridePreference;
@@ -379,7 +404,7 @@ export function createController(
   }
   function toggleView() {
     first = !first;
-    avatar.model.visible = (!first || railJam.active) && !state.ridingBus;
+    avatar.model.visible = (!first || railJam.active || parachute.active) && !state.ridingBus;
   }
   function reset() {
     keys.clear();
@@ -461,7 +486,13 @@ export function createController(
   /** Drop the player on foot at (x, z), facing `heading`, with the camera snapped behind. */
   function teleport(x: number, z: number, heading: number, initialPitch = DEFAULT_PITCH, overlook?: OverlookDeck) {
     railJam.cancel();
+    parachute.cancel();
+    state.parachuting = false;
+    parachutePlayedOpen = false;
+    parachuteFlareQueued = false;
+    trickCombo.cancel();
     audio.setSnowCarve(undefined);
+    audio.setParachuteWind(undefined);
     seatApproach = undefined;
     if (state.ridingBus) {
       state.ridingBus = false;
@@ -576,6 +607,7 @@ export function createController(
     if (railJam.active) {
       const step = railJam.step(dt);
       if (step.trickText) emitTrick(step.trickText);
+      trickCombo.step(dt, { airborne: step.airHeight > 0.05 && !step.grinding, grinding: step.grinding });
       if (railJamWasAir && step.phase === 'landing') audio.playSkateLand();
       railJamWasAir = step.phase === 'big-air';
       pos.set(step.x, step.y, step.z);
@@ -640,6 +672,7 @@ export function createController(
       camera.position.copy(target);
       camera.lookAt(look);
       if (step.finishedJustNow) {
+        trickCombo.bank();
         trail.emitArchConfetti(step.x, step.y + 0.5, step.z);
         audio.setSkateGrind(undefined);
         audio.setSnowCarve(undefined);
@@ -655,6 +688,175 @@ export function createController(
         avatar.model.visible = !first && !state.ridingBus;
         railJamWasAir = false;
         onRailJamFinishCb?.(step.summaryToast ?? 'STOMPED IT!');
+      }
+      return;
+    }
+    if (parachute.active) {
+      const [touchX, touchY] = touch.axes;
+      const rawForward = frozen ? 0 : MathUtils.clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + touchY, -1, 1);
+      const rawSide = frozen ? 0 : MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + touchX, -1, 1);
+      const flareRelease = parachuteFlareQueued;
+      parachuteFlareQueued = false;
+      const step = parachute.step(
+        dt,
+        {
+          forward: rawForward,
+          side: rawSide,
+          flareRelease,
+          brakeHeld: keys.has('Space'),
+        },
+        (px, py, pz) => {
+          const tg = ground(px, pz);
+          const floor = landmarkPhysics ? landmarkPhysics.sampleFloor(px, pz, Math.min(py, tg + 28), 0, tg) : { y: tg, elevated: false };
+          const waterY = floor.elevated ? undefined : waterLevelAt(px, pz);
+          if (waterY !== undefined && waterY - floor.y > 0.02) {
+            return (winterSnow || state.character === 'makar') ? Math.max(floor.y, waterY) : waterY - 0.35;
+          }
+          return floor.y;
+        },
+        (px, py, pz, dx, dz) => {
+          let nx = MathUtils.clamp(px + dx, m.xMin + 0.6, maxX - 0.6);
+          let nz = MathUtils.clamp(pz + dz, m.zMin + 0.6, maxZ - 0.6);
+          const rdx = nx - px;
+          const rdz = nz - pz;
+          if (landmarkPhysics) {
+            const wallHit = landmarkPhysics.hitWalls(px, pz, py + 0.15, py + 1.75, rdx, rdz, 0.45);
+            if (wallHit.t < 1) {
+              nx = px + rdx * wallHit.t;
+              nz = pz + rdz * wallHit.t;
+            }
+          }
+          if (py < ground(nx, nz) + 6 && !baseObstacles.canStand(nx, nz, 0.45)) {
+            [nx, nz] = baseObstacles.move(px, pz, nx - px, nz - pz, 0.45);
+          }
+          return [nx, nz];
+        },
+      );
+      if (step.phase === 'gliding' && !parachutePlayedOpen) {
+        parachutePlayedOpen = true;
+        audio.playParachuteOpen();
+      }
+      parachuteGlideInfo = {
+        heightM: Math.round(step.heightAboveGround),
+        distanceM: Math.round(step.distanceM),
+      };
+      pos.set(step.x, step.y, step.z);
+      Object.assign(state.position, { x: step.x, y: step.y, z: step.z });
+      state.heading = step.heading;
+      speed = step.speed;
+      Object.assign(state.velocity, {
+        x: Math.sin(step.heading) * step.speed,
+        y: step.vy,
+        z: -Math.cos(step.heading) * step.speed,
+      });
+      audio.setParachuteWind(step.active ? step.speed : undefined);
+      const wide = portrait || camera.aspect < 0.85;
+      const openScale = step.canopyOpen;
+      const chutePitch = step.phase === 'freefall'
+        ? -0.35
+        : MathUtils.clamp((step.speed - PARACHUTE_CRUISE_SPEED) / (PARACHUTE_DIVE_SPEED - PARACHUTE_FLARE_SPEED) * 0.28, -0.18, 0.22);
+      lean = MathUtils.damp(lean, step.bank, 8, dt);
+      avatar.model.position.copy(pos);
+      avatar.model.rotation.set(0, -step.heading, 0, 'YXZ');
+      avatar.animate({
+        character: state.character,
+        riding: false,
+        skating: false,
+        parachuting: true,
+        parachuteOpen: openScale,
+        parachuteBank: step.bank,
+        phase: (phase += dt * 3.5),
+        steer: rawSide,
+        lean,
+        strideAmp: 0,
+        sprinting: rawForward > 0.2,
+        airHeight: step.heightAboveGround,
+        airPitch: chutePitch,
+        landDip: 0,
+      });
+      trail.update(dt);
+      if (!touch.orbiting && clock - lastOrbitAt > 1.2) {
+        const yawDiff = Math.atan2(Math.sin(step.heading - yaw), Math.cos(step.heading - yaw));
+        yaw += yawDiff * (1 - Math.exp(-3.4 * dt));
+        pitch = MathUtils.damp(pitch, 0.28, 2.2, dt);
+      }
+      follow.x = MathUtils.damp(follow.x, step.x, 12, dt);
+      follow.z = MathUtils.damp(follow.z, step.z, 12, dt);
+      follow.y = MathUtils.damp(follow.y, step.y, 12, dt);
+      camera.fov = MathUtils.damp(camera.fov, (wide ? 78 : 66) + Math.min(8, Math.max(0, step.speed - 7) * 0.65), 4, dt);
+      camera.updateProjectionMatrix();
+      look.copy(follow);
+      look.y += step.phase === 'gliding' ? 2.1 : 1.35;
+      const boom = 6.8 * touch.boom;
+      const bx = -Math.sin(yaw) * boom * Math.cos(pitch);
+      const bz = Math.cos(yaw) * boom * Math.cos(pitch);
+      target.set(step.x + bx, look.y + 0.55 + boom * Math.sin(pitch), step.z + bz);
+      const camGround = sampleWalkable(target.x, target.z, ground(target.x, target.z), 0).y;
+      target.y = Math.max(target.y, camGround + 0.45);
+      camera.position.copy(target);
+      camera.lookAt(look);
+      if (step.landedJustNow) {
+        state.parachuting = false;
+        audio.setParachuteWind(undefined);
+        let lx = step.x;
+        let lz = step.z;
+        const sampled = sampleWalkable(lx, lz, ground(lx, lz), 0);
+        const waterY = sampled.elevated ? undefined : waterLevelAt(lx, lz);
+        const waterDepth = waterY !== undefined ? waterY - sampled.y : 0;
+        const inDeepWater = waterY !== undefined && waterDepth > 0.65 && !(winterSnow || state.character === 'makar');
+        const onIce = waterY !== undefined && (winterSnow || state.character === 'makar') && waterDepth > 0.02;
+        if (!inDeepWater && !onIce && !baseObstacles.canStand(lx, lz, 0.45)) {
+          const cleared = clearSpot(lx, lz, 24);
+          if (cleared) [lx, lz] = cleared;
+        }
+        const finalFloor = sampleWalkable(lx, lz, ground(lx, lz), 0);
+        const finalWater = finalFloor.elevated ? undefined : waterLevelAt(lx, lz);
+        const finalDepth = finalWater !== undefined ? finalWater - finalFloor.y : 0;
+        if (finalWater !== undefined && (winterSnow || state.character === 'makar') && finalDepth > 0.02) {
+          state.onPondIce = true;
+          state.swimming = false;
+          groundY = Math.max(finalFloor.y, finalWater);
+          audio.playParachuteLand();
+        } else if (finalWater !== undefined && finalDepth > 0.65) {
+          state.swimming = true;
+          state.onPondIce = false;
+          groundY = finalWater - 0.90;
+          audio.playWaterSplash();
+        } else {
+          state.swimming = false;
+          state.onPondIce = false;
+          groundY = finalFloor.y;
+          audio.playParachuteLand();
+        }
+        onElevatedDeck = finalFloor.elevated;
+        hopY = Math.max(0, step.y - groundY);
+        hopVy = hopY > 0.05 ? Math.max(-4.5, Math.min(0, step.vy)) : 0;
+        airJumps = 0;
+        landDip = hopY <= 0.05 ? 0.22 : 0;
+        speed = 0;
+        Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
+        pos.set(lx, groundY + hopY, lz);
+        Object.assign(state.position, { x: lx, y: pos.y, z: lz });
+        updateSportsZone(lx, lz);
+        avatar.model.visible = !first && !state.ridingBus;
+        avatar.animate({
+          character: state.character,
+          riding: false,
+          skating: false,
+          parachuting: false,
+          seated: false,
+          swimming: state.swimming,
+          onPondIce: state.onPondIce,
+          phase,
+          steer: 0,
+          lean: 0,
+          strideAmp: 0,
+          sprinting: false,
+          airHeight: hopY,
+          airPitch: 0,
+          landDip,
+        });
+        onParachuteLandCb?.(Math.round(step.distanceM));
       }
       return;
     }
@@ -893,6 +1095,7 @@ export function createController(
         hopY = 0;
         hopVy = 0;
         airJumps = 0;
+        if (skateFlipTrick) emitTrick(`${skateFlipTrick}!`);
         skateFlipTrick = undefined;
         skateFlipClock = 0;
         skateAirSource = 'ground';
@@ -959,6 +1162,7 @@ export function createController(
         }
       }
       if (state.mode !== 'walk' && (nextSwimming || nextPondIce || waterDepth > 0.35)) {
+        if (nextSwimming) trickCombo.cancel();
         dismountToWalk();
       }
       state.swimming = nextSwimming;
@@ -1130,6 +1334,8 @@ export function createController(
     if (state.puffsRemaining > 0 && avatar.sampleJointTip(smokeOrigin)) {
       trail.emitJointSmoke(dt, smokeOrigin.x, smokeOrigin.y, smokeOrigin.z);
     }
+    if (frozen) trickCombo.cancel();
+    else trickCombo.step(dt, { airborne: skate && hopY > 0.04 && !activeGrind, grinding: skate && Boolean(activeGrind) });
     trail.update(dt);
 
     // Gentle camera auto-follow behind moving player when not actively orbiting.
@@ -1240,6 +1446,14 @@ export function createController(
     /** Ignore movement input (a bike brakes to a stop), e.g. during a blackout. */
     setFrozen(value: boolean) {
       frozen = value;
+      if (value) {
+        trickCombo.cancel();
+        if (parachute.active) {
+          parachute.cancel();
+          state.parachuting = false;
+          audio.setParachuteWind(undefined);
+        }
+      }
     },
     /** Blackout lurch, 0 to 1. */
     setStagger(value: number) {
@@ -1257,7 +1471,7 @@ export function createController(
     randomizeBikeColor: avatar.randomizeBikeColor,
     toggleBike,
     mountSkateboard() {
-      if (railJam.active || bikeRaceActive || state.ridingBus) return;
+      if (railJam.active || parachute.active || bikeRaceActive || state.ridingBus) return;
       if (state.seated) stand();
       setRidePreference('skate');
       if (state.mode === 'walk' && canMountRide('skate')) {
@@ -1271,11 +1485,51 @@ export function createController(
     setRidePreference,
     swapRidePreference,
     get lastTrickCallout() { return lastTrickCallout; },
+    get trickCombo() { return trickCombo.snapshot; },
     get grinding() { return Boolean(activeGrind) || railJam.currentPhase === 'grind'; },
     get snowRig(): RailJamEquipment | undefined { return railJam.active ? railJam.currentEquipment : undefined; },
     get railJamActive() { return railJam.active; },
+    get parachuting() { return parachute.active; },
+    get parachuteGlideInfo() { return parachuteGlideInfo; },
+    startParachute(onLand?: (distanceM: number) => void) {
+      if (frozen || bikeRaceActive || state.ridingBus || railJam.active || parachute.active) return false;
+      if (state.seated) stand();
+      clearSkateState();
+      trickCombo.cancel();
+      state.mode = 'walk';
+      state.hasFootball = state.hasBasketball = state.hasLobster = false;
+      const clearTower = overlookDeck ? { cx: overlookDeck.x, cz: overlookDeck.z, minRadius: overlookDeck.radius + 8.0 } : undefined;
+      overlookDeck = undefined;
+      onElevatedDeck = false;
+      avatar.model.visible = true;
+      parachutePlayedOpen = false;
+      parachuteFlareQueued = false;
+      onParachuteLandCb = onLand;
+      const step = parachute.start(pos.x, pos.y, pos.z, state.heading, clearTower);
+      state.parachuting = true;
+      pos.set(step.x, step.y, step.z);
+      Object.assign(state.position, { x: step.x, y: step.y, z: step.z });
+      state.heading = yaw = step.heading;
+      speed = step.speed;
+      groundY = ground(step.x, step.z);
+      hopY = Math.max(0, step.y - groundY);
+      hopVy = 0;
+      parachuteGlideInfo = { heightM: Math.round(hopY), distanceM: 0 };
+      follow.set(step.x, step.y, step.z);
+      audio.setParachuteWind(step.speed);
+      return true;
+    },
+    cancelParachute() {
+      if (!parachute.active) return;
+      parachute.cancel();
+      state.parachuting = false;
+      parachutePlayedOpen = false;
+      parachuteFlareQueued = false;
+      audio.setParachuteWind(undefined);
+      avatar.model.visible = !first && !state.ridingBus;
+    },
     startRailJam(equipment: RailJamEquipment, onFinish?: (summary: string) => void) {
-      if (frozen || bikeRaceActive || state.ridingBus) return;
+      if (frozen || bikeRaceActive || state.ridingBus || parachute.active) return;
       if (state.seated) stand();
       clearSkateState();
       state.mode = 'walk';
@@ -1312,6 +1566,7 @@ export function createController(
       audio.setSkateRoll(undefined);
       audio.setSkateGrind(undefined);
       audio.setSnowCarve(undefined);
+      audio.setParachuteWind(undefined);
       events.abort();
       touch.dispose();
       avatar.dispose();

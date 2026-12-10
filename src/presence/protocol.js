@@ -16,6 +16,7 @@ export const ICE_BIT = 64;
 export const SKATE_BITS = BIKE_BIT | ICE_BIT;
 export const SNOW_BITS = BIKE_BIT | SWIM_BIT;
 export const SNOW_BOARD_BITS = BIKE_BIT | SWIM_BIT | ICE_BIT;
+export const PARACHUTE_BITS = SWIM_BIT | ICE_BIT;
 export const SKIN_IDS = /** @type {const} */ (['sam', 'minuteman', 'makar', 'cady', 'football', 'basketball']);
 export const skinIndex = flags => (flags >> 1) & 7;
 export const REACTION_HI_BIT = 128;

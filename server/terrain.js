@@ -21,6 +21,8 @@ export function terrainHeight(x, z) {
 
 // Poses are rounded to decimetres, including at the edge of a deck.
 const poseRounding = 0.1;
+const ducksSource = OVERLOOKS['du-bois-overlook'];
+const duBoisTopY = terrainHeight(ducksSource.x, ducksSource.z) + ducksSource.heightAboveTerrain;
 const decks = Object.values(OVERLOOKS).map(deck => ({
   ...deck,
   y: terrainHeight(deck.x, deck.z) + deck.heightAboveTerrain,
@@ -41,6 +43,10 @@ export function isValidPose(x, y, z) {
   // Allow jumps, buses, and local differences between raw terrain and walkable surfaces.
   if (y >= ground - 8 && y <= ground + 12) return true;
   if (VERTICAL_PARK_ZONES.some(zBox => x >= zBox.xMin && x <= zBox.xMax && z >= zBox.zMin && z <= zBox.zMax && y >= ground - 8 && y <= ground + zBox.maxAboveGround)) {
+    return true;
+  }
+  const distToDuBois = Math.hypot(x - ducksSource.x, z - ducksSource.z);
+  if (distToDuBois <= 560 && y >= ground - 8 && y <= Math.max(ground + 12, duBoisTopY - distToDuBois * 0.14 + 5)) {
     return true;
   }
   return decks.some(deck =>

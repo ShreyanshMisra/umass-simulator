@@ -35,6 +35,7 @@ import type { HeightmapMetadata, Point } from '../world/geodata';
 import { createAutumnLighting } from './lighting';
 import { HORIZON_FOG_UNIFORMS, TIME_LABELS, type TimeOfDay } from './horizon-fog';
 import { readDebugView } from './debug-views';
+import { createBuildPause } from './build-steps';
 import type { SelectableCharacterId } from '../player';
 import { createIntro, type CameraPose } from './intro';
 import { createPerfMonitor } from './perf';
@@ -194,7 +195,7 @@ export function createEngine(
     }, 'image/png');
   }
   function snapPostcard() {
-    if (!world) return;
+    if (!world || building) return;
     snapRequested = true;
     stats.recordPostcard();
     requestRender();
@@ -349,6 +350,8 @@ export function createEngine(
   // screen stays up until that frame is drawn. (compileAsync was measured too: its completion polling left the main
   // thread idle and booted slower, by ~0.6 s on warm desktop loads and ~0.15 s on an iPhone 13.)
   let shadersCompiled = false;
+  /** True while setTerrain is still building (it yields between phases): nothing is drawn until it is done. */
+  let building = false;
   let resolveFirstFrame!: () => void;
   const firstFrame = new Promise<void>(resolve => { resolveFirstFrame = resolve; });
   function precompileShaders() {
@@ -405,7 +408,7 @@ export function createEngine(
 
   function render() {
     frame = 0;
-    if (!world || !metadata) return;
+    if (!world || !metadata || building) return;
     if (debugView) {
       const ground = world.sampler.getTerrainHeight;
       const [px, ph, pz] = debugView.position, [lx, lh, lz] = debugView.look;
@@ -661,9 +664,16 @@ export function createEngine(
       world?.setLawnMaps(maps);
       requestRender();
     },
-    setTerrain(data: TerrainData) {
+    /**
+     * Builds the world. It yields to the browser between the big phases (same calls, same order), so the boot screen
+     * keeps painting instead of freezing for the whole build; nothing is drawn until it has finished. `onProgress`
+     * gets the finished share of the build (0.2, 0.4, ...) at each pause.
+     */
+    async setTerrain(data: TerrainData, onProgress?: (fraction: number) => void) {
       const { campus, surroundings, roadsPaths, buildings, zones } = data;
       if (world) throw new Error('Terrain already initialized.');
+      building = true;
+      const pause = createBuildPause(5, () => disposed, onProgress);
       metadata = campus.metadata;
       const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
       world = createTerrainSystem(campus.samples, metadata, roadsPaths, terrainCutouts(zones), {
@@ -672,12 +682,14 @@ export function createEngine(
         size: quality.profile.landCoverSize,
         anisotropy,
       });
+      if (!await pause()) return;
       ring = createSurroundings(surroundings.samples, surroundings.metadata, metadata, world.sampler);
       architecture = createBuildings(buildings, world.sampler.getTerrainHeight);
       landmarks = createLandmarks(zones, world.sampler.getTerrainHeight, architecture.material, () => {
         lighting.invalidateShadows();
         requestRender();
       }, anisotropy);
+      if (!await pause()) return;
       pond = createPond(data, world.sampler.getTerrainHeight);
       pond.setSurfaceQuality(quality.profile.surfaceDetail, quality.profile.reflections);
       world.setSurfaceDetail(quality.profile.surfaceDetail);
@@ -687,11 +699,13 @@ export function createEngine(
       props = createStreetProps(data, world.sampler.getTerrainHeight);
       signs = createSignboards(world.sampler.getTerrainHeight);
       const fireClearings = pond.fires.map(({ x, z }): Point => [x, z]);
+      if (!await pause()) return;
       foliage = createFoliage(data, world.sampler.getTerrainHeight, fireClearings, SIGN_CLEARINGS, signs.obstacles);
       foliage.setDetail(quality.profile.detailScale);
       detailScale = quality.profile.detailScale;
       scene.add(pond.group, geese.group, birds.mesh, foliage.group, props.group, signs.group);
       scene.add(world.object, ring, architecture.group, landmarks.group);
+      if (!await pause()) return;
       if (!debugView) {
         player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
           () => mapOpen() || menuOpen() || interactionOpen() || kegStandActive() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles.concat(props.vehicleObstacles),
@@ -1017,6 +1031,7 @@ export function createEngine(
       }
       lighting.invalidateShadows();
       perf.markTerrainReady();
+      building = false;
       requestRender();
     },
     dispose() {

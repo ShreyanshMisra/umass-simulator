@@ -105,3 +105,12 @@
 .stamp.got { color: #5a1414; border: 2px solid; border-color: #b77960 #5a1414 #5a1414 #b77960; background: #f6e6d6; }
 .stamp.got b { color: #881c1c; border: 1px solid #881c1c; padding: 1px 4px; }
 .campus-map .map-frame[hidden], .campus-map footer[hidden] { display: none; }
+.map-callout {
+  position: absolute; left: 0; top: 0; z-index: 1;
+  display: flex; flex-direction: column; gap: 2px; max-width: 220px; padding: 3px;
+  background: #f4ebd9; border: 1px solid; border-color: #fff5e4 #4b4639 #4b4639 #fff5e4;
+  box-shadow: 1px 2px 0 #302e27;
+}
+.map-callout[hidden] { display: none; }
+.campus-map .map-callout button { padding: 4px 8px; text-align: left; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.campus-map .map-callout button.seen { color: #782923; font-weight: bold; }

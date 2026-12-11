@@ -6,15 +6,9 @@ import type { TerrainData } from '../world/load-terrain';
 import { BANKS } from '../world/pond-fires';
 import './campus-map.css';
 import { mountAbout } from './about';
-import { travelPlaces } from '../world/fast-travel';
+import { areaSpots, detached, fitView, hitTest, leaderEnd, labelPriority, mapName, mapPlaces, placeLabels, sheetAt, type MapPlace as MapPlaceData, type Rect, type Sheet } from './map-labels';
 
-type Sheet = 'campus' | 'downtown';
-// The downtown approach begins just north of the Triangle Street rotary.
-function sheetAt(x: number, z: number): Sheet {
-  return x > 0 && z >= 750 ? 'downtown' : 'campus';
-}
-type MapPlace = { id: string; name: string; kind: string; anchor: Point; sheet: Sheet; polygons: Polygon[]; shape: Path2D };
-type Rect = { x: number; y: number; w: number; h: number };
+type MapPlace = MapPlaceData & { shape: Path2D };
 
 function trace(path: Path2D, points: Point[], closed: boolean) {
   if (!points.length) return;
@@ -41,14 +35,8 @@ function prepare(data: TerrainData) {
     const minor = ['service', 'residential', 'unclassified'].includes(road.kind);
     trace(major ? roads : minor ? lanes : walks, road.points, false);
   }
-  const places = travelPlaces(data.zones).map((place): MapPlace =>
-    ({ ...place, sheet: sheetAt(...place.anchor), shape: place.kind === 'viewpoint' ? new Path2D() : outline(place.polygons) }));
+  const places = mapPlaces(data.zones).map((place): MapPlace => ({ ...place, shape: place.kind === 'viewpoint' ? new Path2D() : outline(place.polygons) }));
   return { woods, buildings, pond, roads, lanes, walks, places };
-}
-
-function overlap(a: Rect, b: Rect) {
-  return Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
-    Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 }
 
 export interface MapTravelTarget {
@@ -75,10 +63,12 @@ export function createCampusMap(
     <div class="map-quick" role="group" aria-label="Quick fast travel"></div>
     <div class="map-frame"><canvas role="img"></canvas><i class="map-player" aria-hidden="true"></i>
     <span class="map-north" aria-label="North is up">▲<br>N</span></div>
-    <footer><span><i class="key-player"></i>You</span><span><i class="key-seen"></i>Discovered</span><span><i class="key-unseen"></i>Unexplored</span><span><i class="key-fire"></i>Pond fire</span><span class="map-travel-hint">Tap a label to fast travel</span></footer>
+    <footer><span><i class="key-player"></i>You</span><span><i class="key-seen"></i>Discovered</span><span><i class="key-unseen"></i>Unexplored</span><span><i class="key-fire"></i>Pond fire</span><span class="map-travel-hint"></span></footer>
     <small><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></small>`;
   container.append(dialog);
   mountAbout(dialog, 'map-about-title');
+  dialog.querySelector('.map-travel-hint')!.textContent = matchMedia('(pointer: coarse)').matches
+    ? 'Pinch to zoom, tap to travel' : 'Scroll to zoom, click to travel';
   const canvas = dialog.querySelector('canvas')!;
   const frame = dialog.querySelector<HTMLElement>('.map-frame')!;
   const arrow = dialog.querySelector<HTMLElement>('.map-player')!;
@@ -87,7 +77,14 @@ export function createCampusMap(
   let sheet: Sheet = 'campus', x = 0, z = 0, heading = 0, scale = 1, ox = 0, oy = 0;
   let zoom = 1, shiftX = 0, shiftY = 0, wheelFrame = 0;
   let drawnCount = -1;
-  let hitTargets: { place: MapPlace; px: number; py: number; rect: Rect }[] = [];
+  let hitItems: { id: string; place: MapPlace; x: number; y: number }[] = [];
+  let hitPlaced: ReadonlyMap<string, Rect | null> = new Map();
+  const callout = document.createElement('div');
+  callout.className = 'map-callout';
+  callout.setAttribute('role', 'group');
+  callout.setAttribute('aria-label', 'Places here');
+  callout.hidden = true;
+  frame.append(callout);
   function moveArrow() {
     const px = x * scale + ox, py = z * scale + oy;
     arrow.hidden = px < 0 || px > frame.clientWidth || py < 0 || py > frame.clientHeight;
@@ -98,6 +95,7 @@ export function createCampusMap(
     layers ??= prepare(data);
     const width = frame.clientWidth, height = frame.clientHeight;
     if (!width || !height) return;
+    callout.hidden = true;
     const ratio = Math.min(devicePixelRatio || 1, 2);
     canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
     const ctx = canvas.getContext('2d')!;
@@ -105,12 +103,7 @@ export function createCampusMap(
     const coords = places.flatMap(p => p.polygons.flatMap(polygon => polygon[0]!));
     // Include the player's position on their current sheet, even at the terrain boundary.
     if (sheet === sheetAt(x, z)) coords.push([x, z]);
-    const xs = coords.map(p => p[0]), zs = coords.map(p => p[1]);
-    const west = Math.min(...xs) - 45, east = Math.max(...xs) + 45;
-    const north = Math.min(...zs) - 62, south = Math.max(...zs) + 62;
-    scale = Math.min((width - 18) / (east - west), (height - 24) / (south - north));
-    scale *= zoom;
-    ox = shiftX + (width - (east + west) * scale) / 2; oy = shiftY + (height - (south + north) * scale) / 2;
+    ({ scale, ox, oy } = fitView(coords, width, height, zoom, shiftX, shiftY));
     ctx.setTransform(scale * ratio, 0, 0, scale * ratio, ox * ratio, oy * ratio);
     function fill(path: Path2D, color: string) { ctx.fillStyle = color; ctx.fill(path, 'evenodd'); }
     function stroke(path: Path2D, color: string, thickness: number) {
@@ -134,70 +127,89 @@ export function createCampusMap(
       ctx.fillStyle = '#af5229'; ctx.fill(); ctx.strokeStyle = '#fff3dc'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
       used.push({ x: px - 4, y: py - 6, w: 9, h: 10 });
     }
-    const labels = places.map(place => {
+    // The player's arrow is drawn on top as HTML; keep labels off it.
+    const playerX = x * scale + ox, playerY = z * scale + oy;
+    used.push({ x: playerX - 9, y: playerY - 9, w: 18, h: 18 });
+    const narrow = width < 520;
+    const items = places.map(place => {
       const [ax, az] = place.anchor;
-      return { place, px: ax * scale + ox, py: az * scale + oy };
-    }).filter(({px, py}) => px >= 0 && px <= width && py >= 0 && py <= height).sort((a, b) => a.py - b.py);
-    const markers = labels.map(({ px, py }) => ({ x: px - 4, y: py - 4, w: 8, h: 8 }));
-    const captions = labels.map(({ place, px, py }) => {
-      const name = place.name.replace(/ Residential Area$/i, '').replace('Commonwealth Honors College', 'Honors College').replace(/ Dining Commons$/, ' Dining');
-      const weight = place.kind === 'residential' || place.kind === 'downtown' ? 'bold ' : '';
-      const font = weight + '12px Tahoma, Verdana, sans-serif';
+      return { place, x: ax * scale + ox, y: az * scale + oy };
+    }).filter(({ x: px, y: py }) => px >= 0 && px <= width && py >= 0 && py <= height).map(({ place, x: px, y: py }) => {
+      const { tier, rank, area } = labelPriority(place, discovered, [x, z]);
+      const text = mapName(place.name);
+      const font = (area ? 'bold 12px' : narrow ? '11px' : '12px') + ' Tahoma, Verdana, sans-serif';
       ctx.font = font;
-      const w = ctx.measureText(name).width + 5, h = 16;
-      let best: Rect = { x: 0, y: 0, w, h }, score = Infinity;
-      for (const offset of [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6]) for (const side of [1, -1]) {
-        const rect = { x: Math.max(2, Math.min(width - w - 2, side > 0 ? px + 9 : px - 9 - w)),
-          y: Math.max(2, Math.min(height - h - 2, py - h / 2 + offset * h)), w, h };
-        const cost = used.reduce((a, b) => a + overlap(rect, b) * 150, 0) +
-          markers.reduce((a, b) => a + overlap(rect, b) * 8, 0) +
-          Math.abs(rect.y + h / 2 - py) + Math.min(Math.abs(rect.x - px), Math.abs(rect.x + w - px));
-        if (cost < score) { best = rect; score = cost; }
-      }
-      used.push(best);
-      return { place, px, py, name, font, rect: best };
+      const spots = area ? areaSpots(place.polygons[0]![0]!.map(([wx, wz]) => [wx * scale + ox, wz * scale + oy] as const), [px, py]) : [];
+      return { id: place.id, place, x: px, y: py, w: Math.ceil(ctx.measureText(text).width) + 4, h: area ? 15 : 14, tier, rank, area, text, font, spots };
     });
-    hitTargets = captions.map(({ place, px, py, rect }) => ({ place, px, py, rect }));
-    for (const { px, py, rect } of captions) {
-      const tx = Math.max(rect.x, Math.min(px, rect.x + rect.w)), ty = rect.y + rect.h / 2;
-      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty);
-      ctx.strokeStyle = '#776c58'; ctx.lineWidth = .85; ctx.stroke();
+    const placed = placeLabels(items, width, height, used);
+    hitItems = items.map(item => ({ id: item.id, place: item.place, x: item.x, y: item.y }));
+    hitPlaced = placed;
+    const shown = items.filter(item => placed.get(item.id));
+    ctx.strokeStyle = '#776c58'; ctx.lineWidth = .85;
+    for (const item of shown) {
+      const rect = placed.get(item.id)!;
+      if (item.area || !detached(item, rect)) continue;
+      ctx.beginPath(); ctx.moveTo(item.x, item.y); ctx.lineTo(...leaderEnd(item, rect)); ctx.stroke();
     }
-    for (const { place, px, py, name, font, rect } of captions) {
-      const seen = discovered.has(place.id);
+    ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    for (const item of shown) {
+      const rect = placed.get(item.id)!, seen = discovered.has(item.place.id);
+      ctx.font = item.font; ctx.lineWidth = 3.5; ctx.strokeStyle = '#f4eddc';
+      ctx.strokeText(item.text, rect.x + 2, rect.y + rect.h / 2 + .5); ctx.fillStyle = seen ? '#782923' : '#37372e';
+      ctx.fillText(item.text, rect.x + 2, rect.y + rect.h / 2 + .5);
+    }
+    // Markers go on top, so one under an area name still shows.
+    for (const item of items) {
+      const rect = placed.get(item.id);
+      // A centred area name stands in for its own marker.
+      if (item.area && rect && rect.x < item.x && rect.x + rect.w > item.x && rect.y < item.y && rect.y + rect.h > item.y) continue;
+      const seen = discovered.has(item.place.id);
       ctx.fillStyle = seen ? '#881c1c' : '#faf2de'; ctx.strokeStyle = seen ? '#672220' : '#675f4d';
-      ctx.lineWidth = 1.2; ctx.fillRect(px - 2.5, py - 2.5, 5, 5); ctx.strokeRect(px - 2.5, py - 2.5, 5, 5);
-      ctx.font = font; ctx.textBaseline = 'middle'; ctx.lineWidth = 3.5; ctx.strokeStyle = '#f4eddc';
-      ctx.strokeText(name, rect.x + 2, rect.y + 8); ctx.fillStyle = seen ? '#782923' : '#37372e';
-      ctx.fillText(name, rect.x + 2, rect.y + 8);
+      ctx.lineWidth = 1.2; ctx.fillRect(item.x - 2.5, item.y - 2.5, 5, 5); ctx.strokeRect(item.x - 2.5, item.y - 2.5, 5, 5);
     }
+    canvas.dataset.labels = `${shown.length}/${items.length}`;
     canvas.setAttribute('aria-label', places.map(place => place.name + (discovered.has(place.id) ? ', discovered' : ', unexplored')).join('. '));
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.sheet === sheet));
     moveArrow(); drawnCount = discovered.size;
   }
-  function pickTarget(clientX: number, clientY: number) {
+  function pick(clientX: number, clientY: number) {
     const bounds = canvas.getBoundingClientRect();
     const lx = clientX - bounds.left, ly = clientY - bounds.top;
-    let best: (typeof hitTargets)[number] | undefined, bestDist = Infinity;
-    for (const item of hitTargets) {
-      const inRect = lx >= item.rect.x - 4 && lx <= item.rect.x + item.rect.w + 4 &&
-        ly >= item.rect.y - 3 && ly <= item.rect.y + item.rect.h + 3;
-      const pinDist = Math.hypot(lx - item.px, ly - item.py);
-      if (inRect || pinDist <= 14) {
-        const d = inRect ? 0 : pinDist;
-        if (d < bestDist) { best = item; bestDist = d; }
-      }
-    }
-    return best?.place;
+    const hit = hitTest(hitItems, hitPlaced, lx, ly);
+    const byId = (id: string) => hitItems.find(item => item.id === id)!.place;
+    return { lx, ly, label: hit.label ? byId(hit.label) : undefined, near: hit.near.map(byId) };
+  }
+  function travel(place: MapPlace) { onTravel?.({ id: place.id, name: place.name, anchor: place.anchor }); }
+  // Tapping a marker without a label (or a cluster) lists the places there, each one a fast travel button.
+  function showCallout(places: MapPlace[], lx: number, ly: number) {
+    callout.replaceChildren(...places.map(place => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = place.name;
+      if (discovered.has(place.id)) button.className = 'seen';
+      button.onclick = () => { callout.hidden = true; travel(place); };
+      return button;
+    }));
+    callout.hidden = false;
+    const w = callout.offsetWidth, h = callout.offsetHeight;
+    const left = Math.max(4, Math.min(frame.clientWidth - w - 4, lx + 10));
+    const top = ly + 12 + h <= frame.clientHeight - 4 ? ly + 12 : Math.max(4, ly - 12 - h);
+    callout.style.transform = `translate(${left}px, ${top}px)`;
   }
   canvas.addEventListener('mousemove', event => {
     if (!onTravel) return;
-    canvas.style.cursor = pickTarget(event.clientX, event.clientY) ? 'pointer' : 'crosshair';
+    const hit = pick(event.clientX, event.clientY);
+    canvas.style.cursor = hit.label || hit.near.length ? 'pointer' : 'crosshair';
   });
   canvas.addEventListener('click', event => {
     if (!onTravel) return;
-    const hit = pickTarget(event.clientX, event.clientY);
-    if (hit) onTravel({ id: hit.id, name: hit.name, anchor: hit.anchor });
+    callout.hidden = true;
+    const hit = pick(event.clientX, event.clientY);
+    const only = hit.near.length === 1 ? hit.near[0]! : undefined;
+    if (hit.label) travel(hit.label);
+    else if (only && hitPlaced.get(only.id)) travel(only);
+    else if (hit.near.length) showCallout(hit.near, hit.lx, hit.ly);
   });
   function scheduleDraw() {
     if (!wheelFrame) wheelFrame = requestAnimationFrame(() => { wheelFrame = 0; draw(); });

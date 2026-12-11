@@ -1,53 +1,20 @@
 // Map label placement: greedy, collision-aware, in priority order. Pure and DOM-free so it can be unit tested.
 // Runs once per map draw (open, sheet switch, zoom, pan), never per frame.
 
-import type { Point, Polygon, ZonesData } from '../world/geodata';
-import { RAIL_JAM_TRAVEL, SKATE_PARK_TRAVEL } from '../world/skate-spots';
+import { travelPlaces, type TravelPlace } from '../world/fast-travel';
+import type { ZonesData } from '../world/geodata';
 
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Sheet = 'campus' | 'downtown';
-export type MapPlace = { id: string; name: string; kind: string; anchor: Point; sheet: Sheet; polygons: Polygon[] };
+export type MapPlace = TravelPlace & { sheet: Sheet };
 
 // The downtown approach begins just north of the Triangle Street rotary.
 export function sheetAt(x: number, z: number): Sheet {
   return x > 0 && z >= 750 ? 'downtown' : 'campus';
 }
 
-function center(polygon: Polygon): Point {
-  const ring = polygon[0]!;
-  let x = 0, z = 0, area = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const [ax, az] = ring[i]!, [bx, bz] = ring[(i + 1) % ring.length]!;
-    const cross = ax * bz - bx * az;
-    x += (ax + bx) * cross; z += (az + bz) * cross; area += cross;
-  }
-  return area ? [x / (3 * area), z / (3 * area)] : ring[0]!;
-}
-
-/** Every place on the map: the discovery zones plus a few viewpoints and spots that have no zone. */
 export function mapPlaces(zones: ZonesData): MapPlace[] {
-  const places = zones.discoveryZones
-    .filter(place => place.id !== 'sam-minuteman-statue')
-    .map((place): MapPlace => {
-      const hero = zones.landmarks.find(site => site.id === place.id);
-      const anchor: Point = place.travelPoint ?? (hero ? [hero.x, hero.z] : center(place.polygon));
-      const polygons = [place.polygon, ...(place.additionalPolygons ?? [])];
-      return { id: place.id, name: place.name, kind: place.kind, anchor, sheet: sheetAt(...anchor), polygons };
-    });
-  const viewpoints: { id: string; name: string; anchor: Point }[] = [
-    { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', anchor: [-126.4, -158] },
-    { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', anchor: [554, -246] },
-    { id: 'mcguirk-press-box', name: 'McGuirk Press Box', anchor: [-832, 1256] },
-    { id: 'umass-skate-park', name: 'UMass Skate Park', anchor: SKATE_PARK_TRAVEL },
-    { id: 'southwest-rail-jam', name: 'Southwest Rail Jam', anchor: RAIL_JAM_TRAVEL },
-  ];
-  for (const vp of viewpoints) {
-    if (places.some(p => p.id === vp.id)) continue;
-    const [ax, az] = vp.anchor;
-    places.push({ id: vp.id, name: vp.name, kind: 'viewpoint', anchor: vp.anchor, sheet: 'campus',
-      polygons: [[[[ax - 8, az - 8], [ax + 8, az - 8], [ax + 8, az + 8], [ax - 8, az + 8]]]] });
-  }
-  return places;
+  return travelPlaces(zones).map(place => ({ ...place, sheet: sheetAt(...place.anchor) }));
 }
 
 /** A place's marker on screen plus the size of its label text. */

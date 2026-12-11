@@ -12,7 +12,7 @@ import { createPauseMenu } from '../ui/pause-menu';
 import type { HudStateInput } from '../ui';
 import { createPassport } from '../world/passport';
 import { createDiscovery } from '../world/discovery';
-import { createController, DEFAULT_PITCH, UPWARD_SPAWN_PITCH } from '../player/controller';
+import { createController, UPWARD_SPAWN_PITCH } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
 import { createSportsInteractions } from '../player/sports';
 import { createNpcSystem } from '../world/npcs';
@@ -40,8 +40,8 @@ import { createPerfMonitor } from './perf';
 import { isMobileClient, computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode } from './quality';
 import { mountTitle } from '../ui/title';
 import { createStatsTracker } from '../stats/tracker';
-import { OVERLOOKS } from '../world/overlooks.js';
-import { RAIL_JAM_TRAVEL, SKATE_PARK_TRAVEL, SPOT_ARRIVALS } from '../world/skate-spots';
+import { planFastTravel } from '../world/fast-travel';
+import { RAIL_JAM_TRAVEL, SKATE_PARK_TRAVEL } from '../world/skate-spots';
 
 export interface EngineMenuSync {
   onEnterGame?: (canvas: HTMLCanvasElement) => void;
@@ -248,31 +248,8 @@ export function createEngine(
     busLoop?.clearRide();
     sports?.cancelQuarterback();
     if (!fromDeepLink) stats.recordFastTravel();
-    if (target.id === 'du-bois-overlook' || target.id === 'mcguirk-press-box') {
-      const { heightAboveTerrain, arrivalX, arrivalZ, ...deck } = OVERLOOKS[target.id];
-      const [heading, pitch] = target.id === 'du-bois-overlook'
-        ? [2.24, UPWARD_SPAWN_PITCH * 0.35]
-        : [Math.PI / 2, 0.28];
-      player.teleport(arrivalX, arrivalZ, heading, pitch, {
-        ...deck,
-        id: target.id,
-        deckY: world.sampler.getTerrainHeight(deck.x, deck.z) + heightAboveTerrain,
-      });
-    } else {
-      const spot = SPOT_ARRIVALS[target.id];
-      const [ax, az] = spot?.look ?? target.anchor;
-      const arrival = spot?.arrival ?? ((target.id !== 'amherst-town-common' && landmarks?.arrivals.get(target.id)) || target.anchor);
-      const clear = player.clearSpot(...arrival, spot ? 12 : 90) ?? arrival;
-      const [tx, tz] = clear;
-      const lookTarget: Point = Math.hypot(ax - tx, az - tz) > 2 ? [ax, az] : [-10, -45];
-      const heading = target.id === 'orchard-hill-crest'
-        ? -1.25
-        : target.id === 'amherst-town-common'
-          ? 0.2
-          : Math.atan2(lookTarget[0] - tx, tz - lookTarget[1]);
-      const initialPitch = /(du-bois|old-chapel|campus-pond)/i.test(target.id) ? UPWARD_SPAWN_PITCH : DEFAULT_PITCH;
-      player.teleport(tx, tz, heading, initialPitch);
-    }
+    const pose = planFastTravel(target, landmarks?.arrivals ?? new Map(), player.clearSpot, world.sampler.getTerrainHeight);
+    player.teleport(pose.x, pose.z, pose.heading, pose.pitch, pose.overlook);
     if (map?.open) map.toggle();
     discovery?.update(player.pos.x, player.pos.z);
     bar?.update(0);

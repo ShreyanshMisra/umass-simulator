@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { createSoundscape } from '../src/audio';
 import { createController } from '../src/player/controller';
 import { LandmarkPhysics } from '../src/player/landmark-physics';
 import type { BuildingFootprint, HeightmapMetadata, RoadsPathsData, ZonesData } from '../src/world/geodata';
 import type { TerrainData } from '../src/world/load-terrain';
-import { buildLandmark, createSite, LANDMARK_MODULES, toLocal, toWorld } from '../src/world/landmarks';
+import { buildLandmark, createSite, entranceArrivals, LANDMARK_MODULES, toLocal, toWorld } from '../src/world/landmarks';
+import { planFastTravel, travelPlaces } from '../src/world/fast-travel';
 import { createTerrainSampler } from '../src/world/terrain-sampler';
 import { createStreetProps } from '../src/world/props';
 
@@ -266,6 +267,80 @@ test('all 50 landmarks have reachable clearSpot destinations without NaNs', asyn
     player.teleport(clear[0], clear[1], 0);
     assert.ok(Number.isFinite(player.pos.y));
   }
+});
+
+/** Fast travel to `target` exactly as the map does it, then let the player settle for half a second. */
+function fastTravel(player: ReturnType<typeof createController>, target: { id: string; anchor: [number, number] }) {
+  const pose = planFastTravel(target, entranceArrivals(zones), player.clearSpot, ground);
+  player.teleport(pose.x, pose.z, pose.heading, pose.pitch, pose.overlook);
+  for (let i = 0; i < 30; i++) player.update(1 / 60);
+}
+
+/** Feet minus the walkable surface under them: the highest floor below head height. */
+function feetAboveSurface(physics: LandmarkPhysics, player: ReturnType<typeof createController>) {
+  const { x, y, z } = player.pos;
+  return y - physics.sampleFloor(x, z, y + 1.08, 0, ground(x, z)).y;
+}
+
+test('fast travel to every map label stands the player on the walkable surface', async (t) => {
+  const physics = await physicsPromise;
+  const { player } = makePlayer(t, physics);
+  const places = travelPlaces(zones);
+  assert.ok(places.length > 55 && places.some(p => p.id === 'antonios') && places.some(p => p.id === 'du-bois-overlook'));
+  const off: string[] = [];
+  for (const place of places) {
+    fastTravel(player, place);
+    const delta = feetAboveSurface(physics, player);
+    if (!(Math.abs(delta) <= 0.05) || player.state.swimming) off.push(`${place.id} ${delta.toFixed(3)} m`);
+  }
+  assert.deepEqual(off, []);
+});
+
+test('Durfee Conservatory: fast travel lands on the palm house deck; jump and walk out the porch', async (t) => {
+  const physics = await physicsPromise;
+  const { player, keyboard } = makePlayer(t, physics);
+  const durfee = zones.landmarks.find(a => a.id === 'durfee-conservatory')!;
+  fastTravel(player, { id: durfee.id, anchor: [durfee.x, durfee.z] });
+  const [lx, lz] = toLocal(durfee, [player.pos.x, player.pos.z]);
+  const deckY = player.pos.y;
+  assert.ok(Math.abs(lx) < 4 && Math.abs(lz) < 6, `inside the central house (${lx.toFixed(1)}, ${lz.toFixed(1)})`);
+  assert.ok(deckY > ground(player.pos.x, player.pos.z) + 0.62, 'on the deck, above a step over the terrain');
+  assert.ok(Math.abs(feetAboveSurface(physics, player)) < 0.01);
+
+  walkSteps(keyboard, player, 1, 'Space');
+  let peak = deckY;
+  for (let i = 0; i < 90; i++) { player.update(1 / 60); peak = Math.max(peak, player.pos.y); }
+  assert.ok(peak > deckY + 0.5, 'the jump leaves the deck');
+  assert.ok(Math.abs(player.pos.y - deckY) < 0.01, 'and lands back on it');
+
+  // Out along the path, through the porch doors and down the steps to the garden walk.
+  const [px, pz] = toWorld(durfee, [lx, 2]);
+  const [gx, gz] = toWorld(durfee, [0.28, 11]);
+  for (const [tx, tz] of [[px, pz], [gx, gz]] as const) {
+    player.teleport(player.pos.x, player.pos.z, Math.atan2(tx - player.pos.x, player.pos.z - tz));
+    walkSteps(keyboard, player, Math.ceil(Math.hypot(tx - player.pos.x, tz - player.pos.z) / 0.06));
+  }
+  assert.ok(toLocal(durfee, [player.pos.x, player.pos.z])[1] > 9.5, 'walked out into the garden');
+  assert.ok(Math.abs(player.pos.y - ground(player.pos.x, player.pos.z)) < 0.05, 'back on the garden walk');
+});
+
+test('a teleport climbs out of a raised floor slab but stays under a bridge', () => {
+  const zonesNone = { ...zones, landmarks: [], landmarkFootprints: [] } as ZonesData;
+  const physics = new LandmarkPhysics(zonesNone);
+  const slab = (y: number, x0: number) => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute([x0, y, 0, x0, y, 10, x0 + 10, y, 0, x0 + 10, y, 0, x0, y, 10, x0 + 10, y, 10], 3));
+    g.setAttribute('normal', new Float32BufferAttribute(Array(6).fill([0, 1, 0]).flat(), 3));
+    return g;
+  };
+  physics.addLandmark('deck', new Matrix4(), slab(1, 1));
+  physics.addLandmark('bridge', new Matrix4(), slab(4.5, 25));
+  // Walking cannot step up 1 m, so the old spawn sample stayed on the terrain inside the slab.
+  assert.equal(physics.sampleFloor(5, 5, 0, 0, 0).y, 0);
+  assert.equal(physics.spawnFloor(5, 5, 0).y, 1);
+  assert.equal(physics.spawnFloor(30, 5, 0).y, 0);
+  assert.equal(physics.floorNear(30, 5, 3, 2), 4.5);
+  assert.equal(physics.floorNear(30, 5, 1, 2), undefined);
 });
 
 test('stacked wall bands preserve the gap and block overlapping spawns across cell edges', () => {

@@ -5,8 +5,8 @@ import {
   SRGBColorSpace, TextureLoader, Vector2, type Vector3,
 } from 'three';
 import { patchHorizonFog } from '../../engine/horizon-fog';
-import modelUrl from './campus-trees.json?url';
-import type models from './campus-trees.json';
+import modelUrl from './campus-trees.bin?url';
+import { parseTreeModels, type TreeModel, type TreeModels } from './tree-models';
 import atlasUrl from './campus-leaves.webp';
 import normalsUrl from './campus-leaf-normals.webp';
 import { SPECIES, type Species } from './palette';
@@ -27,19 +27,38 @@ const TREES_PER_SPECIES = 28;
 const LOD_STEP = 8;
 
 // The checked-in meshes and texture atlas are produced by scripts/bake-campus-trees.mjs.
-function decodeTreeGeometry(data: (typeof models.near)[DetailedSpecies]): BufferGeometry {
-  const decode = (base64: string) => Uint8Array.from(atob(base64), c => c.charCodeAt(0)).buffer;
+function decodeTreeGeometry(data: TreeModel | undefined): BufferGeometry {
+  if (!data) throw new Error('Tree geometry is missing a species.');
+  // Copies: the parsed models are cached and shared, and scale() rewrites the normals in place.
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(Float32Array.from(new Int16Array(decode(data.positions)), n => n / 512), 3));
-  geometry.setAttribute('normal', new BufferAttribute(new Int8Array(decode(data.normals)), 3, true));
-  geometry.setAttribute('uv', new BufferAttribute(new Uint16Array(decode(data.uv)), 2, true));
-  geometry.setAttribute('color', new BufferAttribute(new Uint8Array(decode(data.shades)), 3, true));
+  geometry.setAttribute('position', new BufferAttribute(Float32Array.from(data.positions, n => n / 512), 3));
+  geometry.setAttribute('normal', new BufferAttribute(data.normals.slice(), 3, true));
+  geometry.setAttribute('uv', new BufferAttribute(data.uv.slice(), 2, true));
+  geometry.setAttribute('color', new BufferAttribute(data.shades.slice(), 3, true));
   const canopy = new Float32Array(geometry.getAttribute('position').count);
   canopy.fill(1, data.branchVertexCount);
   geometry.setAttribute('canopy', new BufferAttribute(canopy, 1));
-  geometry.setIndex(new BufferAttribute(new Uint16Array(decode(data.indices)), 1));
+  geometry.setIndex(new BufferAttribute(data.indices.slice(), 1));
   geometry.computeBoundingBox();
   return geometry;
+}
+
+let modelRequest: Promise<TreeModels> | undefined;
+
+/**
+ * Starts downloading the tree meshes, once. The engine calls it at boot when the quality tier will show the detailed
+ * trees, so they arrive with the world data instead of being requested after setTerrain.
+ */
+export function prefetchDetailedTrees(): Promise<TreeModels> {
+  if (!modelRequest) {
+    const request = fetch(modelUrl).then(async response => {
+      if (!response.ok) throw new Error(`Tree geometry HTTP ${response.status}`);
+      return parseTreeModels(await response.arrayBuffer());
+    });
+    modelRequest = request;
+    request.catch(() => { if (modelRequest === request) modelRequest = undefined; });
+  }
+  return modelRequest;
 }
 
 function loadDetailedTrees(
@@ -164,12 +183,7 @@ function loadDetailedTrees(
     previousX = NaN;
   }
 
-  const controller = new AbortController();
-  const modelData = fetch(modelUrl, { signal: controller.signal }).then(response => {
-    if (!response.ok) throw new Error(`Tree geometry HTTP ${response.status}`);
-    return response.json() as Promise<typeof models>;
-  });
-  const ready = Promise.all([modelData, colorReady, surfaceReady]).then(([data, loaded, surfaceLoaded]) => {
+  const ready = Promise.all([prefetchDetailedTrees(), colorReady, surfaceReady]).then(([data, loaded, surfaceLoaded]) => {
     if (disposed || !loaded) return;
     if (!surfaceLoaded) {
       material.normalMap = null;
@@ -269,7 +283,6 @@ function loadDetailedTrees(
     },
     dispose() {
       disposed = true;
-      controller.abort();
       setApplied(false);
       for (const { mesh } of batches) mesh.dispose();
       for (const geometry of geometryAssets) geometry.dispose();

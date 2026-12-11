@@ -19,6 +19,7 @@ import { createNpcSystem } from '../world/npcs';
 import { mountDrunkOverlay } from '../ui/drunk-overlay';
 import { createSoundscape } from '../audio';
 import { createFoliage } from '../world/foliage';
+import { prefetchDetailedTrees } from '../world/foliage/detailed-trees';
 import { createPond } from '../world/pond';
 import { createPondGeese } from '../world/geese';
 import { createSkyBirds } from '../world/birds';
@@ -141,6 +142,8 @@ export function createEngine(
   }, previewQuality || undefined);
 
   lighting = createAutumnLighting(renderer, scene, quality.profile.shadowSize);
+  // Tiers that show the detailed trees fetch their meshes now, alongside the world data, not after setTerrain.
+  if (quality.profile.detailScale >= 1) prefetchDetailedTrees().catch(() => undefined);
 
   let player: ReturnType<typeof createController> | undefined;
   let bar: ReturnType<typeof createBarInteractions> | undefined;

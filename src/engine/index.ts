@@ -19,6 +19,7 @@ import { createNpcSystem } from '../world/npcs';
 import { mountDrunkOverlay } from '../ui/drunk-overlay';
 import { createSoundscape } from '../audio';
 import { createFoliage } from '../world/foliage';
+import { prefetchDetailedTrees } from '../world/foliage/detailed-trees';
 import { createPond } from '../world/pond';
 import { createPondGeese } from '../world/geese';
 import { createSkyBirds } from '../world/birds';
@@ -77,6 +78,7 @@ export function createEngine(
   container.append(canvas);
   const handleContextLost = (event: Event) => {
     event.preventDefault();
+    resolveFirstFrame();
     cancelAnimationFrame(frame);
     frame = 0;
     onContextLost?.(true);
@@ -140,6 +142,8 @@ export function createEngine(
   }, previewQuality || undefined);
 
   lighting = createAutumnLighting(renderer, scene, quality.profile.shadowSize);
+  // Tiers that show the detailed trees fetch their meshes now, alongside the world data, not after setTerrain.
+  if (quality.profile.detailScale >= 1) prefetchDetailedTrees().catch(() => undefined);
 
   let player: ReturnType<typeof createController> | undefined;
   let bar: ReturnType<typeof createBarInteractions> | undefined;
@@ -316,6 +320,22 @@ export function createEngine(
   document.addEventListener('visibilitychange', visibilityChanged);
   const debugLook = new Vector3();
 
+  // The first draw used to compile every shader program on the spot, waiting for each link in turn. The first draw now
+  // poses the scene as before but only issues the compiles (renderer.compile); with KHR_parallel_shader_compile the
+  // driver links them in parallel, and three.js checks them when they are first used, on the next frame. The boot
+  // screen stays up until that frame is drawn. (compileAsync was measured too: its completion polling left the main
+  // thread idle and booted slower, by ~0.6 s on warm desktop loads and ~0.15 s on an iPhone 13.)
+  let shadersCompiled = false;
+  let resolveFirstFrame!: () => void;
+  const firstFrame = new Promise<void>(resolve => { resolveFirstFrame = resolve; });
+  function precompileShaders() {
+    try {
+      renderer.compile(scene, camera);
+    } catch (error) {
+      console.warn('Shader precompile failed; compiling on the first frame.', error);
+    }
+  }
+
   const focus = new Vector3();
   function draw(target: Vector3) {
     const t0 = performance.now();
@@ -339,7 +359,17 @@ export function createEngine(
       for (const fire of pond.fires) nearestSquared = Math.min(nearestSquared, fire.distanceToSquared(focus));
       soundscape.update(focus.y, Math.sqrt(nearestSquared));
     }
+    if (!shadersCompiled) {
+      // The scene is now posed exactly as the first frame will draw it: compile it, then draw it on the next frame
+      // (with the same zero time step the first frame had).
+      shadersCompiled = true;
+      precompileShaders();
+      lastTime = 0;
+      requestRender();
+      return;
+    }
     renderer.render(scene, camera);
+    resolveFirstFrame();
     if (player && drunkPostEnabled) drunkPass.draw(player.state.drunkLevel, seconds);
     if (snapRequested) {
       snapRequested = false;
@@ -559,6 +589,8 @@ export function createEngine(
     },
     setQuality,
     qualityLabel: () => quality.label,
+    /** Resolves once the first frame has been drawn (or the context is lost), so the boot screen can come down. */
+    firstFrame,
     whenLandmarksReady: () => Promise.all([landmarks?.ready, foliage?.ready]).then(() => undefined),
     landmarkMarkers: () => landmarks?.markers ?? [],
     teleport: (x: number, z: number, heading: number, pitch?: number) => {

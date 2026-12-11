@@ -30,17 +30,47 @@ const models = {};
 const distantModels = {};
 const white = new Color(1, 1, 1);
 const adjustedNormal = new Vector3();
-const encode = values => Buffer.from(values.buffer).toString('base64');
-
 function pack({ positions, normals, uv, shades, indices, branchVertexCount }) {
   return {
-    positions: encode(Int16Array.from(positions, value => Math.round(value * 512))),
-    normals: encode(Int8Array.from(normals, value => Math.max(-127, Math.min(127, Math.round(value * 127))))),
-    uv: encode(Uint16Array.from(uv, value => Math.max(0, Math.min(65535, Math.round(value * 65535))))),
-    shades: encode(Uint8Array.from(shades, value => Math.max(0, Math.min(255, Math.round(value * 255))))),
-    indices: encode(Uint16Array.from(indices)),
+    positions: Int16Array.from(positions, value => Math.round(value * 512)),
+    normals: Int8Array.from(normals, value => Math.max(-127, Math.min(127, Math.round(value * 127)))),
+    uv: Uint16Array.from(uv, value => Math.max(0, Math.min(65535, Math.round(value * 65535)))),
+    shades: Uint8Array.from(shades, value => Math.max(0, Math.min(255, Math.round(value * 255)))),
+    indices: Uint16Array.from(indices),
     branchVertexCount,
   };
+}
+
+// campus-trees.bin, read by src/world/foliage/tree-models.ts: u32 LE header length, JSON header, then each array
+// 4-byte aligned. The header gives every array as [byteOffset from the data start, length]. 16-bit arrays are written
+// as two byte planes (low bytes, then high bytes): that compresses about a third better than interleaved words.
+function bytesOf(values) {
+  if (values.BYTES_PER_ELEMENT === 1) return Buffer.from(values.buffer, values.byteOffset, values.byteLength);
+  const planes = Buffer.alloc(values.length * 2);
+  values.forEach((value, i) => { planes[i] = value & 255; planes[values.length + i] = (value >> 8) & 255; });
+  return planes;
+}
+
+function treeModelsBinary(sets) {
+  const header = {}, parts = [];
+  let offset = 0;
+  for (const [set, models] of Object.entries(sets)) {
+    header[set] = {};
+    for (const [species, model] of Object.entries(models)) {
+      const entry = header[set][species] = { branchVertexCount: model.branchVertexCount };
+      for (const key of ['positions', 'normals', 'uv', 'shades', 'indices']) {
+        const bytes = bytesOf(model[key]);
+        entry[key] = [offset, model[key].length];
+        const padded = (bytes.length + 3) & ~3;
+        parts.push(bytes, Buffer.alloc(padded - bytes.length));
+        offset += padded;
+      }
+    }
+  }
+  const json = Buffer.from(JSON.stringify(header));
+  const head = Buffer.alloc(((4 + json.length + 3) & ~3) - json.length);
+  head.writeUInt32LE(json.length, 0);
+  return Buffer.concat([head.subarray(0, 4), json, head.subarray(4), ...parts]);
 }
 
 const atlasU = (column, u) => (column * tile + gutter + u * (tile - 2 * gutter)) / atlasWidth;
@@ -237,8 +267,8 @@ for (const config of configs) {
 
 }
 
-await writeFile(new URL('../src/world/foliage/campus-trees.json', import.meta.url),
-  JSON.stringify({ near: models, distant: distantModels }) + '\n');
+await writeFile(new URL('../src/world/foliage/campus-trees.bin', import.meta.url),
+  treeModelsBinary({ near: models, distant: distantModels }));
 if (!process.argv.includes('--geometry-only')) {
   const photoOption = process.argv.indexOf('--photos');
   if (photoOption !== -1) {

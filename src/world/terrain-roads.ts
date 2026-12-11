@@ -189,14 +189,44 @@ function segmentHit(a: Point, b: Point, c: Point, d: Point): Point | undefined {
   return undefined;
 }
 
+/** Crosswalks are only painted in these boxes (Downtown Amherst, around Campus Pond): [xMin, xMax, zMin, zMax]. */
+const CROSSING_REGIONS: readonly (readonly [number, number, number, number])[] = [
+  [480, 660, 860, 1460],
+  [-350, 350, -400, 360],
+];
+
+function inCrossingRegion(x: number, z: number): boolean {
+  return CROSSING_REGIONS.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
+}
+
+/** Can a segment with this bounding box contain a point strictly inside one of the crossing regions? */
+function boxTouchesCrossingRegion(minX: number, maxX: number, minZ: number, maxZ: number): boolean {
+  return CROSSING_REGIONS.some(([x0, x1, z0, z1]) => maxX > x0 && minX < x1 && maxZ > z0 && minZ < z1);
+}
+
+const crossingCache = new WeakMap<Road[], CrosswalkSite[]>();
+
 /** Locate pedestrian & street crossings along major avenues in Downtown Amherst and around Campus Pond. */
 export function findRoadCrossings(roads: Road[]): CrosswalkSite[] {
+  const cached = crossingCache.get(roads);
+  if (cached) return cached;
   const mains = roads.filter(r => r.name && MARKED_AVENUES.has(r.name) && /^(primary|secondary|tertiary)/.test(r.kind));
   const crossers = roads.filter(r =>
     !r.name || !MARKED_AVENUES.has(r.name)
       ? /^(primary|primary_link|secondary|tertiary|residential|unclassified|footway|pedestrian|cycleway)$/.test(r.kind)
       : false,
   );
+  // A hit lies on both segments, so only segments whose bounding boxes reach a crossing region (and overlap
+  // each other) can produce a site. Same visiting order as the full scan, so the result is identical.
+  const segments: { c: Point; d: Point; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+  for (const cross of crossers) {
+    for (let j = 1; j < cross.points.length; j++) {
+      const c = cross.points[j - 1]!, d = cross.points[j]!;
+      const minX = Math.min(c[0], d[0]), maxX = Math.max(c[0], d[0]);
+      const minZ = Math.min(c[1], d[1]), maxZ = Math.max(c[1], d[1]);
+      if (boxTouchesCrossingRegion(minX, maxX, minZ, maxZ)) segments.push({ c, d, minX, maxX, minZ, maxZ });
+    }
+  }
   const sites: CrosswalkSite[] = [];
   for (const main of mains) {
     const w = roadWidth(main.kind);
@@ -204,21 +234,22 @@ export function findRoadCrossings(roads: Road[]): CrosswalkSite[] {
       const a = main.points[i - 1]!, b = main.points[i]!;
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (len < 0.1) continue;
+      const minX = Math.min(a[0], b[0]), maxX = Math.max(a[0], b[0]);
+      const minZ = Math.min(a[1], b[1]), maxZ = Math.max(a[1], b[1]);
+      if (!boxTouchesCrossingRegion(minX, maxX, minZ, maxZ)) continue;
       const dirX = (b[0] - a[0]) / len, dirZ = (b[1] - a[1]) / len;
-      for (const cross of crossers) {
-        for (let j = 1; j < cross.points.length; j++) {
-          const hit = segmentHit(a, b, cross.points[j - 1]!, cross.points[j]!);
-          if (!hit) continue;
-          const [x, z] = hit;
-          const inDowntown = x > 480 && x < 660 && z > 860 && z < 1460;
-          const inPond = x > -350 && x < 350 && z > -400 && z < 360;
-          if (!inDowntown && !inPond) continue;
-          if (sites.some(s => (s.x - x) ** 2 + (s.z - z) ** 2 < 22 * 22)) continue;
-          sites.push({ x, z, dirX, dirZ, width: w });
-        }
+      for (const s of segments) {
+        if (s.maxX < minX || s.minX > maxX || s.maxZ < minZ || s.minZ > maxZ) continue;
+        const hit = segmentHit(a, b, s.c, s.d);
+        if (!hit) continue;
+        const [x, z] = hit;
+        if (!inCrossingRegion(x, z)) continue;
+        if (sites.some(site => (site.x - x) ** 2 + (site.z - z) ** 2 < 22 * 22)) continue;
+        sites.push({ x, z, dirX, dirZ, width: w });
       }
     }
   }
+  crossingCache.set(roads, sites);
   return sites;
 }
 

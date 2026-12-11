@@ -30,5 +30,14 @@
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
+    <!-- World data starts downloading next to the JS (after it, so the entry script goes first on HTTP/1.1); load-terrain.ts fetches the same URLs (cors, same-origin credentials). -->
+    <link rel="preload" href="./world/heightmap.json" as="fetch" crossorigin />
+    <link rel="preload" href="./world/heightmap.bin" as="fetch" crossorigin />
+    <link rel="preload" href="./world/surroundings.json" as="fetch" crossorigin />
+    <link rel="preload" href="./world/surroundings.bin" as="fetch" crossorigin />
+    <link rel="preload" href="./world/roads-paths.json" as="fetch" crossorigin />
+    <link rel="preload" href="./world/buildings.json" as="fetch" crossorigin />
+    <link rel="preload" href="./world/zones.json" as="fetch" crossorigin />
+    <link rel="preload" href="./world/tree-canopy.json" as="fetch" crossorigin />
   </body>
 </html>

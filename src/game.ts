@@ -80,7 +80,8 @@ export function bootGame(container: HTMLElement): () => void {
       const groundAssets = Promise.all([ortho, lawn]).then(() => undefined);
       if (engine.debugView) exposeDebugHooks(engine, groundAssets);
       else if (new URLSearchParams(location.search).get('launch') === '1') exposeLaunchHooks(engine, groundAssets);
-      requestAnimationFrame(() => { if (!controller.signal.aborted) ui.ready(); });
+      // The boot screen comes down right after the first frame is drawn (same frame), once its shaders are compiled.
+      void active.firstFrame.then(() => { if (!controller.signal.aborted) ui.ready(); });
     } catch (error) {
       if (controller.signal.aborted) return;
       controller.abort();

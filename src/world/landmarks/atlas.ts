@@ -386,12 +386,38 @@ function paintSurfaces(): HTMLCanvasElement {
 
 // ---------------------------------------------------------------- decals
 
+/**
+ * Sets ctx.font ('$' in font is the px size) to the largest of h, h - 1, h - 2, ... (stopping at 7 or below) at which
+ * text plus tracking fits in 92% of w. Text width grows with font size, so rather than measuring every 1 px step it
+ * predicts the size from one measurement at h and steps +/-1 px to the same size the step-by-step search found.
+ */
+export function fitLetteringFont(ctx: Ctx, text: string, w: number, h: number, font: string, tracking = 0) {
+  const sizes = [h];
+  while (sizes[sizes.length - 1]! - 1 > 6) sizes.push(sizes[sizes.length - 1]! - 1);
+  const last = sizes.length - 1;
+  const use = (k: number) => { ctx.font = font.replace('$', String(sizes[k])); };
+  let width = 0;
+  const fits = (k: number) => {
+    use(k);
+    width = ctx.measureText(text).width;
+    return !(width + tracking * text.length > w * 0.92);
+  };
+  let k = 0;
+  if (last > 0 && !fits(0)) {
+    k = Math.min(last, Math.max(1, Math.ceil(h - h * (w * 0.92 - tracking * text.length) / width))) || last;
+    if (k < last && !fits(k)) {
+      do k++; while (k < last && !fits(k));
+    } else {
+      while (k > 1 && fits(k - 1)) k--;
+    }
+  }
+  use(k);
+}
+
 function lettering(ctx: Ctx, text: string, w: number, h: number, font: string, fill: string,
   options: { stroke?: string; glow?: string; tracking?: number } = {}) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  let size = h;
-  do { ctx.font = font.replace('$', String(size)); size -= 1; }
-  while (size > 6 && ctx.measureText(text).width + (options.tracking ?? 0) * text.length > w * 0.92);
+  fitLetteringFont(ctx, text, w, h, font, options.tracking);
   if ('letterSpacing' in ctx && options.tracking) (ctx as Ctx & { letterSpacing: string }).letterSpacing = `${options.tracking}px`;
   if (options.glow) { ctx.shadowColor = options.glow; ctx.shadowBlur = 6; }
   if (options.stroke) { ctx.lineWidth = 3; ctx.strokeStyle = options.stroke; ctx.strokeText(text, w / 2, h / 2 + 1); }

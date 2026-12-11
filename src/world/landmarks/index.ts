@@ -142,6 +142,19 @@ function standIn(zones: ZonesData, anchor: LandmarkAnchor, ground: Ground) {
   return geometry;
 }
 
+/** Fast-travel arrival for each enterable landmark: 2.8 m outside the entrance nearest its centre. */
+export function entranceArrivals(zones: ZonesData) {
+  const arrivals = new Map<string, Point>();
+  for (const anchor of zones.landmarks) {
+    const nearest = ENTRANCES[anchor.id]?.reduce((a,b) => Math.hypot(a[0],a[1]) < Math.hypot(b[0],b[1]) ? a : b);
+    if (nearest) {
+      const [x,z,yaw] = nearest;
+      arrivals.set(anchor.id, toWorld(anchor,[x+2.8*Math.sin(yaw),z+2.8*Math.cos(yaw)]));
+    }
+  }
+  return arrivals;
+}
+
 export interface LandmarkSystem {
   group: Group;
   seats: { x: number; y: number; z: number; yaw: number; name: string }[];
@@ -177,14 +190,7 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
   const physics = new LandmarkPhysics(zones);
   let disposed = false;
   const seats: LandmarkSystem['seats'] = [];
-  const arrivals = new Map<string, Point>();
-  for (const anchor of zones.landmarks) {
-    const nearest = ENTRANCES[anchor.id]?.reduce((a,b) => Math.hypot(a[0],a[1]) < Math.hypot(b[0],b[1]) ? a : b);
-    if (nearest) {
-      const [x,z,yaw] = nearest;
-      arrivals.set(anchor.id, toWorld(anchor,[x+2.8*Math.sin(yaw),z+2.8*Math.cos(yaw)]));
-    }
-  }
+  const arrivals = entranceArrivals(zones);
   const markers: LandmarkSystem['markers'] = [];
   const built: { model: Object3D; x: number; z: number; maxDistSq: number; skylineCount: number }[] = [];
   const rawParts: {

@@ -296,6 +296,42 @@ export class LandmarkPhysics {
     return { y: terrainY, elevated: false };
   }
 
+  /** Heights of every walkable landmark floor directly above or below `(x, z)`, unsorted. */
+  private floorsAt(x: number, z: number): number[] {
+    const ys: number[] = [];
+    for (const tri of this.floorCells.get(`${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`) ?? []) {
+      if (x < tri.minX - 0.05 || x > tri.maxX + 0.05 || z < tri.minZ - 0.05 || z > tri.maxZ + 0.05) continue;
+      const y = evalTriY(x, z, tri.ax, tri.ay, tri.az, tri.bx, tri.by, tri.bz, tri.cx, tri.cy, tri.cz);
+      if (y !== undefined) ys.push(y);
+    }
+    return ys;
+  }
+
+  /**
+   * Where a player dropped at `(x, z)` with no previous foot height stands: the lowest
+   * surface with headroom. Walking keeps to floors within one step of the feet, so a
+   * raised deck more than a step above the terrain (a glasshouse floor over a slope) would
+   * otherwise leave a teleported player standing on the terrain inside the slab.
+   */
+  spawnFloor(x: number, z: number, terrainY: number): { y: number; elevated: boolean } {
+    let floor = this.sampleFloor(x, z, terrainY, 0, terrainY);
+    const ys = this.floorsAt(x, z);
+    for (;;) {
+      const buried = ys.filter(y => y > floor.y + LANDMARK_STEP_UP && y < floor.y + PLAYER_HEAD_HEIGHT);
+      if (!buried.length) return floor;
+      floor = this.sampleFloor(x, z, Math.min(...buried), 0, terrainY);
+    }
+  }
+
+  /** The walkable landmark floor at `(x, z)` nearest to `y`, if one lies within `tolerance`. */
+  floorNear(x: number, z: number, y: number, tolerance: number): number | undefined {
+    let best: number | undefined;
+    for (const fy of this.floorsAt(x, z)) {
+      if (Math.abs(fy - y) <= tolerance && (best === undefined || Math.abs(fy - y) < Math.abs(best - y))) best = fy;
+    }
+    return best;
+  }
+
   /** Test swept 2D circle against height-banded landmark wall segments overlapping `[yLo, yHi]`. */
   hitWalls(x: number, z: number, yLo: number, yHi: number, dx: number, dz: number, radius: number) {
     let t = 1, nx = 0, nz = 0;

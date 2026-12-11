@@ -6,7 +6,7 @@ import type { TerrainData } from '../world/load-terrain';
 import { BANKS } from '../world/pond-fires';
 import './campus-map.css';
 import { mountAbout } from './about';
-import { RAIL_JAM_TRAVEL, SKATE_PARK_TRAVEL } from '../world/skate-spots';
+import { travelPlaces } from '../world/fast-travel';
 
 type Sheet = 'campus' | 'downtown';
 // The downtown approach begins just north of the Triangle Street rotary.
@@ -29,17 +29,6 @@ function outline(polygons: Polygon[]) {
   return path;
 }
 
-function center(polygon: Polygon): Point {
-  const ring = polygon[0]!;
-  let x = 0, z = 0, area = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const [ax, az] = ring[i]!, [bx, bz] = ring[(i + 1) % ring.length]!;
-    const cross = ax * bz - bx * az;
-    x += (ax + bx) * cross; z += (az + bz) * cross; area += cross;
-  }
-  return area ? [x / (3 * area), z / (3 * area)] : ring[0]!;
-}
-
 function prepare(data: TerrainData) {
   const woods = outline(data.zones.zones.filter(zone => zone.kind === 'woodland').map(zone => zone.polygon));
   // Open-air skate/snow spots reserve ground for grass & tree culling but are not buildings on the map.
@@ -52,34 +41,8 @@ function prepare(data: TerrainData) {
     const minor = ['service', 'residential', 'unclassified'].includes(road.kind);
     trace(major ? roads : minor ? lanes : walks, road.points, false);
   }
-  const places = data.zones.discoveryZones
-    .filter(place => place.id !== 'sam-minuteman-statue')
-    .map((place): MapPlace => {
-      const hero = data.zones.landmarks.find(site => site.id === place.id);
-      const anchor: Point = place.travelPoint ?? (hero ? [hero.x, hero.z] : center(place.polygon));
-      const polygons = [place.polygon, ...(place.additionalPolygons ?? [])];
-      return { id: place.id, name: place.name, kind: place.kind, anchor, sheet: sheetAt(...anchor), polygons, shape: outline(polygons) };
-    });
-  const viewpoints: { id: string; name: string; kind: string; sheet: Sheet; anchor: Point }[] = [
-    { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', kind: 'viewpoint', sheet: 'campus', anchor: [-126.4, -158] },
-    { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', kind: 'viewpoint', sheet: 'campus', anchor: [554, -246] },
-    { id: 'mcguirk-press-box', name: 'McGuirk Press Box', kind: 'viewpoint', sheet: 'campus', anchor: [-832, 1256] },
-    { id: 'umass-skate-park', name: 'UMass Skate Park', kind: 'viewpoint', sheet: 'campus', anchor: SKATE_PARK_TRAVEL },
-    { id: 'southwest-rail-jam', name: 'Southwest Rail Jam', kind: 'viewpoint', sheet: 'campus', anchor: RAIL_JAM_TRAVEL },
-  ];
-  for (const vp of viewpoints) {
-    if (places.some(p => p.id === vp.id)) continue;
-    const [ax, az] = vp.anchor;
-    places.push({
-      id: vp.id,
-      name: vp.name,
-      kind: vp.kind,
-      polygons: [[[[ax - 8, az - 8], [ax + 8, az - 8], [ax + 8, az + 8], [ax - 8, az + 8]]]],
-      anchor: vp.anchor,
-      sheet: vp.sheet,
-      shape: new Path2D(),
-    });
-  }
+  const places = travelPlaces(data.zones).map((place): MapPlace =>
+    ({ ...place, sheet: sheetAt(...place.anchor), shape: place.kind === 'viewpoint' ? new Path2D() : outline(place.polygons) }));
   return { woods, buildings, pond, roads, lanes, walks, places };
 }
 

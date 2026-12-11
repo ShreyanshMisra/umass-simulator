@@ -56,6 +56,9 @@ function pointInRing(x: number, z: number, ring: readonly Point[] | undefined) {
 export const UPWARD_SPAWN_PITCH = -0.22;
 export const DEFAULT_PITCH = 0.20;
 
+/** How far a viewpoint deck's nominal height may be from the landmark roof it snaps to. */
+const OVERLOOK_SNAP = 3;
+
 export interface OverlookDeck {
   id: string;
   name: string;
@@ -126,6 +129,11 @@ export function createController(
   function sampleWalkable(px: number, pz: number, refFootY = groundY, jumpY = 0) {
     const tg = ground(px, pz);
     return landmarkPhysics ? landmarkPhysics.sampleFloor(px, pz, refFootY, jumpY, tg) : { y: tg, elevated: false };
+  }
+  /** The floor a player placed at (x, z) from nowhere stands on: never inside a raised slab. */
+  function spawnWalkable(px: number, pz: number) {
+    const tg = ground(px, pz);
+    return landmarkPhysics ? landmarkPhysics.spawnFloor(px, pz, tg) : { y: tg, elevated: false };
   }
   function sampleGrade(dx: number, dz: number, span: number, limit = 0.58) {
     const fy = sampleWalkable(pos.x + dx, pos.z + dz, groundY, 0).y;
@@ -484,7 +492,7 @@ export function createController(
           pz = z + r * Math.sin((i / n) * 2 * Math.PI);
         if (px <= m.xMin + 1 || px >= maxX - 1 || pz <= m.zMin + 1 || pz >= maxZ - 1) continue;
         if (landmarkPhysics) {
-          const floor = sampleWalkable(px, pz, ground(px, pz), 0);
+          const floor = spawnWalkable(px, pz);
           const pondOk = floor.elevated || pondObstacles.canStand(px, pz, 0.6);
           if (baseObstacles.canStand(px, pz, 0.6) && pondOk && landmarkPhysics.canStand(px, pz, floor.y, 0.6)) {
             return [px, pz];
@@ -518,6 +526,13 @@ export function createController(
     Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
     speed = steer = lean = slopForward = slopSide = hopY = hopVy = airJumps = landDip = airPitch = reverseHold = 0;
     tapSprint = false;
+    if (overlook && landmarkPhysics) {
+      // Stand on the roof the landmark actually built, not a hand-measured height above the terrain.
+      // Sample inside the deck: arrivals can sit past its edge, over the parapet trim.
+      const ox = x - overlook.x, oz = z - overlook.z, inset = Math.min(1, (overlook.radius * 0.8) / (Math.hypot(ox, oz) || 1));
+      const roof = landmarkPhysics.floorNear(overlook.x + ox * inset, overlook.z + oz * inset, overlook.deckY, OVERLOOK_SNAP);
+      if (roof !== undefined) overlook = { ...overlook, deckY: roof };
+    }
     overlookDeck = overlook;
     beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
     state.heading = yaw = heading;
@@ -525,7 +540,7 @@ export function createController(
     updateSportsZone(x, z);
     const sampled = overlook
       ? { y: overlook.deckY, elevated: true }
-      : sampleWalkable(x, z, ground(x, z), 0);
+      : spawnWalkable(x, z);
     const waterY = overlook || sampled.elevated ? undefined : waterLevelAt(x, z);
     const depth = waterY !== undefined ? waterY - sampled.y : 0;
     if (waterY !== undefined && (winterSnow || state.character === 'makar') && depth > 0.02) {

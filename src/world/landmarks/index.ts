@@ -1,4 +1,4 @@
-import { landmarkRegions } from './regions';
+import { landmarkRegions, LANDMARK_MODULES } from './regions';
 import { Group, Mesh, Vector3, type BufferGeometry, type Material, type Matrix4, type Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingGeometry } from '../buildings';
@@ -10,65 +10,7 @@ import { LandmarkKit, type LandmarkBuilder, type LandmarkMarker, type LandmarkSi
 
 type Ground = (x: number, z: number) => number;
 
-/**
- * Hero landmark registry. Each builder is its own code-split module, so a
- * missing or slow hero never blocks the world: its reserved OSM footprints
- * render as a plain stand-in until the model is ready. All heroes stay
- * resident once built.
- */
-export const LANDMARK_MODULES: Record<string, () => Promise<{ default: LandmarkBuilder }>> = {
-  'amherst-rotary': () => import('./amherst-rotary'),
-  'amherst-cinema': () => import('./amherst-cinema'),
-  'amherst-town-common': () => import('./amherst-town-common'),
-  'downtown-corridor': () => import('./downtown-corridor'),
-  'sam-minuteman-statue': () => import('./sam-minuteman-statue'),
-  'haigis-mall': () => import('./haigis-mall'),
-  'campus-pond': () => import('./campus-pond'),
-  'southwest-basketball-court': () => import('./southwest-basketball-court'),
-  'southwest-rail-jam': () => import('./southwest-rail-jam'),
-  'orchard-hill-quad': () => import('./orchard-hill-quad'),
-  'commonwealth-honors-college': () => import('./commonwealth-honors-college'),
-  'baseball-field': () => import('./baseball-field'),
-  'track-complex': () => import('./track-complex'),
-  'cics': () => import('./cics'),
-  'curry-hicks-cage': () => import('./curry-hicks-cage'),
-  'newman-center': () => import('./newman-center'),
-  'pub-health': () => import('./pub-health'),
-  'berkshire-dining': () => import('./berkshire-dining'),
-  'hampshire-dining': () => import('./hampshire-dining'),
-  'franklin-dining': () => import('./franklin-dining'),
-  'life-science-laboratories': () => import('./life-science-laboratories'),
-  'physical-sci-building': () => import('./physical-sci-building'),
-  'boyden-gym': () => import('./boyden-gym'),
-  'lederle': () => import('./lederle'),
-  'conte': () => import('./conte'),
-  'rec-center': () => import('./rec-center'),
-  'ilc': () => import('./ilc'),
-  'isb': () => import('./isb'),
-  'worcester-dining': () => import('./worcester-commons'),
-  'isenberg': () => import('./isenberg'),
-  'south-college': () => import('./south-college'),
-  'whitmore': () => import('./whitmore'),
-  'goodell-hall': () => import('./goodell-hall'),
-  'durfee-conservatory': () => import('./durfee-conservatory'),
-  'thompson-hall': () => import('./thompson-hall'),
-  'herter-hall': () => import('./herter-hall'),
-  'design-building': () => import('./design-building'),
-  'garber-field': () => import('./garber-field'),
-  'mcguirk-stadium': () => import('./mcguirk-stadium'),
-  'du-bois': () => import('./du-bois'),
-  'old-chapel': () => import('./old-chapel'),
-  'fine-arts-center': () => import('./fine-arts-center'),
-  'mullins-center': () => import('./mullins-center'),
-  'campus-center': () => import('./campus-center'),
-  'student-union': () => import('./student-union'),
-  'the-spoke': () => import('./the-spoke'),
-  'stackers': () => import('./stackers'),
-  'monkey-bar': () => import('./monkey-bar'),
-  'umass-skate-park': () => import('./umass-skate-park'),
-  'mcmurphys': () => import('./mcmurphys'),
-  'antonios': () => import('./antonios'),
-};
+export { LANDMARK_MODULES };
 
 /** Per-landmark triangle budgets (default 4000). The Rail Jam is a whole event venue. */
 export const LANDMARK_TRIANGLE_BUDGETS: Record<string, number> = {

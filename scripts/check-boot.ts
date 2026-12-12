@@ -70,6 +70,23 @@ try {
   await page.keyboard.up('KeyW');
   await page.keyboard.press('KeyB');
   await page.waitForFunction('window.__umass.playerState().mode === "bike"');
+  // Destination picker works at phone width without needing to hit a canvas label.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.keyboard.press('KeyM');
+  const picker = page.getByRole('combobox', { name: 'Fast travel destination' });
+  await picker.selectOption('amherst-town-common');
+  const go = page.getByRole('button', { name: 'Go', exact: true });
+  for (const control of [picker, go]) {
+    const box = await control.boundingBox();
+    if (!box || box.height < 44 || box.x < 0 || box.x + box.width > 390) throw new Error('Travel controls out of bounds');
+  }
+  await go.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.campus-map[open]', { state: 'detached' });
+  await page.keyboard.press('KeyM');
+  await page.waitForSelector('[data-sheet="downtown"][aria-pressed="true"]');
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: 720 });
   page.off('websocket', countSocket);
   if (soloSockets) throw new Error(`EXPLORE opened ${soloSockets} WebSockets`);
 

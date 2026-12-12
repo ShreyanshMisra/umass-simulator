@@ -1,3 +1,4 @@
+import { extractSurvey } from './roof-survey';
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,3 +24,7 @@ const run = spawnSync('uv', ['run', '--script', script, '--', world, lidarCache,
 });
 if (run.error) throw new Error('The offline LiDAR bake requires uv on PATH.', { cause: run.error });
 if (run.status !== 0) process.exit(run.status ?? 1);
+
+const measured = JSON.parse(await readFile(join(world, 'buildings.json'), 'utf8'));
+await writeAtomic(fileURLToPath(new URL('./roof-measurements.json', import.meta.url)),
+  JSON.stringify(extractSurvey(measured), null, 2) + '\n');

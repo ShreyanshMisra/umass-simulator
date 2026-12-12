@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -12,13 +17,33 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20.11
+          node-version: "20.11"
           cache: npm
-      - run: npm ci
-      - run: npm ci --prefix server
-      - name: Typecheck and build
-        run: npm run build
-      - name: Unit tests (triangle budgets, physics, protocol)
-        run: npm test
-      - name: Server syntax check
-        run: node --check server/index.js && node --check server/stats.js
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm run setup
+      - name: Build, test and check the relay
+        run: npm run check
+
+  browser:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'browser-review')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.11"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm run setup
+      - run: npm run check:browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: campus-screenshots
+          path: browser-results/*.png
+          retention-days: 10

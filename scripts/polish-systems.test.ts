@@ -64,7 +64,7 @@ test('Extreme adds surface detail and stays selected on slow frames', () => {
   const extreme = profileFor('extreme', false);
   assert.ok(extreme.surfaceDetail > high.surfaceDetail);
   assert.ok(extreme.detailScale > high.detailScale);
-  assert.ok(extreme.shadowSize > high.shadowSize);
+  assert.equal(extreme.shadowSize, 2048);
   assert.equal(profileFor('extreme', true).shadowSize, high.shadowSize);
   const scaler = createQualityScaler(() => {}, 'extreme');
   for (let i = 0; i < 90; i++) scaler.recordFrame(38);
@@ -104,5 +104,22 @@ test('buildings chunk spatially at 250 m for finer frustum culling', (t) => {
     assert.equal(system.group.children.length, 2, 'buildings 300 m apart should land in distinct 250 m chunks');
   } finally {
     system.dispose();
+  }
+});
+
+test('auto recovers slowly at 60 Hz and avoids reacting to alternating windows', () => {
+  const scaler = createQualityScaler(() => {}, 'auto');
+  const feed = (ms: number, n = 45) => { for (let i = 0; i < n; i++) scaler.recordFrame(ms); };
+  feed(27);
+  const reduced = scaler.resScale;
+  for (let i = 0; i < 4; i++) { feed(16.67); feed(18); }
+  assert.equal(scaler.resScale, reduced);
+  feed(16.67, 180);
+  assert.ok(scaler.resScale > reduced);
+  for (const tier of ['low', 'medium', 'high', 'extreme'] as const) {
+    for (const mobile of [false, true]) {
+      const profile = profileFor(tier, mobile);
+      assert.ok(profile.maxDpr <= 1.5 && profile.shadowSize <= 2048);
+    }
   }
 });

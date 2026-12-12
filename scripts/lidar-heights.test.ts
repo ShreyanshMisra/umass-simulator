@@ -1,3 +1,4 @@
+import { applySurvey, extractSurvey } from './roof-survey';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -39,4 +40,25 @@ test('the surveyed vegetation spans the campus and downtown in local metres', as
     occupied.add(row * 3 + column);
   }
   assert.equal(occupied.size, 9);
+});
+
+test('roof survey restores measured heights only for unchanged footprints', async () => {
+  const buildings: BuildingFootprint[] = JSON.parse(await readFile(join(world, 'buildings.json'), 'utf8'));
+  const survey = JSON.parse(await readFile(new URL('./roof-measurements.json', import.meta.url), 'utf8'));
+  const measured = extractSurvey(buildings);
+  for (const [id, entry] of Object.entries(measured)) assert.deepEqual(survey[id], entry, id);
+  const roof = buildings.find(b => b.preLidarHeight)!;
+  const estimate = roof.preLidarHeight!;
+  const base = { ...roof, height: estimate };
+  delete base.preLidarHeight;
+  delete base.heightSource;
+  const changed = { ...base, polygon: [] };
+  const renamed = { ...base, id: 'new' };
+  applySurvey([base, changed, renamed], survey);
+  assert.deepEqual(base, roof);
+  for (const fallback of [changed, renamed]) {
+    assert.equal(fallback.height, estimate);
+    assert.equal(fallback.heightSource, 'osm-or-archetype');
+    assert.equal(fallback.preLidarHeight, undefined);
+  }
 });

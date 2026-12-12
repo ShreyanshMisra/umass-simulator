@@ -65,7 +65,7 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
     return {
       preset,
       maxPixels: mobile ? 1_650_000 : 2_300_000,
-      maxDpr: mobile ? 1.35 : 2.0,
+      maxDpr: mobile ? 1.35 : 1.5,
       shadowSize: mobile ? 1024 : 2048,
       shadowStride: 2,
       reflections: !mobile,
@@ -79,8 +79,8 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
     return {
       preset,
       maxPixels: mobile ? 2_600_000 : 5_400_000,
-      maxDpr: mobile ? 2 : 2.4,
-      shadowSize: mobile ? 2048 : 4096,
+      maxDpr: 1.5,
+      shadowSize: 2048,
       shadowStride: 1,
       reflections: true,
       surfaceDetail: 3,
@@ -92,7 +92,7 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
   return {
     preset,
     maxPixels: mobile ? 2_000_000 : 3_700_000,
-    maxDpr: 2.0,
+    maxDpr: 1.5,
     shadowSize: 2048,
     shadowStride: 1,
     reflections: true,
@@ -120,7 +120,7 @@ export function createQualityScaler(
   let preset: QualityPreset = mode === 'auto' ? (mobile ? 'medium' : 'high') : mode;
   let resScale = 1.0;
   let frameAcc = 0;
-  let frameCount = 0;
+  let frameCount = 0, stableWindows = 0;
 
   function apply() {
     onApply(profileFor(preset, mobile), resScale);
@@ -131,7 +131,7 @@ export function createQualityScaler(
     saveQuality(next);
     preset = next === 'auto' ? (mobile ? 'medium' : 'high') : next;
     resScale = 1.0;
-    frameAcc = frameCount = 0;
+    frameAcc = frameCount = stableWindows = 0;
     apply();
   }
 
@@ -142,6 +142,8 @@ export function createQualityScaler(
     if (frameCount < 45) return;
     const avg = frameAcc / frameCount;
     frameAcc = frameCount = 0;
+    // One slow window reduces load. Require four stable windows before recovery.
+    stableWindows = avg < 17.5 ? stableWindows + 1 : 0;
     if (avg > 19.5) {
       if (resScale > 0.72) {
         resScale = Math.max(0.7, Math.round((resScale - 0.12) * 100) / 100);
@@ -155,8 +157,14 @@ export function createQualityScaler(
         resScale = 0.85;
         apply();
       }
-    } else if (avg < 10.5 && resScale < 1.0) {
-      resScale = Math.min(1.0, Math.round((resScale + 0.08) * 100) / 100);
+    } else if (stableWindows >= 4) {
+      stableWindows = 0;
+      if (resScale < 1) {
+        resScale = Math.min(1, Math.round((resScale + 0.08) * 100) / 100);
+      } else if (preset === 'low' || (preset === 'medium' && !mobile)) {
+        preset = preset === 'low' ? 'medium' : 'high';
+        resScale = 0.8;
+      } else return;
       apply();
     }
   }

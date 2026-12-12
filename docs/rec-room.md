@@ -53,4 +53,4 @@ Solve shoulders and elbows toward the moving grips, with head and torso targets 
 - Inspect all four grips and rim contacts at 30 and 60 fps. Check keyboard and touch, muted playback, camera restoration and nearby traffic. Confirm other bar interactions still work.
 - Run `npm run check` and `npm run check:browser`. Capture front and side views plus a full acceptance clip with audio for review.
 
-The proposed first release covers the exterior and a local encounter. It leaves interiors, multiplayer synchronization of the scene, and changes to intoxication or scoring out of scope.
+The local encounter counts as four beers once the group takes the shot. Apply the regular beer effects when the camera returns, including after a late skip. Declining or skipping before the gulp has no effect. Carried beers stay in inventory.

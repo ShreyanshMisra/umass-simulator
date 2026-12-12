@@ -744,7 +744,8 @@ export function createEngine(
         });
         const ground = world.sampler.getTerrainHeight;
         if (recAnchor) {
-          recRoom = createRecRoom(recAnchor, ground, player, camera, drunkOverlay, soundscape, container);
+          recRoom = createRecRoom(recAnchor, ground, player, camera, drunkOverlay, soundscape, container,
+            () => bar?.drinkShotSki());
           scene.add(recRoom.group);
         }
         const isbOutline = zones.discoveryZones?.find(zone => zone.id === 'isb')?.polygon[0];
@@ -1062,11 +1063,11 @@ export function createEngine(
       lecture?.dispose();
       discovery?.dispose();
       observer.disconnect();
+      recRoom?.dispose();
       bar?.dispose();
       busLoop?.dispose();
       vending?.dispose();
       sports?.dispose();
-      recRoom?.dispose();
       npcs?.dispose();
       drunkOverlay?.dispose();
       player?.dispose();

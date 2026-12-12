@@ -275,11 +275,15 @@ test('The Rec Room allows one invitation per approach and restores the camera af
   const container = { ownerDocument: { createElement: () => skip }, append() {},
     classList: { add() {}, remove() {} } } as unknown as HTMLElement;
   let choice: { accept(): void; decline(): void };
+  let rounds = 0;
   const room = createRecRoom(anchor, ground, player, camera, {
     touch: false, hidePrompt() {}, hideDialogue() {}, cancelOffer() { choice.decline(); },
     showDialogue(name, text) { lines.push(name + ' ' + text); },
     offer(name, text, _, actions) { lines.push(name + ' ' + text); choice = actions; },
-  }, { playShotSki(cue) { cues.push(cue); } }, container);
+  }, { playShotSki(cue) { cues.push(cue); } }, container, () => {
+    assert.equal(room.active, false);
+    rounds++;
+  });
   t.after(room.dispose);
   try {
     const saved = camera.position.clone();
@@ -303,6 +307,7 @@ test('The Rec Room allows one invitation per approach and restores the camera af
     choice!.decline();
     assert.equal(room.active, false);
     assert.deepEqual(cues, []);
+    assert.equal(rounds, 0);
     assert.ok(camera.position.equals(saved));
     revisit();
     talk();
@@ -310,6 +315,7 @@ test('The Rec Room allows one invitation per approach and restores the camera af
     assert.equal(lines.at(-1), 'Ben I hope you like Jäger');
     step(7, 60);
     assert.deepEqual(cues, ['tap', 'gulp', 'cheer']);
+    assert.equal(rounds, 1);
     assert.equal(skip.hidden, true);
     assert.equal(room.active, false);
     revisit();
@@ -320,6 +326,14 @@ test('The Rec Room allows one invitation per approach and restores the camera af
     step(5);
     assert.equal(room.active, false);
     assert.deepEqual(cues, ['tap', 'gulp', 'cheer']);
+    assert.equal(rounds, 1, 'skipping before the gulp does not count');
+    revisit();
+    talk();
+    choice!.accept();
+    step(5);
+    skip.dispatchEvent(new Event('click'));
+    room.finish();
+    assert.equal(rounds, 2, 'skipping after the gulp counts exactly once');
   } finally {
     cleanup();
   }

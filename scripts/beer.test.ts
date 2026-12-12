@@ -1,4 +1,4 @@
-import { BEER_MIN, DECAY_PER_SECOND } from '../src/player/drunk';
+import { BEER_MAX, BEER_MIN, DECAY_PER_SECOND } from '../src/player/drunk';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { InstancedMesh, PerspectiveCamera } from 'three';
@@ -169,6 +169,22 @@ test('coolers spawn around campus landmarks and outside every bar in one Instanc
     step(10);
     assert.equal(bar.blackoutActive, false);
     assert.equal(downtownRecoveries, 1);
+    assert.equal(player.state.drunkLevel, 0);
+
+    player.state.carriedBeers = 2;
+    bar.drinkShotSki();
+    assert.equal(player.state.beers, 4);
+    assert.ok(player.state.drunkLevel >= 4 * BEER_MIN && player.state.drunkLevel <= 4 * BEER_MAX);
+    assert.equal(player.state.carriedBeers, 2);
+    assert.equal(bar.blackoutActive, false);
+    bar.drinkShotSki();
+    assert.equal(player.state.beers, 8);
+    assert.equal(player.state.drunkLevel, 100);
+    assert.equal(bar.blackoutActive, true);
+    assert.equal(blackouts.at(-1), 'The Rec Room');
+    step(10);
+    assert.equal(downtownRecoveries, 2);
+    assert.equal(player.state.beers, 0);
     assert.equal(player.state.drunkLevel, 0);
   } finally {
     bar.dispose();

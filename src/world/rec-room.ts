@@ -8,13 +8,14 @@ import type { LandmarkAnchor } from './geodata';
 import { toWorld } from './landmarks';
 import { buildShotSki } from './shot-ski';
 
+const gulpTime = 3;
 const names = ['Shrey', 'Ben', 'Nate'] as const;
 const { lerp, smoothstep } = MathUtils;
 
 export function createRecRoom(anchor: LandmarkAnchor, ground: (x: number, z: number) => number,
   player: ReturnType<typeof createController>, camera: PerspectiveCamera,
   overlay: Pick<DrunkOverlay, 'touch' | 'hidePrompt' | 'showDialogue' | 'hideDialogue' | 'offer' | 'cancelOffer'>,
-  audio: Pick<AudioSystem, 'playShotSki'>, container: HTMLElement) {
+  audio: Pick<AudioSystem, 'playShotSki'>, container: HTMLElement, onDrink: () => void) {
   const group = new Group();
   const [x, z] = toWorld(anchor, [-2.72, 10.55]);
   group.position.set(x, ground(x, z), z);
@@ -45,6 +46,8 @@ export function createRecRoom(anchor: LandmarkAnchor, ground: (x: number, z: num
   const target = new Vector3(), eye = new Vector3();
   function finish() {
     if (phase === 'idle') return;
+    // Release the camera and input lock before the bar can start a blackout.
+    const drank = phase === 'ski' && elapsed >= gulpTime;
     const offered = phase === 'offer';
     phase = 'idle';
     if (offered) overlay.cancelOffer();
@@ -58,6 +61,7 @@ export function createRecRoom(anchor: LandmarkAnchor, ground: (x: number, z: num
     camera.position.copy(savedCamera);
     camera.quaternion.copy(savedRotation);
     player.resetInput();
+    if (drank) onDrink();
   }
   skip.addEventListener('click', finish);
 
@@ -115,7 +119,7 @@ export function createRecRoom(anchor: LandmarkAnchor, ground: (x: number, z: num
       player.model.visible = true;
     } else if (phase === 'ski') {
       if (prev < 0.85 && elapsed >= 0.85) audio.playShotSki('tap');
-      if (prev < 3 && elapsed >= 3) audio.playShotSki('gulp');
+      if (prev < gulpTime && elapsed >= gulpTime) audio.playShotSki('gulp');
       if (prev < 4.25 && elapsed >= 4.25) audio.playShotSki('cheer');
       if (elapsed >= 5.15) finish();
     }

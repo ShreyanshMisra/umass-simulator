@@ -66,7 +66,8 @@ export function bootGame(container: HTMLElement): () => void {
       phase = 'init';
       if (controller.signal.aborted) return;
       ui.setProgress(0.80, 'Building campus landmarks and foliage...');
-      engine.setTerrain(data);
+      await engine.setTerrain(data, frac => ui.setProgress(0.80 + frac * 0.15));
+      if (controller.signal.aborted) return;
       ui.setProgress(0.95, 'Preparing golden-hour light...');
       const active = engine;
       const anisotropy = active.renderer.capabilities.getMaxAnisotropy();

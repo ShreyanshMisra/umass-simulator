@@ -17,6 +17,7 @@ export function mountAbout(parent: HTMLElement, id: string) {
       <section>
         <h3>Acknowledgements</h3>
         <p>Thanks to <a href="https://x.com/thijs" target="_blank" rel="noopener">@thijs</a> for popularizing browser-based recreations of real places, and to <a href="https://x.com/matthewyuart" target="_blank" rel="noopener">@matthewyuart</a>, whose <a href="https://stanfordsimulator.com/" target="_blank" rel="noopener">Stanford Simulator</a> inspired UMass Simulator.</p>
+        <p>Thank you to our contributors so far! <a href="https://x.com/shreyanshmisra6" target="_blank" rel="noopener">Shrey</a>, <a href="https://sammcgrail.com/" target="_blank" rel="noopener">Sam McGrail</a>, and <a href="https://github.com/sai-educ" target="_blank" rel="noopener">Sai Gattupalli</a>.</p>
       </section>
       <section>
         <h3>License</h3>

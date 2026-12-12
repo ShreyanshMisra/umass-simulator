@@ -70,6 +70,8 @@ Start by refining an existing landmark without downloading map data. See [CONTRI
 
 For the architecture, measurements, and proposed projects, see the [engineering audit](docs/engineering-audit.md).
 
+Thank you to our contributors so far! [Shrey](https://x.com/shreyanshmisra6), [Sam McGrail](https://sammcgrail.com/), and [Sai Gattupalli](https://github.com/sai-educ).
+
 ## Inspiration
 Huge shoutout to the people who sparked this whole wave of browser-based 3D campus sims. [@thijs](https://x.com/thijs) popularized bringing real-world places to life in browser simulators and [@matthewyuart](https://x.com/matthewyuart) created [Stanford Simulator](https://stanfordsimulator.com/) which kicked off the university simulator trend and inspired building one for UMass. There's a couple other popular ones floating around but I've really enjoyed [MIT Simulator](https://x.com/AydenSoderblom/status/2127856396805021737), [Berkeley Simulator](https://x.com/rikh1l/status/2127312116453687791), [Vanderbuilt Simulator](https://x.com/sefika_ozturk_/status/2127309992768508332), [UW Madison Simulator](https://x.com/caden_mcmann/status/2127500234121183513), [Harvard Simulator](https://x.com/dev1niscoool/status/2127886660948144376), and of course my life inspiration [Grand Theft Allston](https://gta7.sebland.com/). 
 

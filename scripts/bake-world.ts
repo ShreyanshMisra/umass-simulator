@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
+import { isDeepStrictEqual } from 'node:util';
+import { applySurvey } from './roof-survey';
+import { openAirSites } from './open-air-sites';
 import { parkCars } from './parked-cars';
 import { bakeDiscovery } from './discovery-zones';
 import { readFile } from 'node:fs/promises';
@@ -9,10 +14,13 @@ import { cache, world, writeAtomic } from './files';
 import { project, bounds } from './geography';
 import { clipLine, clipPolygon } from './geometry';
 
-const source = JSON.parse(await readFile(join(cache, 'osm.json'), 'utf8').catch(error => {
-  if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Run npm run fetch:osm before baking.');
-  throw error;
-}));
+const useCache = process.argv.includes('--from-cache');
+const input = useCache ? await readFile(join(cache, 'osm.json')) :
+  gunzipSync(await readFile(new URL('../data/osm-2026-12-02.json.gz', import.meta.url)));
+if (!useCache && createHash('sha256').update(input).digest('hex') !== '483e0b5798095b8f591d6cf20966b0fad2b81f900f9a446cc1f057c0daaeee17') {
+  throw new Error('OSM snapshot checksum mismatch');
+}
+const source = JSON.parse(input.toString('utf8'));
 if (source.remark || !Array.isArray(source.elements)) throw new Error('Incomplete OSM input.');
 const features = osmtogeojson(source, { flatProperties: false }).features;
 features.sort((a, b) => String(a.id).localeCompare(String(b.id), 'en'));
@@ -90,15 +98,35 @@ const buildings: BuildingFootprint[] = footprints.filter(b => !reserved.has(b.id
   ...(b.tags["building:material"] && { material: b.tags["building:material"] }),
   polygon: b.polygon, ...classify(b, zones),
 }));
+const survey = JSON.parse(await readFile(new URL('./roof-measurements.json', import.meta.url), 'utf8'));
+applySurvey(buildings, survey);
 const discoveryZones = bakeDiscovery(zones, landmarks, footprints, roadsPaths, haigisMall, athleticFields);
 const parkedCars = parkCars(parkingLots, roadsPaths.roads, footprints.map(f => f.polygon).concat(roadsPaths.pond));
 const parkingLotIndices = parkingLots.map(lot => treeClearings.indexOf(lot));
 const zoneData: ZonesData = { parkedCars, parkingLotIndices, athleticFields, discoveryZones, zones, landmarks, treeClearings, mappedTrees,
   landmarkFootprints: [...landmarkFootprints(footprints, reserved, zones, libraryTower), ...garberFootprints] };
+// These sites use dedicated map pins, so add them after baking discovery zones.
+for (const { anchor, footprint } of openAirSites) {
+  zoneData.landmarks.push(anchor);
+  zoneData.landmarkFootprints.push(footprint);
+}
 const outputs = [
   ['buildings.json', buildings], ['roads-paths.json', roadsPaths], ['zones.json', zoneData],
 ] as const;
 for (const [file, data] of outputs) {
-  if (!process.argv.includes('--zones-only') || file === 'zones.json') await writeAtomic(join(world, file), JSON.stringify(data));
+  if (process.argv.includes('--zones-only') && file !== 'zones.json') continue;
+  const path = join(world, file);
+  const json = JSON.stringify(data);
+  const current = await readFile(path, 'utf8').catch(error => {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  // Python's LiDAR pass can format the same numbers differently (7.0 vs 7).
+  const unchanged = current !== undefined && isDeepStrictEqual(JSON.parse(current), JSON.parse(json));
+  if (process.argv.includes('--dry-run') || process.argv.includes('--check')) {
+    console.log(file, unchanged ? 'unchanged' : 'would change');
+    if (!unchanged && process.argv.includes('--check')) process.exitCode = 1;
+  }
+  else if (!unchanged) await writeAtomic(path, json);
 }
 console.log(`Baked ${buildings.length} buildings, ${roadsPaths.roads.length} roads/paths, ${landmarks.length} landmark anchors and ${zones.length} zones.`);

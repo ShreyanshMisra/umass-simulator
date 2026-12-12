@@ -3,6 +3,7 @@
 !/README.md
 !/CONTRIBUTING.md
 !/docs/presence.md
+!/docs/engineering-audit.md
 !AGENT_CONSTITUTION.md
 !/.github/**/*.md
 
@@ -84,3 +85,7 @@ server/data/
 !/src/world/foliage/lawn-color.webp
 !/src/world/foliage/lawn-normal.webp
 !/src/world/foliage/leaf-litter.webp
+
+!/data/README.md
+!/data/osm-*.json.gz
+/browser-results/

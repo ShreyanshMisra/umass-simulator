@@ -7,10 +7,25 @@ import type { ZonesData } from '../src/world/geodata';
 import { buildLandmark, createSite, LANDMARK_MODULES, LANDMARK_TRIANGLE_BUDGETS, terrainCutouts, toLocal, toWorld } from '../src/world/landmarks';
 import { DECAL_SHEET, DECALS, LandmarkKit, ringArea, SURFACES } from '../src/world/landmarks/kit';
 import { subtractConvex } from '../src/world/terrain';
+import { landmarkRegions } from '../src/world/landmarks/regions';
+import { openAirSites } from './open-air-sites';
 import { world } from './files';
 
 const zones: ZonesData = JSON.parse(await readFile(join(world, 'zones.json'), 'utf8'));
 const tilted = (x: number, z: number) => 0.02 * x - 0.015 * z;
+
+test('each baked landmark has exactly one regional builder', () => {
+  const ids = zones.landmarks.map(site => site.id).sort();
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(Object.values(landmarkRegions).flat().sort(), ids);
+  assert.deepEqual(Object.keys(LANDMARK_MODULES).sort(), ids);
+});
+
+test('authored open-air sites match their shipped anchors and clearings', () => {
+  const custom = (id: string) => id.startsWith('custom/');
+  assert.deepEqual(openAirSites.map(s => s.anchor), zones.landmarks.filter(a => custom(a.sourceId)));
+  assert.deepEqual(openAirSites.map(s => s.footprint), zones.landmarkFootprints.filter(f => custom(f.id)));
+});
 
 test('reserved footprints carry stand-in heights, including the separately mapped library tower', () => {
   const byId = new Map(zones.landmarkFootprints.map(f => [f.id, f]));

@@ -61,7 +61,7 @@ test('stats store aggregates sessions, distances, zones, actions, peaks, and per
         activeSec: 30,
         walkM: 120,
         bikeM: 400,
-        zones: ['southwest', 'du-bois', 'du-bois', 'mcguirk-stadium'],
+        zones: ['southwest', 'du-bois', 'du-bois', 'mcguirk-stadium', 'unknown-id'],
         hops: 5,
         postcards: 1,
         busThanks: 2,
@@ -125,6 +125,12 @@ test('stats store aggregates sessions, distances, zones, actions, peaks, and per
     assert.deepEqual(snap.topCountries, ['US', 'CA']);
     assert.equal(snap.topSpot?.id, 'du-bois');
     assert.equal(snap.topSpot?.visits, 2);
+    assert.equal(snap.zoneVisits['du-bois'], 2);
+    assert.equal(snap.zoneVisits['du-bois-overlook'], 1);
+    assert.equal(snap.zoneVisits.southwest, 1);
+    assert.equal(snap.zoneVisits['the-spoke'], 1);
+    assert.equal(snap.zoneVisits.antonios, 0);
+    assert.ok(!('unknown-id' in snap.zoneVisits));
     assert.equal(snap.mcguirkVisits, 1);
     assert.equal(snap.overlookVisits, 1);
     assert.equal(snap.actions.beersDrunk, 9);
@@ -150,6 +156,7 @@ test('stats store aggregates sessions, distances, zones, actions, peaks, and per
     store.flushSync();
     const reloaded = createStatsStore({ filePath, now: () => clock });
     const snap2 = reloaded.getSnapshot();
+    assert.deepEqual(snap2.zoneVisits, snap.zoneVisits);
     assert.equal(snap2.uniquePeople, 2);
     assert.equal(snap2.totalVisits, 3);
     assert.equal(snap2.actions.busThanks, 2);
@@ -228,10 +235,11 @@ test('server exposes /stats, /stats.json, /api/stats, and /health over HTTP', as
 
     const jsonRes = await fetch(`http://127.0.0.1:${port}/stats.json`);
     assert.equal(jsonRes.status, 200);
-    const snap = (await jsonRes.json()) as { onlineNow: number; totalVisits: number; totalKm: number };
+    const snap = (await jsonRes.json()) as { onlineNow: number; totalVisits: number; totalKm: number; zoneVisits: Record<string, number> };
     assert.equal(snap.onlineNow, 1);
     assert.equal(snap.totalVisits, 1);
     assert.equal(snap.totalKm, 0.5);
+    assert.equal(snap.zoneVisits['campus-pond'], 1);
 
     const textRes = await fetch(`http://127.0.0.1:${port}/stats`);
     assert.equal(textRes.status, 200);

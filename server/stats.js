@@ -769,6 +769,8 @@ export function createStatsStore(options = {}) {
       skateKm: Number(skateKm.toFixed(1)),
       trackLaps,
       topSpot,
+      // Publish only known places. The store counts each zone once per visit.
+      zoneVisits: Object.fromEntries([...ZONE_CATALOG.keys()].map(id => [id, state.zones.get(id) ?? 0])),
       mcguirkVisits: state.zones.get('mcguirk-stadium') ?? 0,
       overlookVisits: state.zones.get('du-bois-overlook') ?? 0,
       antoniosVisits: state.zones.get('antonios') ?? 0,

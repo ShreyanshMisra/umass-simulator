@@ -173,3 +173,84 @@ body.stats-mode { display: block; }
     padding: 12px;
   }
 }
+
+.visit-map header, .visit-map footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.visit-map header { margin-bottom: 6px; }
+.visit-map h2 { margin: 0; }
+.visit-map .stats-btn[aria-pressed=true] { border-color: #3f0a0a #c25a4c #c25a4c #3f0a0a; }
+.visit-map .stats-btn[aria-pressed=false] { background: #42362a; border-color: #918673 #151813 #151813 #918673; }
+.visit-panels {
+  display: grid;
+  grid-template-columns: 56% 1fr;
+  height: 350px;
+  border: 2px solid;
+  border-color: #151813 #918673 #918673 #151813;
+  background: #201a15;
+}
+.visit-sheet { position: relative; background: #e8ddc2; }
+.visit-sheet canvas { position: absolute; inset: 0; touch-action: pan-y; cursor: crosshair; }
+.visit-sheet i {
+  position: absolute;
+  pointer-events: none;
+  top: -9px;
+  left: -9px;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #fff9e6;
+  outline: 1px solid #37200f;
+  box-shadow: inset 0 0 0 1px #37200f;
+}
+.visit-sheet a {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  background: #f9f0d6db;
+  padding: 1px 4px;
+  font-size: 10px;
+  color: #4b3d30;
+}
+.visit-list {
+  position: relative;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #78634e #201a15;
+  padding: 4px;
+}
+.visit-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  font: inherit;
+  color: #f4ebd9;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #413629;
+  padding: 6px 8px;
+  gap: 8px;
+  cursor: pointer;
+}
+.visit-list button:hover { background: #43372d; }
+.visit-list button[aria-pressed=true] { background: #761e1c; color: #fff7e2; }
+.visit-list strong {
+  border-right: 6px solid;
+  padding-right: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.visit-map footer { margin-top: 5px; color: #d8c7a8; font-size: 11px; }
+.visit-scale b { display: inline-block; width: 13px; height: 9px; }
+.visit-scale b:first-child { margin-left: 5px; }
+.visit-scale b:last-child { margin-right: 5px; }
+@media (max-width: 560px) {
+  .visit-panels { grid-template-columns: 100%; grid-template-rows: 318px 134px; height: auto; }
+  .visit-list { padding: 0; }
+  .visit-list button, .visit-map .stats-btn { min-height: 44px; }
+}

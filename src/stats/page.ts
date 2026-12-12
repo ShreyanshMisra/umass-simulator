@@ -1,4 +1,6 @@
 import './page.css';
+import { createHeatmap } from './heatmap';
+import type { ZoneVisits } from './visit-map';
 import { resolveStatsBaseUrl } from './config';
 
 interface DayRow {
@@ -21,6 +23,7 @@ interface StatsSnapshot {
   timeZone: string;
   since: string;
   onlineNow: number;
+  zoneVisits?: ZoneVisits;
   text: string;
   perDay: DayRow[];
   perHour: HourRow[];
@@ -119,6 +122,7 @@ export function mountStatsPage(container: HTMLElement) {
   shell.append(card);
   container.replaceChildren(shell);
 
+  const heatmap = createHeatmap();
   let disposed = false;
 
   async function load() {
@@ -134,7 +138,7 @@ export function mountStatsPage(container: HTMLElement) {
       onlineBadge.hidden = false;
       onlineBadge.textContent = `Online now: ${snap.onlineNow}`;
 
-      const nodes: HTMLElement[] = [];
+      const nodes: HTMLElement[] = [heatmap.root];
       const bullets = extractBullets(snap.text);
       if (bullets.length > 0) {
         const ul = document.createElement('ul');
@@ -178,6 +182,7 @@ export function mountStatsPage(container: HTMLElement) {
       }
 
       body.replaceChildren(...nodes);
+      void heatmap.update(snap.zoneVisits);
     } catch {
       if (disposed) return;
       meta.textContent = 'America/New_York';
@@ -199,6 +204,7 @@ export function mountStatsPage(container: HTMLElement) {
   return {
     dispose() {
       disposed = true;
+      heatmap.dispose();
       document.body.classList.remove('stats-mode');
       shell.remove();
     },

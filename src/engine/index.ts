@@ -17,6 +17,7 @@ import { createDiscovery } from '../world/discovery';
 import { createController, UPWARD_SPAWN_PITCH } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
 import { createSportsInteractions } from '../player/sports';
+import { createRecRoom } from '../world/rec-room';
 import { createNpcSystem } from '../world/npcs';
 import { mountDrunkOverlay } from '../ui/drunk-overlay';
 import { createSoundscape } from '../audio';
@@ -28,7 +29,7 @@ import { createSkyBirds } from '../world/birds';
 import { createStreetProps } from '../world/props';
 import { createSignboards, SIGN_CLEARINGS } from '../world/signboards';
 import { createBuildings } from '../world/buildings';
-import { createLandmarks, terrainCutouts } from '../world/landmarks';
+import { createLandmarks, terrainCutouts, toWorld } from '../world/landmarks';
 import { createTerrainSystem } from '../world/terrain';
 import { createSurroundings } from '../world/surroundings';
 import type { LawnMaps } from '../world/terrain-palette';
@@ -156,7 +157,8 @@ export function createEngine(
   let map: ReturnType<typeof createCampusMap> | undefined;
   const mapOpen = () => map?.open === true;
   let lecture: ReturnType<typeof createLectureTrial> | undefined;
-  const kegStandActive = () => npcs?.kegStandActive === true;
+  let recRoom: ReturnType<typeof createRecRoom> | undefined;
+  const sceneActive = () => npcs?.kegStandActive === true || recRoom?.active === true;
   const interactionOpen = () => lecture?.open === true || drunkOverlay?.offerOpen === true;
   let pauseMenu: ReturnType<typeof createPauseMenu> | undefined;
   const menuOpen = () => pauseMenu?.open === true;
@@ -216,14 +218,14 @@ export function createEngine(
     setRecording(!recording);
   }
   function toggleMap() {
-    if (interactionOpen() || kegStandActive()) return;
+    if (interactionOpen() || sceneActive()) return;
     if (!map || !player || introActive() || bar?.blackoutActive || recording || menuOpen()) return;
     player.resetInput();
     map.update(player.pos.x, player.pos.z, player.state.heading);
     map.toggle();
   }
   function toggleMenu(graphics = false) {
-    if (interactionOpen() || kegStandActive()) return;
+    if (interactionOpen() || sceneActive()) return;
     if (!pauseMenu || !player || introActive() || bar?.blackoutActive || recording || mapOpen()) return;
     player.resetInput();
     if (graphics) pauseMenu.openGraphics();
@@ -248,7 +250,7 @@ export function createEngine(
   }
   let lastStop: MapTravelTarget | undefined;
   function fastTravel(target: MapTravelTarget, fromDeepLink = false) {
-    if (!player || (!fromDeepLink && introActive()) || bar?.blackoutActive || kegStandActive() || !world) return;
+    if (!player || (!fromDeepLink && introActive()) || bar?.blackoutActive || sceneActive() || !world) return;
     if (!fromDeepLink && map) {
       const { x, z } = player.pos;
       const nearby = map.place(player.overlook?.id ?? map.nearestPlaceId());
@@ -289,7 +291,12 @@ export function createEngine(
   }
 
   function mapKey(event: KeyboardEvent) {
-    if (interactionOpen() || kegStandActive()) return;
+    if (recRoom?.active && !interactionOpen() && event.key === 'Escape') {
+      event.preventDefault();
+      recRoom.finish();
+      return;
+    }
+    if (interactionOpen() || sceneActive()) return;
     if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
         event.target instanceof HTMLInputElement) return;
     if (event.code === 'KeyG' && busLoop?.riding) {
@@ -447,7 +454,8 @@ export function createEngine(
     npcs?.update(dt, camera.position);
     bar?.update(dt);
     if (busLoop?.riding) busLoop.carryPlayer(player, dt);
-    else player.update(dt);
+    else if (!recRoom?.active) player.update(dt);
+    recRoom?.update(dt);
     npcs?.animateKegStand(dt, camera, () => bar?.drinkKegStand());
     lecture?.update(now);
     if (!bar?.blackoutActive) {
@@ -586,8 +594,8 @@ export function createEngine(
     thankDriver,
     react,
     hasPresence: () => Boolean(presence),
-    toggleBike: () => { if (!kegStandActive() && !lecture?.active && !mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
-    toggleView: () => { if (!kegStandActive() && !mapOpen() && !menuOpen() && !introActive()) player?.toggleView(); },
+    toggleBike: () => { if (!sceneActive() && !lecture?.active && !mapOpen() && !menuOpen() && !introActive()) player?.toggleBike(); },
+    toggleView: () => { if (!sceneActive() && !mapOpen() && !menuOpen() && !introActive()) player?.toggleView(); },
     sportPress(action: NonNullable<HudStateInput['sportAction']>) {
       if (sports?.touchAction() !== action) return;
       if (action === 'CATCH') sports.catchNearby();
@@ -619,6 +627,7 @@ export function createEngine(
     landmarkMarkers: () => landmarks?.markers ?? [],
     teleport: (x: number, z: number, heading: number, pitch?: number) => {
       if (!player) return;
+      recRoom?.finish();
       lecture?.stop();
       busLoop?.clearRide();
       stats.markTeleport();
@@ -630,6 +639,7 @@ export function createEngine(
     },
     teleportExact: (x: number, z: number, heading: number, pitch?: number) => {
       if (!player) return;
+      recRoom?.finish();
       lecture?.stop();
       busLoop?.clearRide();
       stats.markTeleport();
@@ -705,9 +715,13 @@ export function createEngine(
       birds = createSkyBirds();
       props = createStreetProps(data, world.sampler.getTerrainHeight);
       signs = createSignboards(world.sampler.getTerrainHeight);
-      const fireClearings = pond.fires.map(({ x, z }): Point => [x, z]);
+      const clearings = pond.fires.map(({ x, z }): Point => [x, z]);
+      const recAnchor = zones.landmarks.find(site => site.id === 'rec-room');
+      if (recAnchor) {
+        for (let i = -15; i <= 15; i += 3) clearings.push(toWorld(recAnchor, [i, 12.5]));
+      }
       if (!await pause()) return;
-      foliage = createFoliage(data, world.sampler.getTerrainHeight, fireClearings, SIGN_CLEARINGS, signs.obstacles);
+      foliage = createFoliage(data, world.sampler.getTerrainHeight, clearings, SIGN_CLEARINGS, signs.obstacles);
       foliage.setDetail(quality.profile.detailScale);
       detailScale = quality.profile.detailScale;
       scene.add(pond.group, geese.group, birds.mesh, foliage.group, props.group, signs.group);
@@ -715,7 +729,7 @@ export function createEngine(
       if (!await pause()) return;
       if (!debugView) {
         player = createController(canvas, camera, data, world.sampler.getTerrainHeight, soundscape,
-          () => mapOpen() || menuOpen() || interactionOpen() || kegStandActive() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles.concat(props.vehicleObstacles),
+          () => mapOpen() || menuOpen() || interactionOpen() || sceneActive() || introActive(), landmarks.physics, () => stats.recordHop(), signs.obstacles.concat(props.vehicleObstacles),
           () => passport.award('double-jump'));
         player.setWinterSnow(season === 'winter');
         scene.add(player.model, player.trailMesh);
@@ -729,6 +743,11 @@ export function createEngine(
           cancel: () => bar?.cancelHold(),
         });
         const ground = world.sampler.getTerrainHeight;
+        if (recAnchor) {
+          recRoom = createRecRoom(recAnchor, ground, player, camera, drunkOverlay, soundscape, container,
+            () => bar?.drinkShotSki());
+          scene.add(recRoom.group);
+        }
         const isbOutline = zones.discoveryZones?.find(zone => zone.id === 'isb')?.polygon[0];
         lecture = createLectureTrial(container, scene, player, ground, isbOutline, () => stats.markTeleport(), ms => {
           passport.recordLectureFinish(ms);
@@ -811,7 +830,7 @@ export function createEngine(
           canvas,
           world.sampler.getTerrainHeight,
           soundscape,
-          () => mapOpen() || menuOpen() || interactionOpen() || kegStandActive() || introActive() || Boolean(busLoop?.riding || bar?.blackoutActive),
+          () => mapOpen() || menuOpen() || interactionOpen() || sceneActive() || introActive() || Boolean(busLoop?.riding || bar?.blackoutActive),
           zones.landmarks.find(l => l.id === 'mcguirk-stadium'),
           (x, y, z) => Boolean(npcs?.hitTarget(x, y, z) || presence?.hitPlayer(x, y, z)),
           () => passport.award('football'),
@@ -830,7 +849,7 @@ export function createEngine(
           world.sampler.getTerrainHeight,
           soundscape,
           drunkOverlay,
-          () => mapOpen() || menuOpen() || interactionOpen() || kegStandActive(),
+          () => mapOpen() || menuOpen() || interactionOpen() || sceneActive(),
           zones.landmarks,
           () => {
             if (!player || introActive() || player.parachuting) return undefined;
@@ -841,7 +860,7 @@ export function createEngine(
             if (sportPrompt && (sportPrompt.accent === 'catch' || sports?.charging || sportPrompt.action.includes('Catch') || sportPrompt.action.includes('TOUCHDOWN') || sportPrompt.action.includes('GOAL!'))) {
               return sportPrompt;
             }
-            const npcPrompt = npcs?.getPrompt(drunkOverlay?.touch ?? false);
+            const npcPrompt = (!lecture?.active && recRoom?.getPrompt()) || npcs?.getPrompt(drunkOverlay?.touch ?? false);
             if (npcPrompt) return npcPrompt;
             if (sportPrompt) return sportPrompt;
             if (player.state.mode === 'walk') {
@@ -1044,6 +1063,7 @@ export function createEngine(
       lecture?.dispose();
       discovery?.dispose();
       observer.disconnect();
+      recRoom?.dispose();
       bar?.dispose();
       busLoop?.dispose();
       vending?.dispose();

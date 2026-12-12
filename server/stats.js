@@ -25,7 +25,7 @@ const OVERLOOK_NAMES = {
   'du-bois-overlook': 'Du Bois 26F Overlook',
   'mcguirk-press-box': 'McGuirk Press Box',
 };
-const BAR_ZONE_IDS = new Set(['the-spoke', 'stackers', 'monkey-bar', 'mcmurphys']);
+const BAR_ZONE_IDS = new Set(['rec-room', 'the-spoke', 'stackers', 'monkey-bar', 'mcmurphys']);
 
 function loadZoneCatalog() {
   const byId = new Map();

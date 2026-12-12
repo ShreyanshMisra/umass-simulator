@@ -53,6 +53,7 @@ const regions: Record<string, Record<string, Loader>> = {
     'umass-skate-park': () => import('./umass-skate-park'),
   },
   'downtown': {
+    'rec-room': () => import('./rec-room'),
     'the-spoke': () => import('./the-spoke'),
     'stackers': () => import('./stackers'),
     'monkey-bar': () => import('./monkey-bar'),

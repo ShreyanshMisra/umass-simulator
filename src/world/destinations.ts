@@ -12,6 +12,7 @@ const aliases = new Map([
   ['dubois-overlook', 'du-bois-overlook'], ['mcguirk', 'mcguirk-stadium'],
   ['garber', 'garber-field'], ['dubois', 'du-bois'], ['spoke', 'the-spoke'],
   ['pond', 'campus-pond'], ['chapel', 'old-chapel'], ['skate-park', 'umass-skate-park'],
+  ['the-rec-room', 'rec-room'], ['rec room', 'rec-room'], ['the rec room', 'rec-room'],
   ['rail-jam', 'southwest-rail-jam'],
 ]);
 

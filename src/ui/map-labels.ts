@@ -207,7 +207,7 @@ const AREA_KINDS = new Set(['residential', 'downtown']);
 /** Big, well-known places that get a label before the rest, in this order. */
 const MAJOR = ['campus-pond', 'du-bois', 'student-union', 'campus-center', 'old-chapel', 'mullins-center',
   'mcguirk-stadium', 'fine-arts-center', 'rec-center', 'haigis-mall', 'garber-field',
-  'amherst-town-common', 'amherst-cinema', 'antonios', 'the-spoke', 'amherst-rotary'];
+  'amherst-town-common', 'amherst-cinema', 'antonios', 'the-spoke', 'rec-room', 'amherst-rotary'];
 const NEARBY_M = 220;
 
 /**

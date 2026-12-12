@@ -66,7 +66,10 @@ export function planFastTravel(
       overlook: { ...deck, id: target.id, deckY: terrainHeight(deck.x, deck.z) + heightAboveTerrain },
     };
   }
-  const spot = SPOT_ARRIVALS[target.id];
+  // Stand back from the entrance so the sign and friends are in frame.
+  const spot = target.id === 'rec-room'
+    ? { arrival: [667.9, 966.6] as Point, look: [667.54, 970.7] as Point }
+    : SPOT_ARRIVALS[target.id];
   const [ax, az] = spot?.look ?? target.anchor;
   const arrival = spot?.arrival ?? ((target.id !== 'amherst-town-common' && arrivals.get(target.id)) || target.anchor);
   const [x, z] = clearSpot(...arrival, spot ? 12 : 90) ?? arrival;
@@ -76,6 +79,6 @@ export function planFastTravel(
     : target.id === 'amherst-town-common'
       ? 0.2
       : Math.atan2(look[0] - x, z - look[1]);
-  const pitch = /(du-bois|old-chapel|campus-pond)/i.test(target.id) ? UPWARD_SPAWN_PITCH : DEFAULT_PITCH;
+  const pitch = /(du-bois|old-chapel|campus-pond|rec-room)/i.test(target.id) ? UPWARD_SPAWN_PITCH : DEFAULT_PITCH;
   return { x, z, heading, pitch };
 }

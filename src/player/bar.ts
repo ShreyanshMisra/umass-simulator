@@ -306,16 +306,12 @@ export function createBarInteractions(
     return true;
   }
 
-  function drinkKegStand() {
+  function drinkRound(beers: number, spot: Omit<Spot, 'x' | 'z'>) {
     if (inputPaused() || blackoutClock >= 0) return;
     cancelHold();
-    const beers = 5;
     let level = state.drunkLevel;
     for (let i = 0; i < beers; i++) level = drinkBeer(level);
-    applyDrink({
-      name: 'Thad’s Keg Stand', blackout: 'THE KEG STOOD. YOU DIDN’T.',
-      x: player.pos.x, z: player.pos.z,
-    }, beers, level);
+    applyDrink({ ...spot, x: player.pos.x, z: player.pos.z }, beers, level);
   }
 
   function respawn() {
@@ -577,7 +573,10 @@ export function createBarInteractions(
     grab: () => grabFrom(near),
     drink: startDrinkNow,
     drinkGreenTeaShot,
-    drinkKegStand,
+    drinkKegStand: () => drinkRound(5, { name: 'Thad’s Keg Stand', blackout: 'THE KEG STOOD. YOU DIDN’T.' }),
+    drinkShotSki: () => drinkRound(4, {
+      name: 'The Rec Room', blackout: 'BLACKED OUT AT THE REC ROOM.', downtown: true,
+    }),
     promptAction, beginInteraction, endInteraction, cancelHold,
     /** Beer cooler spots found so far, for debugging and tests. */
     spots: () => spots.map(({ name, x, z }) => ({ name, x, z })),

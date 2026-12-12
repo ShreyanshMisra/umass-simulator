@@ -22,6 +22,7 @@ export interface AudioSystem {
   playGrabBeer(): void;
   playBottlePop(): void;
   playGulp(): void;
+  playShotSki(cue: 'tap' | 'gulp' | 'cheer'): void;
   playPuff(inhale: boolean): void;
   playBreakerClunk(): void;
   playGooseHonk(distance: number): void;
@@ -289,6 +290,24 @@ export function createSoundscape(): AudioSystem {
     },
     playPuff(inhale) {
       effect(true, inhale ? 370 : 1180, inhale ? 1050 : 350, 0.085, inhale ? 0.34 : 0.45);
+    },
+    playShotSki(cue) {
+      if (cue === 'tap') {
+        effect(false, 410, 145, 0.17, 0.085);
+        effect(true, 3100, 800, 0.18, 0.065);
+      } else if (cue === 'gulp') {
+        for (const [i, pitch] of [190, 235, 155, 210].entries()) {
+          effect(false, pitch, pitch * 1.65, 0.08, 0.085, i * 0.045);
+          effect(false, pitch * 1.5, 105, 0.09, 0.12, 0.065 + i * 0.045);
+        }
+      } else {
+        effect(true, 2600, 850, 0.15, 0.085);
+        effect(true, 3100, 1200, 0.12, 0.08, 0.08);
+        effect(true, 950, 1900, 0.22, 0.58, 0.1);
+        for (const [i, pitch] of [255, 324, 390].entries()) {
+          effect(false, pitch, pitch * 1.6, 0.046, 0.36, 0.09 + i * 0.055);
+        }
+      }
     },
     playGulp() {
       effect(false, 195, 320, 0.085, 0.08);

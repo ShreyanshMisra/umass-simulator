@@ -35,7 +35,9 @@ function loadZoneCatalog() {
       if (z?.id && z?.name) byId.set(z.id, { name: z.name, kind: z.kind ?? 'landmark' });
     }
   } catch {
-    // Optional if server runs standalone without public/world/zones.json.
+    // Deployments rooted at server/ can omit the public map assets.
+    const ids = JSON.parse(readFileSync(new URL('./zone-ids.json', import.meta.url), 'utf8'));
+    for (const id of ids) byId.set(id, { kind: 'landmark' });
   }
   for (const [id, name] of Object.entries(OVERLOOK_NAMES)) {
     if (!byId.has(id)) byId.set(id, { name, kind: 'landmark' });
@@ -134,14 +136,32 @@ function formatHour12(hour) {
   return `${h - 12} PM`;
 }
 
+// Work on local date labels, so DST never changes the number of calendar days.
+function rangeStart(today, days) {
+  const date = new Date(today + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() - days + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function emptyDetail() {
+  return { zones: {}, characters: {}, actions: {}, distance: {}, hours: Array(24).fill(0) };
+}
+
+function addCounts(target, counts) {
+  for (const [key, value] of Object.entries(counts)) {
+    if (value) target[key] = (target[key] ?? 0) + value;
+  }
+}
+
 export function createStatsStore(options = {}) {
   const filePath = options.filePath ?? process.env.STATS_FILE ?? DEFAULT_STATS_FILE;
   const timeZone = options.timeZone ?? process.env.STATS_TZ ?? DEFAULT_TZ;
   const nowFn = options.now ?? (() => Date.now());
   const { getParts, formatPeak } = makeTimeHelpers(timeZone);
 
-  const freshState = () => ({
-    since: new Date(nowFn()).toISOString(),
+  const freshState = (since = new Date(nowFn()).toISOString()) => ({
+    since,
+    detailSince: since,
     totalVisits: 0,
     totalActiveSec: 0,
     longestVisitSec: 0,
@@ -196,6 +216,13 @@ export function createStatsStore(options = {}) {
     const { day, hourKey } = getParts(now);
     if (hourKey === lastPeriod) return;
     lastPeriod = hourKey;
+    const oldest = rangeStart(day, 30);
+    for (const [key, bucket] of state.days) {
+      if (key < oldest && bucket.detail) {
+        delete bucket.detail;
+        dirty = true;
+      }
+    }
     for (const [buckets, current] of [[state.days, day], [state.hours, hourKey]]) {
       for (const [key, bucket] of buckets) {
         if (key >= current || !bucket.people) continue;
@@ -222,6 +249,7 @@ export function createStatsStore(options = {}) {
   function applyRaw(raw) {
     {
       if (typeof raw.since === 'string') state.since = raw.since;
+      if (typeof raw.detailSince === 'string') state.detailSince = raw.detailSince;
       state.totalVisits = Number(raw.totalVisits) || 0;
       state.totalActiveSec = Number(raw.totalActiveSec) || 0;
       state.longestVisitSec = Number(raw.longestVisitSec) || 0;
@@ -236,6 +264,7 @@ export function createStatsStore(options = {}) {
         for (const [id, info] of Object.entries(raw.visitors)) {
           if (info && typeof info === 'object') {
             state.visitors.set(id, {
+              lastDay: info.lastDay ?? info.firstDay,
               visits: Number(info.visits) || 1,
               firstDay: typeof info.firstDay === 'string' ? info.firstDay : '',
             });
@@ -288,6 +317,7 @@ export function createStatsStore(options = {}) {
           if (d && typeof d === 'object') {
             state.days.set(day, {
               ...loadPeople(d),
+              detail: d.detail,
               newPeople: Number(d.newPeople) || 0,
               visits: Number(d.visits) || 0,
               activeSec: Number(d.activeSec) || 0,
@@ -322,6 +352,7 @@ export function createStatsStore(options = {}) {
     for (const [day, d] of state.days) {
       days[day] = {
         ...(d.people ? { people: [...d.people] } : { peopleCount: d.peopleCount }),
+        detail: d.detail,
         newPeople: d.newPeople,
         visits: d.visits,
         activeSec: Number(d.activeSec.toFixed(2)),
@@ -337,6 +368,7 @@ export function createStatsStore(options = {}) {
     }
     return {
       since: state.since,
+      detailSince: state.detailSince,
       totalVisits: state.totalVisits,
       totalActiveSec: Number(state.totalActiveSec.toFixed(2)),
       longestVisitSec: Number(state.longestVisitSec.toFixed(2)),
@@ -534,6 +566,7 @@ export function createStatsStore(options = {}) {
     const { day, hourKey, hourNum } = getParts(now);
     const dayEntry = ensureDay(day);
     const hourEntry = ensureHour(hourKey);
+    const detail = dayEntry.detail ??= emptyDetail();
     const event = payload.event === 'start' || payload.event === 'leave' ? payload.event : 'heartbeat';
 
     let visit = visitStates.get(visitId);
@@ -548,6 +581,7 @@ export function createStatsStore(options = {}) {
       state.totalVisits++;
       dayEntry.visits++;
       state.hourOfDayVisits[hourNum]++;
+      detail.hours[hourNum]++;
       if (hourNum < 5) state.lateNightVisits++;
       if (payload.isMobile === true) state.mobileVisits++;
       if (VALID_MODES.has(payload.mode)) {
@@ -556,6 +590,7 @@ export function createStatsStore(options = {}) {
       }
       if (VALID_CHARACTERS.has(payload.character) && payload.character !== 'football') {
         state.characters[payload.character]++;
+        addCounts(detail.characters, { [payload.character]: 1 });
       }
       if (VALID_TIMES.has(payload.timeOfDay)) {
         state.timesOfDay[payload.timeOfDay]++;
@@ -572,6 +607,12 @@ export function createStatsStore(options = {}) {
       dirty = true;
     }
 
+    // Only the last active date is needed to deduplicate all trailing windows.
+    const visitor = state.visitors.get(visitorId);
+    if (visitor && visitor.lastDay !== day) {
+      visitor.lastDay = day;
+      dirty = true;
+    }
     if (!dayEntry.people.has(visitorId) || !hourEntry.people.has(visitorId)) dirty = true;
     dayEntry.people.add(visitorId);
     hourEntry.people.add(visitorId);
@@ -589,6 +630,7 @@ export function createStatsStore(options = {}) {
     const bikeM = clampNonNegFloat(payload.bikeM, MAX_DIST_DELTA_M);
     const skateM = clampNonNegFloat(payload.skateM, MAX_DIST_DELTA_M);
     if (walkM || bikeM || skateM) {
+      addCounts(detail.distance, { walkM, bikeM, skateM });
       state.distance.walkM += walkM;
       state.distance.bikeM += bikeM;
       state.distance.skateM += skateM;
@@ -600,6 +642,7 @@ export function createStatsStore(options = {}) {
         const z = cleanZoneId(rawZone);
         if (!z || visit.seenZones.has(z)) continue;
         visit.seenZones.add(z);
+        if (ZONE_CATALOG.has(z)) addCounts(detail.zones, { [z]: 1 });
         state.zones.set(z, (state.zones.get(z) ?? 0) + 1);
         dirty = true;
       }
@@ -614,14 +657,9 @@ export function createStatsStore(options = {}) {
     const beersDrunk = clampNonNegInt(payload.beersDrunk, 50);
     const blackouts = clampNonNegInt(payload.blackouts, 20);
     if (hops || postcards || fastTravels || stadiumLights || busThanks || beersGrabbed || beersDrunk || blackouts) {
-      state.actions.hops += hops;
-      state.actions.postcards += postcards;
-      state.actions.fastTravels += fastTravels;
-      state.actions.stadiumLights += stadiumLights;
-      state.actions.busThanks += busThanks;
-      state.actions.beersGrabbed += beersGrabbed;
-      state.actions.beersDrunk += beersDrunk;
-      state.actions.blackouts += blackouts;
+      const actions = { hops, postcards, fastTravels, stadiumLights, busThanks, beersGrabbed, beersDrunk, blackouts };
+      addCounts(state.actions, actions);
+      addCounts(detail.actions, actions);
       dirty = true;
     }
 
@@ -648,6 +686,7 @@ export function createStatsStore(options = {}) {
       for (const ch of payload.characterSwitches.slice(0, 20)) {
         if (VALID_CHARACTERS.has(ch) && ch !== 'football') {
           state.characters[ch]++;
+          addCounts(detail.characters, { [ch]: 1 });
           dirty = true;
         }
       }
@@ -665,10 +704,32 @@ export function createStatsStore(options = {}) {
   function getSnapshot() {
     const now = nowFn();
     const online = onlineNow(now);
+    const { day: today } = getParts(now);
+    const windowFor = days => ({
+      ...emptyDetail(), start: rangeStart(today, days), uniquePeople: 0, totalVisits: 0, activeSec: 0,
+    });
+    const windows = { today: windowFor(1), week: windowFor(7), month: windowFor(30) };
+    const ranges = Object.values(windows);
     const uniquePeople = state.visitors.size;
     let returningPeople = 0;
     for (const info of state.visitors.values()) {
+      for (const range of ranges) {
+        if (info.lastDay >= range.start) range.uniquePeople++;
+      }
       if (info.visits > 1) returningPeople++;
+    }
+    for (const [day, bucket] of state.days) {
+      for (const range of ranges) {
+        if (day < range.start || day > today) continue;
+        // Older snapshots kept only counts for past days. Preserve that lower bound.
+        range.uniquePeople = Math.max(range.uniquePeople, peopleCount(bucket));
+        range.totalVisits += bucket.visits;
+        range.activeSec += bucket.activeSec;
+        if (!bucket.detail) continue;
+        for (const key of ['zones', 'characters', 'actions', 'distance', 'hours']) {
+          addCounts(range[key], bucket.detail[key]);
+        }
+      }
     }
     const returningPct = uniquePeople > 0 ? Math.round((returningPeople / uniquePeople) * 100) : 0;
     const totalHours = state.totalActiveSec / 3600;
@@ -751,6 +812,14 @@ export function createStatsStore(options = {}) {
       timeZone,
       since: state.since,
       onlineNow: online,
+      today,
+      detailSince: state.detailSince,
+      detailDay: getParts(Date.parse(state.detailSince)).day,
+      ranges: windows,
+      activeSec: state.totalActiveSec,
+      hours: [...state.hourOfDayVisits],
+      characters: { ...state.characters },
+      distance: { ...state.distance },
       uniquePeople,
       totalVisits: state.totalVisits,
       returningPeople,

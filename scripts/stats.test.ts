@@ -257,3 +257,40 @@ test('server exposes /stats, /stats.json, /api/stats, and /health over HTTP', as
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('calendar windows deduplicate players, retain daily activity across restarts and roll off at local midnight', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'stats-window-'));
+  let now = 0;
+  const options = { filePath: join(dir, 'stats.json'), now: () => now, timeZone: 'America/New_York' };
+  try {
+    const store = createStatsStore(options);
+    // The week crosses the spring DST transition.
+    for (const day of ['02-08', '02-09', '03-03', '03-04', '03-10']) {
+      now = Date.parse('2026-' + day + 'T16:00:00Z');
+      store.recordPing({ visitorId: day === '03-04' || day === '03-10' ? 'same-user' : 'user-' + day,
+        visitId: 'visit-' + day, event: 'start', activeSec: 60, character: 'sam', characterSwitches: ['makar'],
+        zones: ['du-bois', 'du-bois', 'unknown-id'], bikeM: 123, postcards: 2 });
+    }
+    store.flushSync();
+    const restored = createStatsStore(options);
+    const snap = restored.getSnapshot();
+    const { today, week, month } = snap.ranges;
+    assert.deepEqual([today.totalVisits, week.totalVisits, month.totalVisits, snap.totalVisits], [1, 2, 4, 5]);
+    assert.deepEqual([today.uniquePeople, week.uniquePeople, month.uniquePeople, snap.uniquePeople], [1, 1, 3, 4]);
+    assert.equal(week.activeSec, 120);
+    assert.deepEqual(week.zones, { 'du-bois': 2 });
+    assert.deepEqual(week.characters, { sam: 2, makar: 2 });
+    assert.deepEqual(week.actions, { postcards: 4 });
+    assert.deepEqual(week.distance, { bikeM: 246 });
+    assert.equal(week.hours[11], 1);
+    assert.equal(week.hours[12], 1);
+    assert.ok(!JSON.stringify(snap).includes('same-user'));
+    now = Date.parse('2026-03-11T04:00:00Z');
+    const next = restored.getSnapshot().ranges;
+    assert.equal(next.today.totalVisits, 0);
+    assert.equal(next.week.totalVisits, 1);
+    assert.equal(next.month.totalVisits, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

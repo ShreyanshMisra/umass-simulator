@@ -33,3 +33,8 @@ test('both map sheets include all zone centers at desktop and phone widths even 
     }
   }
 });
+
+test('the standalone relay recognizes every visit-map zone', () => {
+  const ids = JSON.parse(readFileSync('server/zone-ids.json', 'utf8'));
+  assert.deepEqual(ids.sort(), zones.discoveryZones.map(zone => zone.id).sort());
+});

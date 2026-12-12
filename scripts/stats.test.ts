@@ -163,17 +163,21 @@ test('stats store aggregates sessions, distances, zones, actions, peaks, and per
 test('server exposes /stats, /stats.json, /api/stats, and /health over HTTP', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'umass-server-'));
   const statsFile = join(dir, 'stats.json');
-  const port = 18787 + Math.floor(Math.random() * 1000);
+  let port = 0;
   const child = spawn(process.execPath, ['server/index.js'], {
-    env: { ...process.env, PORT: String(port), STATS_FILE: statsFile, ALLOWED_ORIGINS: 'https://preview.vercel.app' },
+    env: { ...process.env, DATABASE_URL: '', PORT: '0', STATS_FILE: statsFile, ALLOWED_ORIGINS: 'https://preview.vercel.app' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
   try {
     await new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('Server start timeout')), 5000);
+      let output = '';
       child.stdout.on('data', chunk => {
-        if (String(chunk).includes('listening on port')) {
+        output += String(chunk);
+        const match = output.match(/listening on port (\d+)\r?\n/);
+        if (match) {
+          port = Number(match[1]);
           clearTimeout(timeout);
           resolve();
         }
@@ -237,8 +241,11 @@ test('server exposes /stats, /stats.json, /api/stats, and /health over HTTP', as
     assert.match(body, /1 different person played, over 1 visit\./);
     assert.match(body, /Campus Pond \(1 visit\)/);
   } finally {
-    child.kill('SIGTERM');
-    await new Promise(resolve => child.once('exit', resolve));
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise(resolve => child.once('exit', resolve));
+      child.kill('SIGTERM');
+      await exited;
+    }
     rmSync(dir, { recursive: true, force: true });
   }
 });

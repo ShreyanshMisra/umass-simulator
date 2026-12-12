@@ -2,16 +2,12 @@
 // Runs once per map draw (open, sheet switch, zoom, pan), never per frame.
 
 import { travelPlaces, type TravelPlace } from '../world/fast-travel';
+import { sheetAt, type Sheet } from '../world/map-sheet';
 import type { ZonesData } from '../world/geodata';
 
 export type Rect = { x: number; y: number; w: number; h: number };
-export type Sheet = 'campus' | 'downtown';
+export { sheetAt, type Sheet };
 export type MapPlace = TravelPlace & { sheet: Sheet };
-
-// The downtown approach begins just north of the Triangle Street rotary.
-export function sheetAt(x: number, z: number): Sheet {
-  return x > 0 && z >= 750 ? 'downtown' : 'campus';
-}
 
 export function mapPlaces(zones: ZonesData): MapPlace[] {
   return travelPlaces(zones).map(place => ({ ...place, sheet: sheetAt(...place.anchor) }));

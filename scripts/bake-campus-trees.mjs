@@ -52,7 +52,7 @@ function bytesOf(values) {
 }
 
 function treeModelsBinary(sets) {
-  const header = {}, parts = [];
+  const header = { version: 1 }, parts = [];
   let offset = 0;
   for (const [set, models] of Object.entries(sets)) {
     header[set] = {};

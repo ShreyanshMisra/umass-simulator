@@ -1,12 +1,13 @@
+import { decodeTreeGeometry } from './tree-geometry';
 import { WINTER_CANOPY_FRAGMENT, WINTER_CANOPY_VARYINGS, WINTER_CANOPY_VERTEX } from './winter-canopy';
 import {
-  BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4,
+  type BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4,
   type Material, MeshDepthMaterial, MeshLambertMaterial, Object3D, RGBADepthPacking, ShaderChunk,
   SRGBColorSpace, TextureLoader, Vector2, type Vector3,
 } from 'three';
 import { patchHorizonFog } from '../../engine/horizon-fog';
 import modelUrl from './campus-trees.bin?url';
-import { parseTreeModels, type TreeModel, type TreeModels } from './tree-models';
+import { parseTreeModels, type TreeModels } from './tree-models';
 import atlasUrl from './campus-leaves.webp';
 import normalsUrl from './campus-leaf-normals.webp';
 import { SPECIES, type Species } from './palette';
@@ -25,23 +26,6 @@ export interface TreeInstance {
 
 const TREES_PER_SPECIES = 28;
 const LOD_STEP = 8;
-
-// The checked-in meshes and texture atlas are produced by scripts/bake-campus-trees.mjs.
-function decodeTreeGeometry(data: TreeModel | undefined): BufferGeometry {
-  if (!data) throw new Error('Tree geometry is missing a species.');
-  // Copies: the parsed models are cached and shared, and scale() rewrites the normals in place.
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(Float32Array.from(data.positions, n => n / 512), 3));
-  geometry.setAttribute('normal', new BufferAttribute(data.normals.slice(), 3, true));
-  geometry.setAttribute('uv', new BufferAttribute(data.uv.slice(), 2, true));
-  geometry.setAttribute('color', new BufferAttribute(data.shades.slice(), 3, true));
-  const canopy = new Float32Array(geometry.getAttribute('position').count);
-  canopy.fill(1, data.branchVertexCount);
-  geometry.setAttribute('canopy', new BufferAttribute(canopy, 1));
-  geometry.setIndex(new BufferAttribute(data.indices.slice(), 1));
-  geometry.computeBoundingBox();
-  return geometry;
-}
 
 let modelRequest: Promise<TreeModels> | undefined;
 

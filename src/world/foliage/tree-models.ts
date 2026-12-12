@@ -20,7 +20,9 @@ export type TreeModels = Record<'near' | 'distant', Record<string, TreeModel | u
 
 export function parseTreeModels(buffer: ArrayBuffer): TreeModels {
   const headerLength = new DataView(buffer).getUint32(0, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerLength))) as Record<keyof TreeModels, Record<string, PackedTree>>;
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerLength))) as
+    { version: number } & Record<keyof TreeModels, Record<string, PackedTree>>;
+  if (header.version !== 1) throw new Error('Unsupported tree mesh version');
   const data = (4 + headerLength + 3) & ~3;
   function words<T extends Int16Array | Uint16Array>(Type: new (length: number) => T, [offset, length]: Section): T {
     const bytes = new Uint8Array(buffer, data + offset, length * 2);

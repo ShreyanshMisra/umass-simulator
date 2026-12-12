@@ -134,6 +134,8 @@ export function bootGame(container: HTMLElement): () => void {
         },
         markers: () => active.landmarkMarkers(),
         playerState: () => active.playerState(),
+        inspectArrival: active.inspectArrival,
+        setQuality: active.setQuality,
         stats: () => ({ ...active.renderer.info.render, geometries: active.renderer.info.memory.geometries }),
       },
     });

@@ -114,3 +114,27 @@
 .map-callout[hidden] { display: none; }
 .campus-map .map-callout button { padding: 4px 8px; text-align: left; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .campus-map .map-callout button.seen { color: #782923; font-weight: bold; }
+
+.map-picker select {
+  flex: none;
+  width: min(190px, 52vw);
+  font: inherit;
+  color: #34372c;
+  background: #fff5e4;
+  border: 1px solid #736858;
+  border-radius: 1px;
+}
+.campus-map .map-picker button:disabled { background: #675f52; cursor: default; }
+@media (pointer: coarse), (max-width: 480px) {
+  .map-picker > *, .map-quick > *, .map-share button, .campus-map [data-network] { min-height: 44px; min-width: 44px; }
+}
+.map-picker, .map-share {
+  display: flex; align-items: stretch; gap: 4px; flex-wrap: wrap; margin: 0 9px 7px;
+}
+.map-picker[hidden], .map-share[hidden] { display: none; }
+.map-picker select { flex: 1 1 110px; min-width: 0; }
+.map-picker [data-back] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-share { align-items: center; justify-content: space-between; color: #782525; font-weight: bold; }
+.map-picker [aria-pressed=true], .map-picker [data-go]:enabled, .map-share button {
+  color: #fff5df; background: #45523c; border-color: #a49f88 #2b3227 #2b3227 #a49f88;
+}

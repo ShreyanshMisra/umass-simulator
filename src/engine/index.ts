@@ -1,3 +1,4 @@
+import { createFrameMetrics } from './frame-metrics';
 import { createWordmark } from '../ui/brand';
 import { loadSeason, saveSeason, type Season } from './season';
 import { createPvtaBusLoop } from '../world/pvta-bus';
@@ -7,7 +8,8 @@ import { createLectureTrial, LECTURE_START } from '../player/time-trial';
 import { deliverPostcard } from '../ui/postcard-share';
 import { Mesh, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { createDrunkPass } from './drunk-pass';
-import { createCampusMap, type MapTravelTarget } from '../ui/campus-map';
+import { createCampusMap } from '../ui/campus-map';
+import { createDestinations, previousStop, viewpointUrl, type MapTravelTarget } from '../world/destinations';
 import { createPauseMenu } from '../ui/pause-menu';
 import type { HudStateInput } from '../ui';
 import { createPassport } from '../world/passport';
@@ -42,7 +44,6 @@ import { isMobileClient, computeEffectiveDpr, createQualityScaler, QUALITY_LABEL
 import { mountTitle } from '../ui/title';
 import { createStatsTracker } from '../stats/tracker';
 import { planFastTravel } from '../world/fast-travel';
-import { RAIL_JAM_TRAVEL, SKATE_PARK_TRAVEL } from '../world/skate-spots';
 
 export interface EngineMenuSync {
   onEnterGame?: (canvas: HTMLCanvasElement) => void;
@@ -244,15 +245,27 @@ export function createEngine(
     menuSync?.syncQualityLabel(quality.label);
     requestRender();
   }
+  let lastStop: MapTravelTarget | undefined;
   function fastTravel(target: MapTravelTarget, fromDeepLink = false) {
     if (!player || (!fromDeepLink && introActive()) || bar?.blackoutActive || kegStandActive() || !world) return;
+    if (!fromDeepLink && map) {
+      const { x, z } = player.pos;
+      const nearby = map.place(player.overlook?.id ?? map.nearestPlaceId());
+      const transient = player.airborne || player.state.ridingBus || player.railJamActive || player.parachuting ||
+        player.state.swimming || !!player.overlook || player.state.seated;
+      if (nearby) lastStop = previousStop(nearby, [x, z], player.state.heading, transient,
+        !transient && !!player.clearSpot(x, z, 0));
+    }
     stats.markTeleport();
     player.cancelParachute();
     lecture?.stop();
     busLoop?.clearRide();
     sports?.cancelQuarterback();
     if (!fromDeepLink) stats.recordFastTravel();
-    const pose = planFastTravel(target, landmarks?.arrivals ?? new Map(), player.clearSpot, world.sampler.getTerrainHeight);
+    const back = target.returnHeading === undefined ? undefined : player.clearSpot(...target.anchor, 3);
+    const destination = target.returnHeading === undefined ? target : map?.place(target.id) ?? target;
+    const pose = back ? { x: back[0], z: back[1], heading: target.returnHeading!, pitch: UPWARD_SPAWN_PITCH, overlook: undefined }
+      : planFastTravel(destination, landmarks?.arrivals ?? new Map(), player.clearSpot, world.sampler.getTerrainHeight);
     player.teleport(pose.x, pose.z, pose.heading, pose.pitch, pose.overlook);
     if (map?.open) map.toggle();
     discovery?.update(player.pos.x, player.pos.z);
@@ -307,11 +320,14 @@ export function createEngine(
     }
   }
   window.addEventListener('keydown', mapKey);
+  const metrics = createFrameMetrics(perf.enabled);
+  if (perf.enabled) Object.assign(window, { __umassFrames: metrics });
   let lastTime = 0;
 
   let frame = 0;
   function visibilityChanged() {
     if (document.hidden) {
+      metrics.pause();
       cancelAnimationFrame(frame);
       frame = 0;
       lastTime = 0;
@@ -337,7 +353,7 @@ export function createEngine(
   }
 
   const focus = new Vector3();
-  function draw(target: Vector3) {
+  function draw(target: Vector3, gameplayStart?: number) {
     const t0 = performance.now();
     const seconds = debugView && !animatePreview ? 0 : t0 / 1000;
     perf.beginFrame();
@@ -376,7 +392,10 @@ export function createEngine(
       capturePostcard(canvas);
     }
     perf.endFrame(lighting.shadowUpdates);
-    if (!debugView) quality.recordFrame(performance.now() - t0);
+    if (gameplayStart !== undefined) {
+      const interval = metrics.record(gameplayStart, t0, performance.now());
+      if (interval) quality.recordFrame(interval);
+    }
     if (!debugView || animatePreview) requestRender();
   }
 
@@ -398,6 +417,7 @@ export function createEngine(
     const seconds = now / 1000;
     lastTime = now;
     if (intro && introActive()) {
+      metrics.pause();
       busLoop?.update(dt);
       intro.update(dt);
       lighting.update(intro.focus(introFocus), seconds);
@@ -407,6 +427,7 @@ export function createEngine(
       return;
     }
     if (mapOpen() || menuOpen() || interactionOpen()) {
+      metrics.pause();
       lecture?.update(now, false);
       if (seasonRedraw) {
         seasonRedraw = false;
@@ -452,7 +473,7 @@ export function createEngine(
     updateHud?.({ mode, ridePreference, skateTrick: player.lastTrickCallout, trickCombo: player.trickCombo, parachuting: player.parachuting, parachuteGlide: player.parachuteGlideInfo, timeTrialActive: Boolean(lecture?.active), railJamActive: player.railJamActive, ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
       sportCharge: sports?.charging ? sports.chargeAmount : undefined, drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce: onHockeyIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
-    draw(player.pos);
+    draw(player.pos, now);
   }
 
   function gameplayPose(active: NonNullable<typeof player>): CameraPose {
@@ -620,6 +641,15 @@ export function createEngine(
       requestRender();
     },
     playerState: () => player?.state,
+    inspectArrival: (x: number, z: number) => {
+      if (!player || !world) return;
+      const point = new Vector3(x, world.sampler.getTerrainHeight(x, z) + 2, z).project(camera);
+      return {
+        inFrame: Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) <= 1,
+        clear: !!player.clearSpot(player.pos.x, player.pos.z, 0),
+        time: lighting.timeOfDay,
+      };
+    },
     requestRender,
     setGroundOrtho(texture: Texture) {
       if (!world) throw new Error('Terrain is not initialized.');
@@ -885,21 +915,22 @@ export function createEngine(
         );
         scene.add(bar.object, vending.root, busLoop.group);
         discovery = createDiscovery(container, zones.discoveryZones ?? []);
+        const destinations = createDestinations(zones);
         map = createCampusMap(
           container,
           data,
+          destinations,
           discovery.discovered,
           passport,
           fastTravel,
           inviteFriend,
-          (nearestId) => {
-            const url = new URL(location.href);
-            url.searchParams.set('loc', nearestId);
-            url.searchParams.set('tod', lighting.timeOfDay);
-            url.searchParams.delete('launch');
-            url.searchParams.delete('debugCam');
-            return url.toString();
-          },
+          (id) => ({
+            url: viewpointUrl(new URL(location.href), id, lighting.timeOfDay),
+            time: TIME_LABELS[lighting.timeOfDay],
+          }),
+          () => lastStop,
+          () => playingMultiplayer && mpUrl ? presence?.connected ? 'Online' : 'Offline' : 'Solo',
+          ensurePresence,
         );
         // Apply shareable deep-link (?loc=...&tod=golden|sunset|night) if present on load.
         const deepParams = new URLSearchParams(location.search);
@@ -910,27 +941,7 @@ export function createEngine(
         }
         const deepLoc = deepParams.get('loc')?.toLowerCase();
         if (deepLoc) {
-          const alias: Record<string, MapTravelTarget> = {
-            'du-bois-overlook': { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', anchor: [-126.4, -158] },
-            'dubois-overlook': { id: 'du-bois-overlook', name: 'Du Bois 26F Overlook', anchor: [-126.4, -158] },
-            'mcguirk-press-box': { id: 'mcguirk-press-box', name: 'McGuirk Press Box', anchor: [-832, 1256] },
-            'orchard-hill-crest': { id: 'orchard-hill-crest', name: 'Orchard Hill Crest', anchor: [554, -246] },
-            mcguirk: { id: 'mcguirk-stadium', name: 'Warren McGuirk Alumni Stadium', anchor: [-765.5, 1256.1] },
-            garber: { id: 'garber-field', name: 'Richard F. Garber Field', anchor: [-213.3, 227.1] },
-            dubois: { id: 'du-bois', name: 'W.E.B. Du Bois Library', anchor: [-126.4, -138.7] },
-            spoke: { id: 'the-spoke', name: 'The Spoke', anchor: [620.8, 937.6] },
-            pond: { id: 'campus-pond', name: 'Campus Pond', anchor: [-10, -45] },
-            chapel: { id: 'old-chapel', name: 'Old Chapel', anchor: [-103.5, -42.9] },
-            'skate-park': { id: 'umass-skate-park', name: 'UMass Skate Park', anchor: SKATE_PARK_TRAVEL },
-            'rail-jam': { id: 'southwest-rail-jam', name: 'Southwest Rail Jam', anchor: RAIL_JAM_TRAVEL },
-          };
-          const dz = zones.discoveryZones.find(z => z.id === deepLoc);
-          const lm = zones.landmarks.find(l => l.id === deepLoc);
-          const resolved = alias[deepLoc] ?? (lm ? { id: lm.id, name: lm.name, anchor: dz?.travelPoint ?? [lm.x, lm.z] as Point } : dz ? {
-            id: dz.id,
-            name: dz.name,
-            anchor: dz.polygon[0]![0]!,
-          } : undefined);
+          const resolved = destinations.resolve(deepLoc);
           if (resolved) fastTravel(resolved, true);
         }
         pauseMenu = createPauseMenu(container, {
@@ -1001,6 +1012,8 @@ export function createEngine(
       stats.dispose();
       presence?.dispose();
       setRecording(false);
+      metrics.dispose();
+      if (perf.enabled) Reflect.deleteProperty(window, '__umassFrames');
       perf.dispose();
       quality.dispose();
       document.removeEventListener('visibilitychange', visibilityChanged);

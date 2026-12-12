@@ -5,8 +5,9 @@ import type { Point, Polygon } from '../world/geodata';
 import type { TerrainData } from '../world/load-terrain';
 import { BANKS } from '../world/pond-fires';
 import './campus-map.css';
+import { unvisited, type createDestinations, type MapTravelTarget } from '../world/destinations';
 import { mountAbout } from './about';
-import { areaSpots, detached, fitView, hitTest, leaderEnd, labelPriority, mapName, mapPlaces, placeLabels, sheetAt, type MapPlace as MapPlaceData, type Rect, type Sheet } from './map-labels';
+import { areaSpots, detached, fitView, hitTest, leaderEnd, labelPriority, mapName, placeLabels, sheetAt, type MapPlace as MapPlaceData, type Rect, type Sheet } from './map-labels';
 
 type MapPlace = MapPlaceData & { shape: Path2D };
 
@@ -23,7 +24,9 @@ function outline(polygons: Polygon[]) {
   return path;
 }
 
-function prepare(data: TerrainData) {
+type Destinations = ReturnType<typeof createDestinations>;
+
+function prepare(data: TerrainData, catalog: Destinations) {
   const woods = outline(data.zones.zones.filter(zone => zone.kind === 'woodland').map(zone => zone.polygon));
   // Open-air skate/snow spots reserve ground for grass & tree culling but are not buildings on the map.
   const openAir = new Set(['custom/umass-skate-park', 'custom/southwest-rail-jam']);
@@ -35,36 +38,41 @@ function prepare(data: TerrainData) {
     const minor = ['service', 'residential', 'unclassified'].includes(road.kind);
     trace(major ? roads : minor ? lanes : walks, road.points, false);
   }
-  const places = mapPlaces(data.zones).map((place): MapPlace => ({ ...place, shape: place.kind === 'viewpoint' ? new Path2D() : outline(place.polygons) }));
+  const places = catalog.places.map((place): MapPlace => ({ ...place, sheet: sheetAt(...place.anchor), shape: place.kind === 'viewpoint' ? new Path2D() : outline(place.polygons) }));
   return { woods, buildings, pond, roads, lanes, walks, places };
-}
-
-export interface MapTravelTarget {
-  id: string;
-  name: string;
-  anchor: Point;
 }
 
 export function createCampusMap(
   container: HTMLElement,
   data: TerrainData,
+  catalog: Destinations,
   discovered: ReadonlySet<string>,
   experiences: Passport,
   onTravel?: (target: MapTravelTarget) => void,
   onInvite?: () => Promise<string>,
-  onShareLink?: (nearestId: string) => string,
+  onShareLink?: (nearestId: string) => { url: string; time: string },
+  previous?: () => MapTravelTarget | undefined,
+  connection?: () => string,
+  reconnect?: () => void,
 ) {
   const dialog = document.createElement('dialog');
   dialog.className = 'campus-map';
   dialog.setAttribute('aria-label', 'Campus and downtown map');
-  dialog.innerHTML = `<header><h2>Amherst field map</h2><div class="map-header-actions"><button type="button" data-about aria-haspopup="dialog">About</button><button type="button" data-invite>Invite Friend</button><button type="button" data-share title="Copy shareable link to your current spot &amp; time">Share Link</button><button type="button" data-close aria-label="Close map">Close ×</button></div></header>
+  dialog.innerHTML = `<header><h2>Amherst field map</h2><div class="map-header-actions"><button type="button" data-about aria-haspopup="dialog">About</button><button type="button" data-invite>Invite Friend</button><button type="button" data-share title="Preview the selected or nearest place and time">Share Link</button><button type="button" data-close aria-label="Close map">Close ×</button></div></header>
     <nav aria-label="Map sheets"><button type="button" data-sheet="campus">UMass campus</button><button type="button" data-sheet="downtown">Downtown</button><button type="button" data-tab="passport">Passport</button></nav>
+    <div class="map-share" hidden><span></span><button type="button">Copy link</button></div>
     <section class="map-passport" hidden aria-label="Campus Passport"><div class="passport-heading"><h3></h3><button type="button" data-share-passport>[ Share Passport ]</button></div><div class="passport-stamps"></div></section>
+    <div class="map-picker">
+      <select aria-label="Fast travel destination"></select>
+      <button type="button" data-go>Go</button>
+      <button type="button" data-unvisited aria-pressed="false">Unvisited</button>
+      <button type="button" data-back hidden>Return</button>
+    </div>
     <div class="map-quick" role="group" aria-label="Quick fast travel"></div>
     <div class="map-frame"><canvas role="img"></canvas><i class="map-player" aria-hidden="true"></i>
     <span class="map-north" aria-label="North is up">▲<br>N</span></div>
     <footer><span><i class="key-player"></i>You</span><span><i class="key-seen"></i>Discovered</span><span><i class="key-unseen"></i>Unexplored</span><span><i class="key-fire"></i>Pond fire</span><span class="map-travel-hint"></span></footer>
-    <small><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></small>`;
+    <small><button type="button" data-network hidden>Reconnect</button> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></small>`;
   container.append(dialog);
   mountAbout(dialog, 'map-about-title');
   dialog.querySelector('.map-travel-hint')!.textContent = matchMedia('(pointer: coarse)').matches
@@ -92,7 +100,7 @@ export function createCampusMap(
   }
   function draw() {
     if (!dialog.open) return;
-    layers ??= prepare(data);
+    layers ??= prepare(data, catalog);
     const width = frame.clientWidth, height = frame.clientHeight;
     if (!width || !height) return;
     callout.hidden = true;
@@ -284,15 +292,55 @@ export function createCampusMap(
   ];
   const quick = dialog.querySelector<HTMLElement>('.map-quick')!;
   if (!onTravel) quick.hidden = true;
+  const controls = dialog.querySelector<HTMLElement>('.map-picker')!;
+  const picker = controls.querySelector('select')!;
+  const go = controls.querySelector<HTMLButtonElement>('[data-go]')!;
+  const filter = controls.querySelector<HTMLButtonElement>('[data-unvisited]')!;
+  const back = controls.querySelector<HTMLButtonElement>('[data-back]')!;
+  const network = dialog.querySelector<HTMLButtonElement>('[data-network]')!;
+  let networkTimer: number | undefined;
+  function showConnection() {
+    network.hidden = connection?.() !== 'Offline';
+    network.textContent = 'Offline · Reconnect';
+  }
+  network.onclick = () => {
+    reconnect?.();
+    network.textContent = 'Reconnecting…';
+    window.clearTimeout(networkTimer);
+    networkTimer = window.setTimeout(showConnection, 2500);
+  };
+  let onlyNew = false;
+  function fillPicker() {
+    const choices = onlyNew ? unvisited(catalog.places, discovered) : catalog.places;
+    picker.replaceChildren(new Option(!choices.length ? 'All places visited' : onlyNew ? 'Unvisited places' : 'All destinations', ''));
+    for (const region of ['campus', 'downtown']) {
+      const group = document.createElement('optgroup');
+      group.label = region === 'campus' ? 'UMass campus' : 'Downtown';
+      const options = choices.filter(place => sheetAt(...place.anchor) === region);
+      for (const place of options.sort((a, b) => a.name.localeCompare(b.name, 'en'))) group.append(new Option(place.name, place.id));
+      if (options.length) picker.append(group);
+    }
+    picker.disabled = !choices.length;
+    go.disabled = true;
+    filter.setAttribute('aria-pressed', String(onlyNew));
+    const stop = previous?.();
+    back.hidden = !stop;
+    if (stop) back.textContent = 'Return · ' + stop.name;
+  }
+  picker.onkeydown = event => { if (event.key !== 'Escape') event.stopPropagation(); };
+  picker.onchange = () => { go.disabled = !picker.value; preview.hidden = true; };
+  filter.onclick = () => { onlyNew = !onlyNew; fillPicker(); preview.hidden = true; };
+  back.onclick = () => { const stop = previous?.(); if (stop) onTravel?.(stop); };
+  function visit(id: string) {
+    const place = catalog.resolve(id);
+    if (place) onTravel?.(place);
+  }
+  go.onclick = () => visit(picker.value);
   for (const [id, label] of QUICK) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    button.onclick = () => {
-      layers ??= prepare(data);
-      const place = layers.places.find(p => p.id === id);
-      if (place) onTravel?.({ id: place.id, name: place.name, anchor: place.anchor });
-    };
+    button.onclick = () => visit(id);
     quick.append(button);
   }
   const passport = dialog.querySelector<HTMLElement>('.map-passport')!;
@@ -338,7 +386,8 @@ export function createCampusMap(
   function showPassport(on: boolean) {
     passport.hidden = !on;
     frame.hidden = legend.hidden = on;
-    quick.hidden = on || !onTravel;
+    quick.hidden = controls.hidden = on || !onTravel;
+    preview.hidden = true;
     passportTab.setAttribute('aria-pressed', String(on));
     if (on) {
       drawPassport();
@@ -351,7 +400,7 @@ export function createCampusMap(
   window.addEventListener('storage', refreshOpenPassport);
   passportTab.onclick = () => showPassport(true);
   function nearestPlaceId() {
-    layers ??= prepare(data);
+    layers ??= prepare(data, catalog);
     let nearestId = 'campus-pond', bestSq = Infinity;
     for (const p of layers.places) {
       const d = (p.anchor[0] - x) ** 2 + (p.anchor[1] - z) ** 2;
@@ -371,19 +420,34 @@ export function createCampusMap(
   for (const button of buttons) button.onclick = () => { showPassport(false); sheet = button.dataset.sheet as Sheet; resetZoom(); draw(); };
   function toggle() {
     if (dialog.open) dialog.close();
-    else { resetZoom(); sheet = sheetAt(x, z); showPassport(false); dialog.showModal(); draw(); }
+    else {
+      fillPicker();
+      showConnection();
+      resetZoom();
+      sheet = sheetAt(x, z);
+      showPassport(false);
+      dialog.showModal();
+      draw();
+    }
   }
   dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = toggle;
   const shareBtn = dialog.querySelector<HTMLButtonElement>('[data-share]')!;
-  let shareTimer: ReturnType<typeof setTimeout> | undefined;
+  const preview = dialog.querySelector<HTMLElement>('.map-share')!;
+  const copy = preview.querySelector('button')!;
   shareBtn.onclick = () => {
-    if (!onShareLink) return;
-    const nearestId = nearestPlaceId();
-    const url = onShareLink(nearestId);
-    void navigator.clipboard?.writeText(url).catch(() => undefined);
-    shareBtn.textContent = 'Copied!';
-    clearTimeout(shareTimer);
-    shareTimer = setTimeout(() => { shareBtn.textContent = 'Share Link'; }, 1600);
+    if (!onShareLink || !preview.hidden) { preview.hidden = true; return; }
+    const id = (!controls.hidden && picker.value) || nearestPlaceId();
+    const { url, time } = onShareLink(id);
+    preview.querySelector('span')!.textContent = catalog.resolve(id)!.name + ' · ' + time;
+    preview.hidden = false;
+    copy.textContent = 'Copy link';
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        copy.textContent = 'Copied!';
+      } catch { copy.textContent = 'Copy failed'; }
+    };
+    copy.focus();
   };
   const resize = new ResizeObserver(draw);
   resize.observe(frame);
@@ -391,6 +455,7 @@ export function createCampusMap(
     toggle,
     get open() { return dialog.open; },
     nearestPlaceId,
+    place: catalog.resolve,
     update(nextX: number, nextZ: number, nextHeading: number) {
       const moved = nextX !== x || nextZ !== z || nextHeading !== heading;
       x = nextX; z = nextZ; heading = nextHeading;
@@ -398,6 +463,6 @@ export function createCampusMap(
       if (drawnCount !== discovered.size) draw();
       else if (moved) moveArrow();
     },
-    dispose() { window.removeEventListener('storage', refreshOpenPassport); cancelAnimationFrame(wheelFrame); clearTimeout(shareTimer); clearTimeout(inviteTimer); resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
+    dispose() { window.removeEventListener('storage', refreshOpenPassport); cancelAnimationFrame(wheelFrame); clearTimeout(inviteTimer); clearTimeout(networkTimer); resize.disconnect(); if (dialog.open) dialog.close(); dialog.remove(); },
   };
 }

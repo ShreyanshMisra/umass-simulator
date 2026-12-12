@@ -1,3 +1,6 @@
+import { bindMovementKeys } from './keyboard';
+import { arrive, beginTeleport, dismount } from './transitions';
+import { updateFollowCamera } from './follow-camera';
 import { COURT_ID, COURT_HALF_WIDTH, COURT_HALF_LENGTH } from '../world/landmarks/basketball-layout';
 import { toLocal } from '../world/landmarks';
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
@@ -143,9 +146,6 @@ export function createController(
     const cb = Math.abs(by - groundY) > 0.72 ? groundY : by;
     return MathUtils.clamp((cf - cb) / span, -limit, limit);
   }
-  const keys = new Set<string>(),
-    events = new AbortController(),
-    options = { signal: events.signal };
   let yaw = -1.18,
     pitch = UPWARD_SPAWN_PITCH,
     first = false,
@@ -164,8 +164,6 @@ export function createController(
     airPitch = 0,
     transformClock = 0,
     pulsePhase = 0,
-    tapSprint = false,
-    lastForwardTap = -1,
     lastOrbitAt = -10,
     reverseHold = 0,
     slopForward = 0,
@@ -382,10 +380,7 @@ export function createController(
   }
   function dismountToWalk() {
     clearSkateState();
-    state.mode = 'walk';
-    const carry = MathUtils.clamp(speed, -1.6, 8.2);
-    state.velocity.x = Math.sin(state.heading) * carry;
-    state.velocity.z = -Math.cos(state.heading) * carry;
+    dismount(state, speed);
     speed = 0;
     reverseHold = 0;
   }
@@ -426,60 +421,13 @@ export function createController(
     first = !first;
     avatar.model.visible = (!first || railJam.active || parachute.active || Boolean(postSnowRig)) && !state.ridingBus;
   }
-  function reset() {
-    keys.clear();
-    tapSprint = false;
-    touch.reset();
-  }
-  window.addEventListener('blur', reset, options);
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      if (inputPaused() || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
-      if (
-        ![
-          'KeyW',
-          'KeyA',
-          'KeyS',
-          'KeyD',
-          'ArrowUp',
-          'ArrowDown',
-          'ArrowLeft',
-          'ArrowRight',
-          'ShiftLeft',
-          'ShiftRight',
-          'Space',
-          'KeyB',
-          'KeyK',
-          'KeyV',
-        ].includes(e.code)
-      )
-        return;
-      if (e.code === 'Space' && e.target instanceof HTMLButtonElement) return;
-      e.preventDefault();
-      keys.add(e.code);
-      if (!e.repeat) {
-        if (e.code === 'KeyB' && !bikeRaceActive && !frozen) toggleBike();
-        if (e.code === 'KeyK' && !bikeRaceActive && !frozen) swapRidePreference();
-        if (e.code === 'KeyV') toggleView();
-        if (e.code === 'KeyW' || e.code === 'ArrowUp') {
-          if (clock - lastForwardTap <= 0.34) tapSprint = true;
-          lastForwardTap = clock;
-        }
-        if (e.code === 'Space') hop();
-      }
-    },
-    options,
-  );
-  window.addEventListener(
-    'keyup',
-    (e) => {
-      keys.delete(e.code);
-      if (!keys.has('KeyW') && !keys.has('ArrowUp')) tapSprint = false;
-    },
-    options,
-  );
-  const held = (...codes: string[]) => Number(codes.some((k) => keys.has(k)));
+  const keyboard = bindMovementKeys({
+    paused: inputPaused, clock: () => clock, hop, toggleView,
+    toggleRide: () => { if (!bikeRaceActive && !frozen) toggleBike(); },
+    switchRide: () => { if (!bikeRaceActive && !frozen) swapRidePreference(); },
+    resetTouch: () => touch.reset(),
+  });
+  const reset = keyboard.reset;
   const target = new Vector3(),
     look = new Vector3(),
     follow = new Vector3().copy(pos);
@@ -508,24 +456,18 @@ export function createController(
     railJam.cancel();
     clearPostSnow();
     parachute.cancel();
-    state.parachuting = false;
     parachutePlayedOpen = false;
     parachuteFlareQueued = false;
     trickCombo.cancel();
     audio.setSnowCarve(undefined);
     audio.setParachuteWind(undefined);
     seatApproach = undefined;
-    if (state.ridingBus) {
-      state.ridingBus = false;
-      touch.setRidingBus(false);
-    }
-    avatar.model.visible = !first && !state.ridingBus;
-    state.seated = false;
+    if (state.ridingBus) touch.setRidingBus(false);
+    beginTeleport(state, heading);
+    avatar.model.visible = !first;
     clearSkateState();
-    state.mode = 'walk';
-    Object.assign(state.velocity, { x: 0, y: 0, z: 0 });
     speed = steer = lean = slopForward = slopSide = hopY = hopVy = airJumps = landDip = airPitch = reverseHold = 0;
-    tapSprint = false;
+    keyboard.cancelSprint();
     if (overlook && landmarkPhysics) {
       // Stand on the roof the landmark actually built, not a hand-measured height above the terrain.
       // Sample inside the deck: arrivals can sit past its edge, over the parapet trim.
@@ -535,30 +477,16 @@ export function createController(
     }
     overlookDeck = overlook;
     beerPose = { hasBeer: false, grabAnim: 0, drinkAnim: 0, drinkFinish: 0 };
-    state.heading = yaw = heading;
+    yaw = heading;
     pitch = MathUtils.clamp(initialPitch, -0.28, 1);
     updateSportsZone(x, z);
     const sampled = overlook
       ? { y: overlook.deckY, elevated: true }
       : spawnWalkable(x, z);
     const waterY = overlook || sampled.elevated ? undefined : waterLevelAt(x, z);
-    const depth = waterY !== undefined ? waterY - sampled.y : 0;
-    if (waterY !== undefined && (winterSnow || state.character === 'makar') && depth > 0.02) {
-      state.onPondIce = true;
-      state.swimming = false;
-      groundY = Math.max(sampled.y, waterY);
-    } else if (waterY !== undefined && depth > 0.65) {
-      state.swimming = true;
-      state.onPondIce = false;
-      groundY = waterY - 0.90;
-    } else {
-      state.swimming = false;
-      state.onPondIce = false;
-      groundY = sampled.y;
-    }
+    groundY = arrive(state, x, z, sampled.y, waterY, winterSnow || state.character === 'makar');
     onElevatedDeck = sampled.elevated;
     pos.set(x, groundY, z);
-    Object.assign(state.position, { x, y: pos.y, z });
     initialized = false;
   }
   let previousBusHeading = 0;
@@ -727,8 +655,8 @@ export function createController(
     }
     if (parachute.active) {
       const [touchX, touchY] = touch.axes;
-      const rawForward = frozen ? 0 : MathUtils.clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + touchY, -1, 1);
-      const rawSide = frozen ? 0 : MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + touchX, -1, 1);
+      const rawForward = frozen ? 0 : MathUtils.clamp(keyboard.forward + touchY, -1, 1);
+      const rawSide = frozen ? 0 : MathUtils.clamp(keyboard.side + touchX, -1, 1);
       const flareRelease = parachuteFlareQueued;
       parachuteFlareQueued = false;
       const step = parachute.step(
@@ -737,7 +665,7 @@ export function createController(
           forward: rawForward,
           side: rawSide,
           flareRelease,
-          brakeHeld: keys.has('Space'),
+          brakeHeld: keyboard.brake,
         },
         (px, py, pz) => {
           const tg = ground(px, pz);
@@ -899,11 +827,11 @@ export function createController(
     const transformPop = transformClock > 0 ? Math.sin(Math.PI * transformNorm) : 0;
     const fx = drunkEffects(state.drunkLevel);
     const [touchX, touchY] = touch.axes;
-    const rawForward = frozen ? 0 : MathUtils.clamp(held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown') + touchY, -1, 1);
-    const rawSide = frozen ? 0 : MathUtils.clamp(held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft') + touchX, -1, 1);
+    const rawForward = frozen ? 0 : MathUtils.clamp(keyboard.forward + touchY, -1, 1);
+    const rawSide = frozen ? 0 : MathUtils.clamp(keyboard.side + touchX, -1, 1);
     if (state.seated && (rawForward || rawSide)) stand();
     const touchSprint = touch.sprint;
-    const sprinting = !frozen && (held('ShiftLeft', 'ShiftRight') > 0 || (tapSprint && rawForward > 0.1) || touchSprint);
+    const sprinting = !frozen && (keyboard.sprint(rawForward) || touchSprint);
     // Drunk input slop: controls answer late.
     const respond = fx.lag > 0 ? 1 - Math.exp(-dt / fx.lag) : 1;
     slopForward += (rawForward - slopForward) * respond;
@@ -1407,56 +1335,19 @@ export function createController(
     else trickCombo.step(dt, { airborne: skate && hopY > 0.04 && !activeGrind, grinding: skate && Boolean(activeGrind) });
     trail.update(dt);
 
-    // Gentle camera auto-follow behind moving player when not actively orbiting.
-    if (!touch.orbiting && clock - lastOrbitAt > 1.4 && (bike || skate || postSnowRig ? Math.abs(speed) > 1.0 : forward > 0.3 && Math.abs(side) < 0.25)) {
-      const yawDiff = Math.atan2(Math.sin(state.heading - yaw), Math.cos(state.heading - yaw));
-      yaw += yawDiff * (1 - Math.exp(-((bike || skate) ? 2.3 : 1.1) * dt));
-    }
-
-    follow.x = MathUtils.damp(follow.x, pos.x, 14, dt);
-    follow.z = MathUtils.damp(follow.z, pos.z, 14, dt);
-    follow.y = MathUtils.damp(follow.y, groundY + hopY * 0.45, 14, dt);
-    if (!initialized) follow.set(pos.x, groundY + hopY * 0.45, pos.z);
-
-    const wide = portrait || camera.aspect < 0.85;
-    const speedFov = state.onFootballField || state.onBasketballCourt || state.onPondIce || state.speedBoostTimer > 0
-      ? Math.min(9, horizSpeed * 0.72)
-      : sprinting ? 4 : 0;
-    const fov = (wide ? 74 : 58) + (bike ? Math.max(0, speed) * 0.65 : skate ? Math.max(0, speed) * 0.52 : speedFov);
-    camera.fov = MathUtils.damp(camera.fov, fov, 5, dt);
-    camera.updateProjectionMatrix();
-    if (first) {
-      camera.position.copy(pos);
-      camera.position.y += state.seated ? 1.08 : bike ? 1.68 : state.onBasketballCourt ? 1.90 : 1.52;
-      look.set(Math.sin(yaw), -Math.tan(pitch - 0.20), -Math.cos(yaw)).add(camera.position);
-    } else {
-      look.copy(follow);
-      // Slightly higher look-at target frames the smaller student gently closer to the bottom edge.
-      look.y += state.seated ? 1.04 : state.onBasketballCourt ? 1.68 : 1.44;
-      const boom = (bike ? 5.2 : skate ? 4.8 : 4.2) * touch.boom;
-      const bx = -Math.sin(yaw) * boom * Math.cos(pitch),
-        bz = Math.cos(yaw) * boom * Math.cos(pitch);
-      let hit = overlookDeck ? { t: 1 } : (fallbackObstacles ?? baseObstacles).hit(pos.x, pos.z, bx, bz, 0.18);
-      if (!overlookDeck && landmarkPhysics) {
-        const wh = landmarkPhysics.hitWalls(pos.x, pos.z, look.y - 0.3, look.y + 0.4, bx, bz, 0.18);
-        if (wh.t < hit.t) hit = wh;
-      }
-      target.set(pos.x + bx * hit.t, look.y + (0.42 + boom * Math.sin(pitch)) * hit.t, pos.z + bz * hit.t);
-      const camWaterY = overlookDeck ? undefined : waterLevelAt(target.x, target.z);
-      const rawCamFloor = overlookDeck ? overlookDeck.deckY : sampleWalkable(target.x, target.z, groundY, 0).y;
-      const camFloor = camWaterY !== undefined ? Math.max(rawCamFloor, camWaterY) : rawCamFloor;
-      target.y = Math.max(target.y, camFloor + 0.35);
-      camera.position.copy(target);
-    }
-    look.y -= stagger * 1.2;
-    camera.lookAt(look);
-    // Cheerful roll sway that grows with the drunk level, plus a lurch during a blackout stagger.
-    camera.rotateZ(fx.roll * sway + stagger * 0.22);
+    yaw = updateFollowCamera({
+      state, camera, pos, follow, look, target, obstacles: fallbackObstacles ?? baseObstacles,
+      landmarkPhysics, waterLevelAt, floor: (x, z) => sampleWalkable(x, z, groundY, 0).y,
+      dt, yaw, pitch, zoom: touch.boom, groundY, hopY, speed, horizSpeed, forward, side,
+      roll: fx.roll * sway, stagger, first, portrait, initialized, sprinting,
+      autoFollow: !touch.orbiting && clock - lastOrbitAt > 1.4, gliding: !!postSnowRig, overlook: overlookDeck,
+    });
     initialized = true;
   }
   return {
     state,
     pos,
+    get airborne() { return hopY > 0 || hopVy > 0 || !!activeGrind; },
     get animationPhase() { return phase; },
     get cameraYaw() { return yaw; },
     get cameraPitch() { return pitch; },
@@ -1640,7 +1531,7 @@ export function createController(
       audio.setSkateGrind(undefined);
       audio.setSnowCarve(undefined);
       audio.setParachuteWind(undefined);
-      events.abort();
+      keyboard.dispose();
       touch.dispose();
       avatar.dispose();
       trail.dispose();

@@ -1392,6 +1392,7 @@ export function createController(
       }
     },
     model: avatar.model,
+    poseAtRecRoom: avatar.poseAtRecRoom,
     trailMesh: trail.mesh,
     update,
     clearSpot,

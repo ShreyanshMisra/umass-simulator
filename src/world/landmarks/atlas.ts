@@ -452,6 +452,23 @@ const decalPainters: Record<Decal, (ctx: Ctx, w: number, h: number) => void> = {
     c.fillStyle = '#f4ebd9'; c.fillRect(0, h - 4, w, 2);
     lettering(c, 'MULLINS CENTER', w, h - 4, 'bold $px Verdana, sans-serif', '#ffffff', { tracking: 2 });
   },
+  recRoomSign: (c, w, h) => {
+    c.fillStyle = '#762039';
+    c.fillRect(0, 0, w, h);
+    c.strokeStyle = c.fillStyle = '#fff4de';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.ellipse(w / 2, h / 2, 67, 40, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = 'italic 15px Georgia';
+    c.fillText('the', 96, 15);
+    c.font = '48px Georgia';
+    c.fillText('REC', 96, 46);
+    c.font = 'bold 12px Georgia';
+    c.fillText('ROOM', 96, 73);
+  },
   spokeSign: (c, w, h) => {
     c.fillStyle = '#3a2f6e'; c.fillRect(0, 0, w, h);
     c.fillStyle = '#d6d2e8'; c.fillRect(0, 2, w, 2); c.fillRect(0, h - 4, w, 2);

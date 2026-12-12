@@ -152,6 +152,7 @@ const heroes: readonly [string, string, RegExp, (readonly string[])?][] = [
   ['mullins-center', 'Mullins Center', /^mullins center$/],
   ['campus-center', 'Campus Center / Blue Wall', /^(murray d lincoln )?campus cent(er|re)$/],
   ['student-union', 'Student Union', /^student union$/],
+  ['rec-room', 'The Rec Room', /^(the )?rec room$/, ['way/217242563']],
   ['the-spoke', 'The Spoke', /^(the )?spoke$/],
   ['stackers', "Stacker's Pub", /^stackers( pub)?$/],
   ['monkey-bar', 'Monkey Bar', /\bmonkey bar\b/],

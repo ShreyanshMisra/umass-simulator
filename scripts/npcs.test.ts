@@ -1,3 +1,7 @@
+import { createRecRoom } from '../src/world/rec-room';
+import { planFastTravel } from '../src/world/fast-travel';
+import { createDestinations } from '../src/world/destinations';
+import { entranceArrivals } from '../src/world/landmarks';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -59,6 +63,7 @@ function makeNpcSetup(t: test.TestContext) {
   );
   return {
     player,
+    camera,
     npcs,
     sports,
     keyboard,
@@ -249,6 +254,72 @@ test('Jinu and Sonny greet on approach and the bartender offers a choice', t => 
     prompt!.trigger();
     assert.equal(setup.shotOffers, 1);
     assert.equal(player.state.drunkLevel, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('The Rec Room allows one invitation per approach and restores the camera after a shot or skip', t => {
+  const { player, camera, cleanup } = makeNpcSetup(t);
+  const anchor = zones.landmarks.find(a => a.id === 'rec-room')!;
+  assert.deepEqual(anchor.footprintIds, ['way/217242563']);
+  assert.equal(zones.discoveryZones.find(z => z.id === anchor.id)?.kind, 'venue');
+  const destinations = createDestinations(zones);
+  const target = destinations.resolve('Rec Room')!;
+  assert.equal(target, destinations.resolve('The Rec Room'));
+  const arrival = planFastTravel(target, entranceArrivals(zones), player.clearSpot, ground);
+  const arrive = () => player.teleport(arrival.x, arrival.z, arrival.heading, arrival.pitch);
+  arrive();
+  const lines: string[] = [], cues: string[] = [];
+  const skip = Object.assign(new EventTarget(), { hidden: false, remove() {} });
+  const container = { ownerDocument: { createElement: () => skip }, append() {},
+    classList: { add() {}, remove() {} } } as unknown as HTMLElement;
+  let choice: { accept(): void; decline(): void };
+  const room = createRecRoom(anchor, ground, player, camera, {
+    touch: false, hidePrompt() {}, hideDialogue() {}, cancelOffer() { choice.decline(); },
+    showDialogue(name, text) { lines.push(name + ' ' + text); },
+    offer(name, text, _, actions) { lines.push(name + ' ' + text); choice = actions; },
+  }, { playShotSki(cue) { cues.push(cue); } }, container);
+  t.after(room.dispose);
+  try {
+    const saved = camera.position.clone();
+    const step = (seconds: number, fps = 30) => {
+      for (let frame = 0; frame < seconds * fps; frame++) room.update(1 / fps);
+    };
+    function talk() {
+      const prompt = room.getPrompt()!;
+      prompt.trigger();
+      prompt.trigger();
+      step(4.6);
+    }
+    function revisit() {
+      assert.equal(room.getPrompt(), undefined);
+      player.teleport(640, 960, 0);
+      room.update(0);
+      arrive();
+    }
+    talk();
+    assert.deepEqual(lines.map(l => l.split(' ')[0]), ['Shrey', 'Ben', 'Nate']);
+    choice!.decline();
+    assert.equal(room.active, false);
+    assert.deepEqual(cues, []);
+    assert.ok(camera.position.equals(saved));
+    revisit();
+    talk();
+    choice!.accept();
+    assert.equal(lines.at(-1), 'Ben I hope you like Jäger');
+    step(7, 60);
+    assert.deepEqual(cues, ['tap', 'gulp', 'cheer']);
+    assert.equal(skip.hidden, true);
+    assert.equal(room.active, false);
+    revisit();
+    talk();
+    choice!.accept();
+    step(2);
+    skip.dispatchEvent(new Event('click'));
+    step(5);
+    assert.equal(room.active, false);
+    assert.deepEqual(cues, ['tap', 'gulp', 'cheer']);
   } finally {
     cleanup();
   }

@@ -38,7 +38,7 @@ const colors = ['#f4cb50', '#ed9332', '#e45c23', '#bb2f1e', '#78141b'];
 const labels: Record<string, string> = {
   'mcguirk-stadium': 'McGuirk', 'mullins-center': 'Mullins', 'campus-pond': 'Campus Pond',
   'orchard-hill': 'Orchard Hill', southwest: 'Southwest', north: 'North',
-  'amherst-rotary': 'Rotary', 'the-spoke': 'The Spoke', 'downtown-strip': 'N. Pleasant St',
+  'amherst-rotary': 'Rotary', 'rec-room': 'The Rec Room', 'the-spoke': 'The Spoke', 'downtown-strip': 'N. Pleasant St',
   'amherst-cinema': 'Cinema', 'amherst-town-common': 'Town Common',
 };
 

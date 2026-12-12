@@ -45,6 +45,7 @@ function mockOverlay(): DrunkOverlay & { lastAction: string; lastDetail: string;
     showMessage() {},
     showDialogue() {},
     hideDialogue() {},
+    cancelOffer() {},
     dispose() {},
   };
   return state;

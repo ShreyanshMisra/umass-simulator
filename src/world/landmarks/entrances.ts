@@ -37,6 +37,7 @@ export const ENTRANCES: Record<string, V3[]> = {
   'mullins-center': [[-46.919, -39.971, -1.557]],
   'campus-center': [[-23.95, 40.199, -0.001]],
   'student-union': [[22.544, 20.949, 1.564]],
+  'rec-room': [[0, 8.28, 0], [17.56, 0, Math.PI / 2]],
   'the-spoke': [[-0.1, -7.79, 3.142]],
   'stackers': [[-4.79, 4.65, -1.571]],
   'monkey-bar': [[-5.89, -0.24, -1.571]],

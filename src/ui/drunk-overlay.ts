@@ -77,13 +77,15 @@ export function mountDrunkOverlay(
   function resolveOffer(choice: 'accept' | 'alt' | 'decline') {
     const action = shotActions?.[choice];
     shotActions = undefined;
+    declineButton.textContent = '[ Decline ]';
     altButton.hidden = true;
     shotOffer.close();
     action?.();
   }
   acceptButton.addEventListener('click', () => resolveOffer('accept'), options);
   altButton.addEventListener('click', () => resolveOffer('alt'), options);
-  shotOffer.querySelector('[data-decline]')!.addEventListener('click', () => resolveOffer('decline'), options);
+  const declineButton = shotOffer.querySelector('[data-decline]')!;
+  declineButton.addEventListener('click', () => resolveOffer('decline'), options);
   shotOffer.addEventListener('cancel', event => {
     event.preventDefault();
     resolveOffer('decline');
@@ -97,15 +99,19 @@ export function mountDrunkOverlay(
 
   return {
     touch,
+    cancelOffer() {
+      if (shotOffer.open) resolveOffer('decline');
+    },
     get offerOpen() { return shotOffer.open; },
     offer(
       speaker: string, line: string, acceptLabel: string,
-      actions: { accept: () => void; decline: () => void },
+      actions: { accept: () => void; decline: () => void }, declineLabel = 'Decline',
     ) {
       if (shotOffer.open) return;
       offerTitle.textContent = speaker;
       offerLine.textContent = line;
       acceptButton.textContent = `[ ${acceptLabel} ]`;
+      declineButton.textContent = `[ ${declineLabel} ]`;
       altButton.hidden = true;
       shotActions = actions;
       shotOffer.showModal();

@@ -72,7 +72,7 @@ async function travel(page: Page, id: string) {
 }
 async function review(page: Page) {
   await page.evaluate('window.__umass.ready');
-  for (const id of ['old-chapel', 'du-bois', 'antonios']) {
+  for (const id of ['rec-room', 'old-chapel', 'du-bois', 'antonios']) {
     await travel(page, id);
     const { anchor } = catalog.resolve(id)!;
     for (const [width, height] of [[1280, 720], [390, 844]] as const) {

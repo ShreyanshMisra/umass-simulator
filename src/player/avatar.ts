@@ -1,3 +1,4 @@
+import { poseSki, type SkiMotion } from './shot-ski';
 import {
   BoxGeometry,
   CircleGeometry,
@@ -28,7 +29,12 @@ export const FALL_BIKE_COLORS = [
   '#613143', // Mulberry plum
 ] as const;
 
+export type Friend = 'Shrey' | 'Ben' | 'Nate';
+const friendScale = { Shrey: 1.75 / 1.78, Ben: 1.80 / 1.78, Nate: 1.98 / 1.755 };
+
 export interface AvatarPoseInput {
+  skiMotion?: SkiMotion;
+  glance?: number;
   character: CharacterId;
   riding: boolean;
   skating?: boolean;
@@ -85,7 +91,7 @@ type PartBucket = CharacterId | 'bike' | 'skate' | 'skis' | 'skiPoles' | 'snowbo
  * and automatic McGuirk Stadium Football Player #13) + commuter bicycle rendered in
  * 4 batched InstancedMeshes (`children[0..3]`) plus shared crisp jersey/suit badges.
  */
-export function createAvatar(footballUniform?: { number: number; skin: string }) {
+export function createAvatar(footballUniform?: { number: number; skin: string }, friend?: Friend) {
   const root = new Group();
   root.scale.setScalar(0.91);
 
@@ -204,7 +210,61 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   // =========================================================================
   // 0) SAM (Default UMass Amherst student: maroon hoodie, backpack, jeans, cap)
   // =========================================================================
-  {
+  if (friend) {
+    const { piece, rod } = addBuilder('sam');
+    const shrey = friend === 'Shrey', nate = friend === 'Nate';
+    const skin = shrey ? '#bc805b' : nate ? '#f1bc9c' : '#e9ab82';
+    const hair = shrey ? '#19171a' : '#4b3027';
+    const shirt = shrey ? '#20294b' : nate ? '#547db1' : '#2b2b30';
+    const pants = nate ? '#323b4d' : '#465570';
+    piece(torso, 0, shirt, 0, 0.24, 0, nate ? 0.244 : 0.212, 0.29, 0.145);
+    piece(torso, 3, pants, 0, -0.012, 0, 0.352, 0.10, 0.221);
+    piece(torso, 1, shirt, 0, 0.12, 0, 0.173, 0.26, 0.14);
+    piece(headGroup, 1, skin, 0, -0.05, 0, 0.065, 0.12, 0.065);
+    piece(headGroup, 0, skin, 0, 0.10, 0, 0.135, 0.155, 0.14);
+    if (!nate) {
+      piece(headGroup, 0, hair, 0, 0.197, 0.014, 0.149, 0.085, 0.146);
+      for (let k = -2; k <= 2; k++) {
+        piece(headGroup, 0, hair, k * 0.047, 0.205 + 0.012 * Math.sin(k * 2), -0.092, 0.052, 0.052, 0.056);
+      }
+    }
+    if (!shrey) {
+      piece(headGroup, 0, hair, 0, nate ? 0.005 : 0.001, -0.041, 0.113, nate ? 0.083 : 0.055, 0.095);
+      piece(headGroup, 0, hair, 0, 0.054, -0.131, 0.058, 0.012, 0.008);
+    } else {
+      piece(torso, 1, WHITE, 0, 0.47, 0, 0.122, 0.05, 0.114);
+      piece(torso, 3, WHITE, -0.094, 0.32, -0.125, 0.056, 0.054, 0.012);
+      piece(torso, 3, MAROON, -0.094, 0.32, -0.134, 0.042, 0.034, 0.01);
+    }
+    piece(headGroup, 0, skin, 0, 0.083, -0.136, 0.018, 0.021, 0.02);
+    for (const [i, leg] of legs.entries()) {
+      const side = i ? 1 : -1;
+      piece(headGroup, 0, skin, side * 0.133, 0.086, 0, 0.023, 0.035, 0.02);
+      piece(headGroup, 0, BLACK, side * 0.05, 0.107, -0.133, 0.012, 0.016, 0.009);
+      piece(headGroup, 3, hair, side * 0.05, 0.145, -0.13, 0.049, 0.009, 0.01);
+      piece(headGroup, 3, shrey ? '#883e37' : WHITE, side * 0.018, 0.035, -0.134, 0.038, 0.009, 0.008).rotation.z = side * 0.2;
+      if (nate || shrey) {
+        const frame = nate ? '#535664' : '#181827';
+        piece(headGroup, 2, frame, side * 0.056, 0.11, -0.147, 0.149, 0.112, 0.13);
+        piece(headGroup, 3, frame, side * 0.011, 0.117, -0.148, 0.024, 0.01, 0.009);
+        piece(headGroup, 3, frame, side * 0.12, 0.12, -0.07, 0.009, 0.009, 0.16).rotation.y = side * 0.19;
+      }
+      if (!shrey) piece(headGroup, 0, hair, side * 0.099, 0.055, -0.047, 0.032, 0.083, 0.053);
+      if (!shrey && !nate) piece(headGroup, 0, hair, side * 0.12, 0.137, 0.051, 0.04, 0.095, 0.087);
+      if (shrey) piece(torso, 3, WHITE, side * 0.052, 0.44, -0.095, 0.078, 0.068, 0.027).rotation.z = side * 0.48;
+      rod(leg, [0, 0, 0], [0, -thighLen, 0], 0.079, pants);
+      piece(leg, 0, pants, 0, -thighLen, 0, 0.078, 0.078, 0.078);
+      rod(shins[i]!, [0, 0, 0], [0, -shinLen, 0], 0.066, pants);
+      piece(shins[i]!, 3, BLACK, 0, -0.43, -0.04, 0.123, 0.102, 0.22);
+      piece(shins[i]!, 3, WHITE, 0, -0.49, -0.04, 0.127, 0.035, 0.23);
+      piece(arms[i]!, 0, shirt, 0, 0, 0, 0.076, 0.076, 0.076);
+      rod(arms[i]!, [0, 0, 0], [0, -upperArmLen, 0], 0.058, shrey ? shirt : skin);
+      rod(arms[i]!, [0, 0, 0], [0, -0.16, 0], 0.074, shirt);
+      piece(arms[i]!, 0, shrey ? shirt : skin, 0, -upperArmLen, 0, 0.054, 0.054, 0.054);
+      rod(forearms[i]!, [0, 0, 0], [0, -forearmLen, 0], 0.05, shrey ? shirt : skin);
+      piece(forearms[i]!, 0, skin, 0, -0.30, 0, 0.048, 0.064, 0.043);
+    }
+  } else {
     const { piece, rod } = addBuilder('sam');
     const S_MAROON = '#881c1c';
     const SKIN = '#c88e66';
@@ -264,7 +324,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   // =========================================================================
   // 1) SAM THE MINUTEMAN (Campus mascot — sculpted jaw, tricorn hat, colonial vest)
   // =========================================================================
-  {
+  if (!friend) {
     const { piece, rod } = addBuilder('minuteman');
     const PALE_MASK = '#ebe6dc';
     const BREECHES = '#e5dcc5';
@@ -342,7 +402,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   // =========================================================================
   // 2) CALE MAKAR #16 (UMass Hockey gear, maroon Bauer helmet, stick & ice skates)
   // =========================================================================
-  {
+  if (!friend) {
     const { piece, rod } = addBuilder('makar');
     const SKIN = '#dca582';
     const HAIR = '#593e25';
@@ -417,7 +477,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   // =========================================================================
   // 3) CADY COLEMAN (NASA White EMU Spacesuit, PLSS Backpack, Gold-trimmed EVA Helmet)
   // =========================================================================
-  {
+  if (!friend) {
     const { piece, rod } = addBuilder('cady');
     const SUIT = '#f1f3f6';
     const SUIT_RING = '#c6cdd6';
@@ -482,7 +542,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   // =========================================================================
   // 4) UMASS FOOTBALL PLAYER #13 (Auto-equipped on McGuirk Field: helmet, pads, jersey)
   // =========================================================================
-  {
+  if (!friend) {
     const { piece, rod } = addBuilder('football');
     const SKIN = footballUniform?.skin ?? '#c88c65';
 
@@ -534,7 +594,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   }
 
   // UMass #32. Sleeveless maroon uniform, high socks, and a rounded afro.
-  {
+  if (!friend) {
     const { piece, rod } = addBuilder('basketball');
     const skin = '#77452e', hair = '#241b18';
     piece(torso, 3, MAROON, 0, 0.25, 0, 0.33, 0.45, 0.24);
@@ -563,7 +623,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   // =========================================================================
   // 5) SHARED BEER BOTTLE, HELD FOOTBALL & COMMUTER BICYCLE
   // =========================================================================
-  {
+  if (!friend) {
     const { piece } = addBuilder('beer');
     beerPivot.position.set(0, -forearmLen - 0.045, -0.025);
     piece(beerPivot, 1, '#8c4814', 0, 0.010, 0, 0.032, 0.105, 0.032);
@@ -573,7 +633,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
     piece(beerPivot, 1, '#9e541a', 0, 0.102, 0, 0.013, 0.072, 0.013);
     piece(beerPivot, 1, '#d4a240', 0, 0.141, 0, 0.0155, 0.012, 0.0155);
   }
-  {
+  if (!friend) {
     const { piece } = addBuilder('joint');
     jointPivot.position.set(0.028, -forearmLen - 0.015, -0.048);
     jointPivot.rotation.z = -0.38;
@@ -582,7 +642,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
     piece(jointPivot, 0, '#ff712e', 0, 0.087, 0, 0.010, 0.006, 0.010);
     jointTip.position.y = 0.092;
   }
-  {
+  if (!friend) {
     const { piece } = addBuilder('footballBall');
     ballPivot.position.set(0, -forearmLen - 0.04, -0.035);
     piece(ballPivot, 0, '#7c3f1c', 0, 0, -0.05, 0.095, 0.095, 0.165);
@@ -591,14 +651,14 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
       piece(ballPivot, 3, '#f3eee4', 0, 0.082, lz, 0.044, 0.014, 0.010);
     }
   }
-  {
+  if (!friend) {
     const { piece } = addBuilder('basketballItem');
     piece(ballPivot, 0, '#d97232', 0, 0, -0.08, 0.105, 0.105, 0.105);
     for (const rotation of [0, Math.PI / 2]) {
       piece(ballPivot, 2, '#39231a', 0, 0, -0.08, 0.326, 0.326, 0.060).rotation.y = rotation;
     }
   }
-  {
+  if (!friend) {
     const { piece } = addBuilder('lobsterItem');
     lobsterPivot.position.set(0, -forearmLen - 0.04, -0.035);
     // Bright boiled New England lobster body, tail fan, two claws & eyes
@@ -614,7 +674,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   crank.position.set(0, 0.32, 0);
   bike.add(crank);
   let bikeHex: string = FALL_BIKE_COLORS[Math.floor(Math.random() * FALL_BIKE_COLORS.length)]!;
-  {
+  if (!friend) {
     const { piece, rod } = addBuilder('bike');
     piece(crank, 1, '#b8b4aa', 0.045, 0, 0, 0.095, 0.016, 0.095).rotation.z = Math.PI / 2;
     rod(crank, [-0.14, -0.14, 0], [-0.14, 0, 0], 0.018, '#a4a098');
@@ -677,7 +737,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   // =========================================================================
   // 6) LOW-POLY SKATEBOARD (Maple deck, UMass maroon bottom stripe, trucks, 4 wheels)
   // =========================================================================
-  {
+  if (!friend) {
     const { piece } = addBuilder('skate');
     const MAPLE = '#c99c62';
     const GRIP = '#1d1e20';
@@ -712,7 +772,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   // =========================================================================
   // 7) SOUTHWEST RAIL JAM TWIN SKIS + POLES & FREESTYLE SNOWBOARD
   // =========================================================================
-  {
+  if (!friend) {
     const { piece } = addBuilder('skis');
     for (const sx of [-0.145, 0.145]) {
       piece(skiGroup, 3, MAROON, sx, 0.015, 0, 0.092, 0.018, 1.38);
@@ -722,7 +782,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
       piece(skiGroup, 3, MAROON, sx, 0.032, 0.75, 0.084, 0.016, 0.14).rotation.x = -0.26;
     }
   }
-  {
+  if (!friend) {
     const { piece, rod } = addBuilder('skiPoles');
     for (const piv of skiPolePivots) {
       piv.position.set(0, -forearmLen - 0.02, -0.02);
@@ -731,7 +791,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
       piece(piv, 1, MAROON, 0, -0.75, 0.31, 0.075, 0.014, 0.075).rotation.x = 0.38;
     }
   }
-  {
+  if (!friend) {
     const { piece } = addBuilder('snowboard');
     piece(snowboardGroup, 3, MAROON, 0, 0.018, 0, 0.27, 0.020, 1.18);
     piece(snowboardGroup, 3, CREAM, 0, 0.029, 0, 0.12, 0.005, 1.05);
@@ -746,7 +806,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
   // =========================================================================
   // 8) DU BOIS 26F RAM-AIR PARACHUTE CANOPY (UMASS MAROON & CREAM STRIPES)
   // =========================================================================
-  {
+  if (!friend) {
     const { piece, rod } = addBuilder('parachute');
     const P_MAROON = '#881c1c';
     const P_CREAM = '#f4ebd9';
@@ -780,7 +840,7 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
     mesh.frustumCulled = false;
     return mesh;
   });
-  const badges = createCharacterBadges(footballUniform?.number);
+  const badges = friend ? undefined : createCharacterBadges(footballUniform?.number);
   const iceGeometry = new CircleGeometry(2.5, 32);
   iceGeometry.rotateX(-Math.PI / 2);
   const iceMaterial = new ShaderMaterial({
@@ -914,13 +974,13 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
     const showBasketball = Boolean(input.hasBasketball) && !swimming && !riding && !skating && !input.seated;
     const showJoint = Boolean(input.hasJoint) && !swimming && !riding && !skating && !showBall && !showBasketball && !showLobster;
     const showBeer = !showJoint && !showBasketball && !swimming && !showBall && !showLobster && (hasBeer || (grab > 0.22 && grab < 1) || drink > 0);
-    const showStick = character === 'makar' && !riding && !skating && !snowRig && !parachuting && !showJoint && !showBeer && !showBall && !showLobster && !swimming;
+    const showStick = !input.skiMotion && character === 'makar' && !riding && !skating && !snowRig && !parachuting && !showJoint && !showBeer && !showBall && !showLobster && !swimming;
     const showPuck = onPondIce && showStick && (input.hasPuck ?? true);
     const showSkis = snowRig === 'ski';
     const showSnowboard = snowRig === 'snowboard';
     const airborne = airHeight > 0.02;
 
-    root.scale.setScalar((character === 'basketball' ? 1.13 : 0.91) * (1 + 0.16 * transformPop));
+    root.scale.setScalar(friend ? friendScale[friend] : (character === 'basketball' ? 1.13 : 0.91) * (1 + 0.16 * transformPop));
     const grabBell = grab > 0 ? Math.sin(Math.PI * smoothstep(grab)) : 0;
     const drinkBlend = drink > 0 ? smoothstep(drink / 0.34) : finish > 0 ? 1 - smoothstep(finish) : 0;
     const pourBlend = drink > 0 ? smoothstep((drink - 0.24) / 0.32) : finish > 0 ? Math.max(0, 1 - finish * 2.2) : 0;
@@ -1360,6 +1420,8 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
       forearms[1]!.rotation.set(0.48, 0, Math.sin(input.wavePhase) * 0.42);
     }
 
+    if (input.glance !== undefined) headGroup.rotation.y = input.glance;
+    if (input.skiMotion) poseSki(input.skiMotion, root.scale.x, body, headGroup, legs, shins, arms, forearms);
     root.updateMatrixWorld(true);
     if (showPuck) {
       puckWorld.setFromMatrixPosition(puckTarget.matrixWorld);
@@ -1446,6 +1508,10 @@ export function createAvatar(footballUniform?: { number: number; skin: string })
       model.updateMatrix();
       target.setFromMatrixPosition(jointTip.matrixWorld).applyMatrix4(model.matrix);
       return true;
+    },
+    poseAtRecRoom(character: CharacterId, phase: number, glance: number, wave: boolean, motion?: SkiMotion) {
+      animate({ character, phase, glance, riding: false, sprinting: false, lean: 0, steer: 0, strideAmp: 0,
+        airHeight: 0, airPitch: 0, landDip: 0, ...(wave && { wavePhase: phase * 8 }), ...(motion && { skiMotion: motion }) });
     },
     randomizeBikeColor,
     animate,

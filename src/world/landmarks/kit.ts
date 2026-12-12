@@ -52,6 +52,7 @@ export const DECALS = {
   campusCenterSign: [0, 56, 256, 28],
   facSign: [0, 84, 256, 28],
   mullinsSign: [0, 112, 256, 40],
+  recRoomSign: [320, 512, 192, 88],
   spokeSign: [0, 152, 256, 48],
   stackersSign: [0, 200, 256, 48],
   monkeySign: [0, 248, 256, 48],

@@ -187,7 +187,7 @@ body.recording .motion-fx { display: none; }
   .touch-pad button { user-select: none; -webkit-touch-callout: none; }
   .touch-bike { min-width: 56px; min-height: 46px; }
   .touch-hop { min-width: 68px; min-height: 68px; font-size: 13px; background: rgb(136 28 28 / 88%) !important; }
-  .beer-prompt {
+  button.beer-prompt {
     left: auto;
     transform: none;
     right: max(14px, env(safe-area-inset-right));
@@ -677,3 +677,19 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
 .blackout.greenout .blackout-card strong { border-color: #758f60; }
 
 .touch-pad .touch-bus-action { min-height: 44px; padding: 5px 11px; }
+
+.rec-skip {
+  position: absolute;
+  top: max(58px, calc(46px + env(safe-area-inset-top)));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 3;
+  padding: 5px 10px;
+  border: 2px outset #af9977;
+  background: #412f26;
+  color: #f4ebd9;
+  font: bold 12px Tahoma, Verdana, sans-serif;
+  cursor: pointer;
+}
+@media (pointer: coarse) { .rec-skip { min-height: 44px; min-width: 60px; } }
+.rec-scene :is(.touch-stick, .touch-pad, .view-hint, .touch-hint) { display: none; }
+.rec-scene .npc-dialogue { width: max-content; }

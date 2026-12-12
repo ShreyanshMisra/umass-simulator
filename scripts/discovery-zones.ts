@@ -35,7 +35,7 @@ export function bakeDiscovery(zones: ZoneDef[], heroes: LandmarkAnchor[], buildi
   if (ordered.length < 2) throw new Error('Missing downtown North Pleasant Street centerline');
   const side = (width: number): Point[] => ordered.map(([z, x]) => [round(x + width), z]);
   add('downtown-strip', 'North Pleasant St Strip', 'downtown', [[...side(-34), ...side(34).reverse()]]);
-  const venues = new Set(['the-spoke', 'stackers', 'monkey-bar', 'mcmurphys', 'antonios']);
+  const venues = new Set(['rec-room', 'the-spoke', 'stackers', 'monkey-bar', 'mcmurphys', 'antonios']);
   const dining = new Set(['worcester-dining', 'berkshire-dining', 'hampshire-dining', 'franklin-dining']);
   for (const h of heroes) {
     // The library podium reaches the walkways around the tower. Venue POIs

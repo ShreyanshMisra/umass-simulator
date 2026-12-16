@@ -201,7 +201,7 @@ body.recording .motion-fx { display: none; }
 }
 .touch-hint {
   position: absolute;
-  top: 42%;
+  top: 56%;
   left: 50%;
   transform: translateX(-50%);
   z-index: 3;
@@ -473,6 +473,131 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
   cursor: pointer;
 }
 .context-lost button:hover { background: #9a2622; }
+
+/* No-WebGL fallback card over bundled Campus Pond screenshot */
+.webgl-fallback {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  overflow-y: auto;
+  background: #191410;
+}
+.webgl-fallback-bg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.45) saturate(0.92);
+  pointer-events: none;
+}
+.webgl-fallback::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse at center, rgb(24 18 14 / 22%) 0%, rgb(16 12 9 / 68%) 100%);
+  pointer-events: none;
+}
+.webgl-fallback-card {
+  position: relative;
+  z-index: 1;
+  width: min(440px, 100%);
+  background: #e8deca;
+  color: #34372c;
+  border: 2px solid;
+  border-color: #f6ecd7 #4b4639 #4b4639 #f6ecd7;
+  outline: 1px solid #881c1c;
+  box-shadow: 3px 4px 0 rgb(18 14 11 / 85%);
+  font: 12px/1.45 Tahoma, Verdana, sans-serif;
+}
+.webgl-fallback-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px 9px 14px;
+  color: #f8f0dd;
+  background: #782525;
+  border-bottom: 2px solid #532323;
+}
+.webgl-fallback-card h2 {
+  margin: 0;
+  font: bold 20px/1.1 Georgia, 'Times New Roman', serif;
+  letter-spacing: 0.4px;
+}
+.webgl-fallback-tag {
+  flex: none;
+  padding: 2px 6px;
+  font: bold 10px/1.2 Tahoma, Verdana, sans-serif;
+  letter-spacing: 0.7px;
+  color: #ffde6b;
+  background: #4e1414;
+  border: 1px solid #c89b3c;
+}
+.webgl-fallback-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.webgl-fallback-body h3 {
+  margin: 0;
+  color: #5b1b1b;
+  font: bold 15px/1.25 Georgia, 'Times New Roman', serif;
+}
+.webgl-desktop-note {
+  margin: 0;
+  padding: 8px 10px;
+  color: #322a20;
+  background: #f5ecd9;
+  border: 1px solid #b5a485;
+  border-left: 3px solid #881c1c;
+}
+.webgl-desktop-note strong {
+  color: #782525;
+}
+.webgl-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+.webgl-reload-btn {
+  padding: 6px 14px;
+  font: bold 12px/1.3 Tahoma, Verdana, sans-serif;
+  color: #f8f0dd;
+  background: #881c1c;
+  border: 2px solid;
+  border-color: #c25a4c #3f0a0a #3f0a0a #c25a4c;
+  border-radius: 1px;
+  cursor: pointer;
+}
+.webgl-reload-btn:hover { background: #9a2622; }
+.webgl-reload-btn:active { border-color: #3f0a0a #c25a4c #c25a4c #3f0a0a; }
+.webgl-map-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  font: bold 12px/1.3 Tahoma, Verdana, sans-serif;
+  color: #3d362c;
+  background: #e5dac4;
+  border: 2px solid;
+  border-color: #fff5e4 #736858 #736858 #fff5e4;
+  border-radius: 1px;
+  text-decoration: none;
+}
+.webgl-map-link:hover { background: #efe6d4; }
+.webgl-reload-btn:focus-visible, .webgl-map-link:focus-visible { outline: 2px solid #881c1c; outline-offset: 2px; }
+@media (max-width: 480px), (pointer: coarse) {
+  .webgl-fallback-card h2 { font-size: 18px; }
+  .webgl-fallback-actions { flex-direction: column; }
+  .webgl-reload-btn, .webgl-map-link { width: 100%; min-height: 44px; }
+}
 @media (pointer: coarse) {
   .drunk-meter { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); }
 }
@@ -529,73 +654,6 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
 @media (prefers-reduced-motion: reduce) {
   .skate-trick { animation: none; }
 }
-.trick-combo {
-  position: absolute;
-  z-index: 3;
-  bottom: max(14px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  min-width: 240px;
-  max-width: min(460px, calc(100vw - 24px));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 5px 12px 6px;
-  background: #2f2119;
-  color: #f4ebd9;
-  border: 2px solid;
-  border-color: #f4ebd9 #3f0a0a #3f0a0a #f4ebd9;
-  outline: 1px solid #881c1c;
-  border-radius: 1px;
-  font: 12px/1.25 Tahoma, Verdana, sans-serif;
-  text-align: center;
-  pointer-events: none;
-}
-.trick-combo-score {
-  font: bold 14px/1.2 Georgia, Tahoma, serif;
-  letter-spacing: 0.4px;
-  color: #c89b3c;
-  text-shadow: 1px 1px 0 #1f0c0a;
-}
-.trick-combo-list {
-  font: bold 11px/1.2 Tahoma, Verdana, sans-serif;
-  color: #f4ebd9;
-  letter-spacing: 0.3px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-.trick-combo-bar {
-  display: block;
-  width: 100%;
-  height: 3px;
-  margin-top: 2px;
-  background: #1a120e;
-  border: 1px solid;
-  border-color: #151813 #7d705c #7d705c #151813;
-}
-.trick-combo-bar[hidden] { display: none; }
-.trick-combo-bar i {
-  display: block;
-  height: 100%;
-  width: 100%;
-  background: #c89b3c;
-}
-.trick-combo.pop { animation: trick-combo-pop 0.16s ease-out; }
-.trick-combo.landed {
-  background: #5a1214;
-  border-color: #f4d179 #3f0a0a #3f0a0a #f4d179;
-  outline-color: #c89b3c;
-}
-.trick-combo.landed .trick-combo-score { color: #ffdf7c; }
-.trick-combo.new-best { background: #6b1518; border-color: #ffea96 #502b08 #502b08 #ffea96; }
-.trick-combo[hidden], body:has(dialog[open]) .trick-combo { display: none; }
-@keyframes trick-combo-pop {
-  0% { transform: translateX(-50%) scale(1.1); }
-  100% { transform: translateX(-50%) scale(1); }
-}
 
 .glide-hud {
   position: absolute;
@@ -623,13 +681,10 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
 .glide-hud[hidden], body:has(dialog[open]) .glide-hud { display: none; }
 
 @media (pointer: coarse) {
-  .trick-combo, .glide-hud {
+  .glide-hud {
     bottom: max(154px, calc(144px + env(safe-area-inset-bottom)));
     max-width: calc(100vw - 24px);
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .trick-combo.pop { animation: none; }
 }
 .beer-prompt.catch, .touch-pad .touch-sport.catch {
   background: #edc45f;

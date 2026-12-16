@@ -35,9 +35,8 @@ export function bootGame(container: HTMLElement): () => void {
 
   async function start(mount: HTMLElement) {
     let phase: 'webgl' | 'download' | 'init' = 'webgl';
-    const webglMessage = 'WebGL 2 is required. On desktop, enable Hardware Acceleration in your browser settings or try Chrome/Edge/Safari.';
     if (!supportsWebGL2()) {
-      ui.error(webglMessage);
+      ui.showNoWebGL();
       return;
     }
     let renderer: ReturnType<typeof createRenderer> | undefined;
@@ -89,12 +88,15 @@ export function bootGame(container: HTMLElement): () => void {
     } catch (error) {
       if (controller.signal.aborted) return;
       controller.abort();
-      const messages = {
-        webgl: webglMessage,
-        download: 'Terrain data unavailable. Check your connection.',
-        init: 'Could not start the 3D view on this browser.',
-      };
-      ui.error(messages[phase]);
+      if (phase === 'webgl') {
+        ui.showNoWebGL();
+      } else {
+        const messages = {
+          download: 'Terrain data unavailable. Check your connection.',
+          init: 'Could not start the 3D view on this browser.',
+        };
+        ui.error(messages[phase]);
+      }
       if (engine) engine.dispose();
       else renderer?.dispose();
       engine = undefined;

@@ -1,77 +1,80 @@
-import { groundRange, samplePoints, type LandmarkBuilder, type Paint } from './kit';
+import type { LandmarkBuilder, Paint } from './kit';
+import { groundRange } from './kit';
 
-const brick: Paint = { surface: 'terracottaBrick', color: 0xb85c48 };
-const concrete: Paint = { surface: 'concrete', color: 0xd8d3c8 };
-const metalSiding: Paint = { surface: 'metalRoof', color: 0xd0d4d8 };
-const clerestory: Paint = { surface: 'plain', color: 0xe6dec2, glow: -0.22 };
-const glass: Paint = { surface: 'warmGlass', color: 0x627c8c };
-const roofMat: Paint = { surface: 'metalRoof', color: 0xc2c6ca };
+/**
+ * Boyden Gymnasium — uniform light tan / off-white ribbed precast athletic
+ * fortress articulated with rhythmic vertical concrete structural pilasters,
+ * recessed upper clerestory ribbon glazing, corner stair towers with vertical
+ * glass slots, and elevated exterior entrance stair flanks + door bays.
+ */
+
+const PANEL: Paint = { surface: 'ribs', color: 0xd5d0c4 };
+const PANEL_UPPER: Paint = { surface: 'concrete', color: 0xded9cd };
+const PIER: Paint = { surface: 'concrete', color: 0xbcb7aa };
+const PLINTH: Paint = { surface: 'granite', color: 0x9b978e };
+const TRIM: Paint = { surface: 'concrete', color: 0xcbc6ba };
+const GLASS: Paint = { surface: 'curtain', color: 0x263847 };
+const STEEL: Paint = { surface: 'metalRoof', color: 0x454a50 };
+const ROOF: Paint = { surface: 'metalRoof', color: 0xa6aab0 };
 
 const build: LandmarkBuilder = (kit, site) => {
-  const outer = site.footprints['way/130730304']!.polygon[0]!;
-  const terrain = groundRange(site.ground, samplePoints(outer, 4));
-  const floor = terrain.max;
-  const footing = terrain.min - 1.2;
+  const { min } = groundRange(site.ground, [[-34, -44], [34, -44], [-34, 44], [34, 44]]);
+  const floor = Math.min(0, site.ground(0, 0));
+  const footing = min - 1.5;
 
-  const lowerTop = floor + 13.4;
-  const clereTop = floor + 18.8;
-  const roofTop = floor + 19.7;
+  const hallTop = floor + 12.6;
+  const plinthTop = min + 0.55;
 
-  // 1. Main Gymnasium Volume (x = -32.4..32.5, z = -35.8..36.3)
-  kit.box([-32.4, footing, -35.8], [32.5, floor + 2.2, 36.3], brick);
-  kit.box([-32.4, floor + 2.2, -35.8], [32.5, lowerTop, 36.3], metalSiding);
-  kit.box([-32.4, lowerTop, -35.8], [32.5, clereTop, 36.3], clerestory);
-  // Overhanging concrete roof slab (keep bottom soffit solid).
-  kit.box([-33.3, clereTop, -36.8], [33.4, roofTop, 37.2], concrete, { top: roofMat, skip: [] });
+  // Main ribbed precast hall volume (no red brick lower band).
+  kit.box([-32.5, footing, -35.8], [31.1, plinthTop, 36.3], PLINTH);
+  kit.box([-32.5, plinthTop, -35.8], [31.1, floor + 9.2, 36.3], PANEL, { top: ROOF });
+  kit.box([-32.6, floor + 9.2, -35.9], [31.2, hallTop, 36.4], PANEL_UPPER, { top: ROOF });
+  kit.box([-32.8, hallTop - 0.35, -36.1], [31.4, hallTop + 0.15, 36.6], TRIM, { top: ROOF });
 
-  // Rhythmic structural concrete piers along East (+X), West (-X), North (-Z), and South (+Z) walls.
-  for (let z = -35.5; z <= 35.5; z += 7.1) {
-    kit.box([32.3, footing, z - 0.35], [33.0, clereTop, z + 0.35], concrete);
-    kit.box([-33.0, footing, z - 0.35], [-32.3, clereTop, z + 0.35], concrete);
+  // Upper clerestory ribbon windows tucked between piers along all 4 main walls.
+  kit.box([-32.65, floor + 6.4, -33.5], [31.25, floor + 8.3, 33.8], GLASS);
+  kit.box([-30.0, floor + 6.4, -35.95], [28.5, floor + 8.3, 36.45], GLASS);
+
+  // West/East projecting gym vestibules (-35.1..-32.4 and 31.1..38.0).
+  kit.box([-35.1, footing, -4.7], [-32.4, floor + 7.2, 6.2], PANEL, { top: ROOF });
+  kit.box([31.0, footing, -5.8], [38.0, floor + 7.2, 5.8], PANEL, { top: ROOF });
+
+  // Rhythmic vertical concrete structural piers along West & East flanks.
+  for (let z = -31; z <= 32; z += 7.8) {
+    kit.box([-32.85, footing, z - 0.42], [-32.3, hallTop + 0.15, z + 0.42], PIER);
+    kit.box([30.9, footing, z - 0.42], [31.45, hallTop + 0.15, z + 0.42], PIER);
   }
-  for (let x = -32.0; x <= 32.0; x += 8.0) {
-    kit.box([x - 0.35, footing, -36.3], [x + 0.35, clereTop, -35.6], concrete);
-    kit.box([x - 0.35, footing, 36.1], [x + 0.35, clereTop, 36.8], concrete);
+  for (let x = -14; x <= 14; x += 7.0) {
+    kit.box([x - 0.42, footing, -36.15], [x + 0.42, hallTop + 0.15, -35.6], PIER);
+    kit.box([x - 0.42, footing, 36.1], [x + 0.42, hallTop + 0.15, 36.65], PIER);
   }
 
-  // Horizontal mid-wall window ribbons on East and West faces.
-  for (const [fx, dir] of [[32.56, 1], [-32.46, -1]] as const) {
-    kit.wall(fx, dir > 0 ? 33 : -33, fx, dir > 0 ? 7 : -7, floor + 6.4, floor + 9.2, { ...glass, fit: [10, 1] });
-    kit.wall(fx, dir > 0 ? -7 : 7, fx, dir > 0 ? -33 : 33, floor + 6.4, floor + 9.2, { ...glass, fit: [10, 1] });
-  }
-
-  // 2. Four Projecting Corner Towers (red brick corner piers + ribbed metal siding + glass).
-  const corners: [number, number, number, number, number][] = [
-    [15.9, -42.7, 27.3, -35.7, -1],
-    [-27.3, -42.5, -16.8, -35.5, -1],
-    [16.2, 36.3, 26.0, 43.3, 1],
-    [-27.4, 36.3, -17.5, 43.1, 1],
+  // Four corner precast stair/entry towers (uniform light panel + vertical stair window slits).
+  const towers: [number, number, number, number, 1 | -1][] = [
+    [-27.4, -17.5, -42.6, -35.5, -1],
+    [15.9, 27.3, -42.7, -35.7, -1],
+    [-27.4, -17.5, 36.0, 43.1, 1],
+    [16.2, 26.0, 36.3, 43.3, 1],
   ];
-  for (const [x0, z0, x1, z1, zDir] of corners) {
-    kit.solidBox(x0, z0, x1, z1);
-    kit.box([x0, footing, z0], [x1, floor + 4.0, z1], brick);
-    kit.box([x0, floor + 4.0, z0], [x1, clereTop - 1.2, z1], metalSiding, { top: roofMat });
-    // Brick vertical corner pilasters (step proud of metalSiding by 0.04m to prevent z-fighting).
-    kit.box([x0 - 0.15, footing, z0 - 0.04], [x0 + 1.0, clereTop - 1.2, z1 + 0.04], brick);
-    kit.box([x1 - 1.0, footing, z0 - 0.04], [x1 + 0.15, clereTop - 1.2, z1 + 0.04], brick);
-    const faceZ = zDir > 0 ? z1 + 0.06 : z0 - 0.06;
-    kit.wall(zDir > 0 ? x0 + 1.4 : x1 - 1.4, faceZ, zDir > 0 ? x1 - 1.4 : x0 + 1.4, faceZ,
-      floor + 7.5, floor + 15.8, { ...glass, fit: [3, 2] });
-    kit.decal('door', [(x0 + x1) / 2, floor + 2.0, faceZ], [0, 0, zDir], 3.4, 2.8);
-    // Concrete entry steps at each tower entrance.
-    kit.box([x0 + 1.2, footing, zDir > 0 ? z1 : z0 - 2.4], [x1 - 1.2, floor + 0.7, zDir > 0 ? z1 + 2.4 : z0], concrete);
+  for (const [x0, x1, z0, z1, dir] of towers) {
+    const tTop = floor + 10.6;
+    const midX = (x0 + x1) * 0.5;
+    kit.box([x0, footing, z0], [x1, plinthTop, z1], PLINTH);
+    kit.box([x0, plinthTop, z0], [x1, tTop, z1], PANEL, { top: ROOF });
+    kit.box([x0 - 0.2, tTop - 0.3, z0 - 0.2], [x1 + 0.2, tTop + 0.1, z1 + 0.2], TRIM, { top: ROOF });
+
+    const outerZ = dir > 0 ? z1 : z0;
+    kit.box([midX - 1.35, floor + 4.2, outerZ - 0.1], [midX + 1.35, tTop - 1.1, outerZ + 0.1], GLASS);
+    kit.box([midX - 2.1, floor + 2.8, outerZ - 0.2], [midX + 2.1, floor + 3.15, outerZ + dir * 1.4], TRIM);
+    kit.decal('door', [midX, floor + 1.4, outerZ + dir * 0.05], [0, 0, dir], 3.2, 2.6);
+
+    for (const side of [-1, 1] as const) {
+      const rx = midX + side * 2.7;
+      kit.box([rx - 0.85, footing, outerZ], [rx + 0.85, floor + 0.9, outerZ + dir * 2.8], PLINTH);
+      kit.box([rx - 0.9, floor + 0.9, outerZ], [rx - 0.78, floor + 1.7, outerZ + dir * 2.8], STEEL);
+      kit.box([rx + 0.78, floor + 0.9, outerZ], [rx + 0.9, floor + 1.7, outerZ + dir * 2.8], STEEL);
+    }
   }
-
-  // 3. Central Projecting East (Commonwealth Ave) & West Entry Lobbies
-  kit.box([32.5, footing, -5.8], [38.0, floor + 4.4, 5.8], brick);
-  kit.solidBox(32.5, -5.8, 38.0, 5.8);
-  kit.box([32.5, floor + 4.4, -5.8], [38.0, lowerTop + 1.2, 5.8], metalSiding, { top: roofMat });
-  kit.wall(38.06, 4.8, 38.06, -4.8, floor + 5.2, floor + 12.6, { ...glass, fit: [3, 2] });
-  kit.decal('door', [38.08, floor + 2.0, 0], [1, 0, 0], 4.2, 2.9);
-  kit.box([38.0, footing, -4.6], [40.8, floor + 0.7, 4.6], concrete);
-
-  kit.box([-35.1, footing, -4.7], [-32.4, lowerTop, 6.2], metalSiding, { top: roofMat });
-  kit.decal('door', [-35.16, floor + 1.8, 0.7], [-1, 0, 0], 3.4, 2.8);
 };
 
 export default build;

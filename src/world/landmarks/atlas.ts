@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, MeshLambertMaterial, RepeatWrapping, SRGBColorSpace, type Texture,
+  CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MeshLambertMaterial, RepeatWrapping, SRGBColorSpace, type Texture,
 } from 'three';
 import { patchHorizonFog } from '../../engine/horizon-fog';
 import { DECALS, DECAL_SHEET, type Decal } from './kit';
@@ -822,25 +822,44 @@ function patchSurface(material: MeshLambertMaterial, tiled: boolean) {
       tiled
         ? `#include <emissivemap_fragment>
            float tid = floor(vSurface.x + 0.5);
-           float winTile = step(abs(tid - 5.0), 0.1) + step(abs(tid - 10.0), 0.1) + step(abs(tid - 12.0), 0.1)
-             + step(abs(tid - 13.0), 0.1) + step(abs(tid - 16.0), 0.1) + step(abs(tid - 17.0), 0.1)
-             + step(abs(tid - 18.0), 0.1) + step(abs(tid - 27.0), 0.1);
-           // The skybox glazing leans out over the stands. Its reflected sky
-           // brightens at grazing angles as the player moves along the field.
-           if (tid == 13.0 && vSurface.y < 0.0) {
-             vec3 reflected = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
-             float sky = smoothstep(-0.2, 0.55, reflected.y);
-             totalEmissiveRadiance += mix(vec3(0.02,0.03,0.035), vec3(0.27,0.40,0.53), sky)
-               * (1.0 - 0.86 * uNight);
-           }
            vec2 wf = fract(vMapUv);
-           float winMask = step(0.14, wf.x) * step(wf.x, 0.86) * step(0.18, wf.y) * step(wf.y, 0.86);
+           float gx0 = abs(tid - 5.0) < 0.1 ? 0.08 : abs(tid - 10.0) < 0.1 ? 0.05 : abs(tid - 11.0) < 0.1 ? 0.16 :
+             abs(tid - 12.0) < 0.1 ? 0.33 : abs(tid - 16.0) < 0.1 ? 0.19 : abs(tid - 17.0) < 0.1 ? 0.16 : 0.03;
+           float gy0 = abs(tid - 5.0) < 0.1 ? 0.17 : abs(tid - 10.0) < 0.1 ? 0.08 : abs(tid - 11.0) < 0.1 ? 0.20 :
+             abs(tid - 12.0) < 0.1 ? 0.23 : abs(tid - 16.0) < 0.1 ? 0.16 : abs(tid - 17.0) < 0.1 ? 0.21 : 0.03;
+           float gy1 = abs(tid - 5.0) < 0.1 ? 0.94 : abs(tid - 10.0) < 0.1 ? 0.75 : abs(tid - 11.0) < 0.1 ? 0.83 :
+             abs(tid - 12.0) < 0.1 ? 0.83 : abs(tid - 16.0) < 0.1 ? 0.84 : abs(tid - 17.0) < 0.1 ? 0.78 : 0.97;
+           float isWinTile = step(abs(tid - 5.0), 0.1) + step(abs(tid - 10.0), 0.1) + step(abs(tid - 11.0), 0.1)
+             + step(abs(tid - 12.0), 0.1) + step(abs(tid - 13.0), 0.1) + step(abs(tid - 16.0), 0.1)
+             + step(abs(tid - 17.0), 0.1) + step(abs(tid - 18.0), 0.1) + step(abs(tid - 27.0), 0.1);
+           float winMask = min(1.0, isWinTile) * step(gx0, wf.x) * step(wf.x, 1.0 - gx0) * step(gy0, wf.y) * step(wf.y, gy1);
+           if (abs(tid - 18.0) < 0.1) {
+             float copperFin = step(fract(wf.x * 4.0), 0.42);
+             winMask *= (1.0 - copperFin);
+           } else if (abs(tid - 5.0) < 0.1 || abs(tid - 10.0) < 0.1 || abs(tid - 11.0) < 0.1 || abs(tid - 16.0) < 0.1 || abs(tid - 17.0) < 0.1) {
+             winMask *= step(0.018, abs(wf.x - 0.5));
+           }
+           vec3 pbrN = normalize(vec3(dot(normal, viewMatrix[0].xyz), dot(normal, viewMatrix[1].xyz), dot(normal, viewMatrix[2].xyz)));
+           vec3 pbrV = normalize(cameraPosition - vFogWorldPos);
+           if (winMask > 0.01) {
+             float fullGlass = step(abs(tid - 13.0), 0.1) + step(abs(tid - 27.0), 0.1) + step(abs(tid - 18.0), 0.1);
+             float gGloss = (abs(tid - 13.0) < 0.1 && vSurface.y < 0.0) ? 0.90 : fullGlass > 0.5 ? 0.84 : 0.72;
+             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, gGloss, 0.08, vec3(0.76, 0.87, 0.96)) * winMask;
+           } else if (abs(tid - 18.0) < 0.1) {
+             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.36, 0.58, vec3(0.94, 0.64, 0.44));
+           } else if (abs(tid - 9.0) < 0.1) {
+             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.36, 0.62, vec3(0.88, 0.90, 0.92));
+           } else if (abs(tid - 20.0) < 0.1) {
+             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.32, 0.52, vec3(0.45, 0.50, 0.56));
+           } else if (abs(tid - 26.0) < 0.1) {
+             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.24, 0.45, vec3(0.82, 0.85, 0.88));
+           }
            float isFlood = step(2.5, -vSurface.y);
            float floodOn = vFogWorldPos.z > 700.0 ? uStadiumLights.x : uStadiumLights.y;
            float nightWindow = max(-vSurface.y, 0.0) * uNight * (1.0 - step(abs(tid - 13.0), 0.1)) * (1.0 - isFlood);
            float floodGlow = isFlood * floodOn * (2.2 + uNight * 2.6);
            totalEmissiveRadiance += diffuseColor.rgb * (max(vSurface.y, 0.0) * (1.0 + uNight * 1.1) + nightWindow + floodGlow)
-             + vec3(1.0, 0.78, 0.42) * min(1.0, winTile) * winMask * uNight * 0.48;`
+             + vec3(1.0, 0.78, 0.42) * winMask * uNight * 0.48;`
         : `#include <emissivemap_fragment>
            totalEmissiveRadiance += diffuseColor.rgb * (vSurface.y * (1.0 + uNight * 1.3) + uNight * 0.12);`);
   };
@@ -859,6 +878,9 @@ export function createLandmarkMaterials(anisotropy = 4): LandmarkMaterials {
   const texture = (canvas: HTMLCanvasElement, repeat: boolean) => {
     const t = new CanvasTexture(canvas);
     t.colorSpace = SRGBColorSpace;
+    t.generateMipmaps = true;
+    t.minFilter = LinearMipmapLinearFilter;
+    t.magFilter = LinearFilter;
     t.anisotropy = anisotropy;
     if (repeat) t.wrapS = t.wrapT = RepeatWrapping;
     textures.push(t);

@@ -1,10 +1,12 @@
 import { body, facade } from './downtown-kit';
 import type { LandmarkBuilder, Paint } from './kit';
 
-const brick: Paint = { surface: 'brick', color: 0xd39c8b };
-const trim: Paint = { surface: 'plain', color: 0xfff8ea };
+const brick: Paint = { surface: 'oldBrick', color: 0xc88d7b };
+const trim: Paint = { surface: 'plain', color: 0xf4efe4 };
 const steel: Paint = { surface: 'plain', color: 0x282930 };
 const concrete: Paint = { surface: 'concrete' };
+const porchRoof: Paint = { surface: 'slate', color: 0x52565e };
+const darkGlass: Paint = { surface: 'storefront', color: 0x455560 };
 
 // Local +Z faces Pray Street. The east end of the long storefront is on the left.
 const build: LandmarkBuilder = (kit, site) => {
@@ -20,12 +22,28 @@ const build: LandmarkBuilder = (kit, site) => {
         kit.beam([end * (x + 0.36), 3.43, side * (z + 0.38)], [end * (x + 0.36), 5.52, 0], 0.14, trim);
       }
       kit.beam([side * 4.3, 3.53, 8.84], [0, 4.97, 8.84], 0.13, trim);
-      kit.beam([side * 4.7, 0, 8.43], [side * 4.7, 3.32, 8.43], 0.075, trim);
     }
     kit.roof({ x0: -4.2, x1: 4.2, z0: 2.3, z1: 8.74, along: 'z', eave: 3.55,
       ridge: 5, overhang: 0.1, gableWall: { surface: 'clapboard' } });
     kit.box([-4.3, 3.45, 8.3], [4.3, 3.58, 8.82], trim);
     kit.decal('recRoomSign', [0, 4.08, 8.77], [0, 0, 1], 1.92, 0.88, { glow: 0.42 });
+
+    // Continuous deeper porch overhang + colonnade columns along Pray St (keeps shot-ski [-2.72, 10.55] & entrances clear)
+    const overhangZ = 9.72;
+    kit.poly([[-x, 3.12, overhangZ], [x, 3.12, overhangZ], [x, 3.46, z], [-x, 3.46, z]], porchRoof, [0, 1, 0]);
+    kit.poly([[-x, 3.12, z], [x, 3.12, z], [x, 3.12, overhangZ], [-x, 3.12, overhangZ]], { surface: 'plain', color: 0x2e2a27 }, [0, -1, 0]);
+    kit.box([-x - 0.15, 2.98, overhangZ - 0.12], [x + 0.15, 3.22, overhangZ + 0.08], trim);
+
+    const colXs = [-17.3, -14.3, -11.1, -7.95, -4.75, -1.5, 1.5, 4.75, 7.95, 11.1, 14.3, 17.3];
+    for (const cx of colXs) {
+      const cy0 = site.ground(cx, overhangZ - 0.12) - floor;
+      kit.box([cx - 0.08, cy0 - 0.1, overhangZ - 0.14], [cx + 0.08, 3.12, overhangZ + 0.02], trim);
+    }
+    // Porch railing hints between non-entrance bays (doors at x = 0 and x = +-9.5 stay open)
+    for (const [rx0, rx1] of [[-17.3, -14.3], [-7.95, -4.75], [4.75, 7.95], [14.3, 17.3]] as const) {
+      kit.box([rx0, 0.82, overhangZ - 0.09], [rx1, 0.90, overhangZ - 0.02], steel);
+      kit.box([rx0, 0.18, overhangZ - 0.08], [rx1, 0.24, overhangZ - 0.03], steel);
+    }
   });
   // Concrete walk and painted parking lines on the sloped Pray Street frontage.
   for (let i = -6; i < 6; i++) {
@@ -41,7 +59,7 @@ const build: LandmarkBuilder = (kit, site) => {
         const a = side * center - 1.18, b = a + 2.36;
         const door = center === 9.5;
         f.band(a - 0.07, b + 0.07, door ? -0.18 : 0.42, 2.81, 0.09, trim);
-        f.shopGlass(a, b, door ? -0.15 : 0.51, 2.74, 0.16);
+        kit.wall(a, 0.12, b, 0.12, door ? -0.15 : 0.51, 2.74, { ...darkGlass, fit: [1, 1], glow: 0.14 });
         f.band(a + 1.15, a + 1.21, door ? 0 : 0.51, 2.74, 0.15, steel);
         f.band(a, b, 2.37, 2.42, 0.15, steel);
         if (door) for (const dx of [1, 1.36]) f.band(a + dx, a + dx + 0.035, 0.9, 1.35, 0.2, trim);

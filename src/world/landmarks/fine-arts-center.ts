@@ -124,6 +124,28 @@ const build: LandmarkBuilder = (kit, site) => {
   kit.solidBox(42, z0 + 3, 60, z1 - 3.5);
   kit.decal('facSign', [-8, under + 2.6, z1], [0, 0, 1], 15, 1.6);
 
+  // Rooftop photovoltaic solar array along the South-facing BAR slope (visible from Haigis Mall).
+  const solarPanel: Paint = { surface: 'curtain', color: 0x1d2b3c };
+  for (let bx = -88; bx <= 66; bx += 26) {
+    const sx0 = bx, sx1 = bx + 22;
+    kit.quad(
+      [sx0, top + 0.42, z1 - 0.9], [sx1, top + 0.42, z1 - 0.9],
+      [sx1, peak - 0.05, z1 - 5.5], [sx0, peak - 0.05, z1 - 5.5],
+      solarPanel,
+    );
+  }
+  // Colonnade pier base plinths & gallery banner frames on the Haigis Mall entrance terrace.
+  const basePlinth: Paint = { surface: 'concrete', color: 0xc2bdb2 };
+  const bannerRed: Paint = { surface: 'plain', color: 0xa6342a };
+  const bannerBlue: Paint = { surface: 'plain', color: 0x2d5878 };
+  const lobbyFloor = site.ground(-8, 24);
+  for (let px = -92; px <= 92; px += 23) {
+    const pg = site.ground(px, z1 - 0.7);
+    kit.box([px - 1.0, footing, z1 - 1.55], [px + 1.0, pg + 0.55, z1 + 0.15], basePlinth);
+  }
+  kit.box([-22.0, lobbyFloor + 1.1, z0 + 2.75], [-17.5, lobbyFloor + 4.8, z0 + 3.05], bannerRed);
+  kit.box([9.5, lobbyFloor + 1.1, z0 + 2.75], [13.5, lobbyFloor + 4.8, z0 + 3.05], bannerBlue);
+
   // Sloped concrete entry ramp & cantilevered upper gallery brow on the west end (photo 03).
   const rw = site.ground(-70, -8);
   const rampLoY = Math.min(site.ground(-92, 12), rw) + 0.1;
@@ -140,6 +162,13 @@ const build: LandmarkBuilder = (kit, site) => {
   // West triangular reflecting pool + concrete curb.
   kit.poly([[-66, g + 0.08, 33.5], [-20, g + 0.08, 33.5], [-26, g + 0.08, 43.0]], poolWater, UP);
   kit.box([-66, g - 0.15, 33.2], [-20, g + 0.28, 33.6], CONCRETE);
+
+  // Grand Haigis Mall entry stair landing + wide concrete plaza bollards (z 34..43).
+  kit.box([-44, footing, 33.6], [10, g + 0.24, 38.6], { surface: 'pavers', color: 0xcac3b6 }, { top: { surface: 'pavers', color: 0xd4cdc0 } });
+  kit.box([-40, footing, 38.6], [6, g + 0.12, 40.6], { surface: 'concrete', color: 0xc8c2b6 });
+  for (let bx = -54; bx <= 10; bx += 6.4) {
+    kit.box([bx - 0.35, footing, 42.2], [bx + 0.35, g + 0.78, 42.9], basePlinth);
+  }
   // East rectangular reflecting pool.
   kit.box([14, g - 0.4, 33.5], [56, g + 0.25, 42.5], CONCRETE, { top: poolWater });
   kit.poly([[14, g + 0.26, 33.5], [56, g + 0.26, 33.5], [56, g + 0.26, 33.9], [14, g + 0.26, 33.9]], CONCRETE, UP);

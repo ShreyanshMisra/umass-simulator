@@ -104,8 +104,10 @@ export function createEngine(
   const previewOptions = new URLSearchParams(location.search);
   const animatePreview = Boolean(debugView && previewOptions.get('animate') === '1');
   const previewQuality = debugView && QUALITY_ORDER.find(mode => mode === previewOptions.get('quality'));
+  const previewTod = debugView ? (['golden', 'sunset', 'night'].includes(previewOptions.get('tod') ?? '') ? previewOptions.get('tod') as TimeOfDay : undefined) : undefined;
+  const previewSeason = debugView ? (previewOptions.get('season') === 'winter' ? 'winter' : previewOptions.get('season') === 'fall' ? 'fall' : undefined) : undefined;
 
-  let season = loadSeason();
+  let season = previewSeason ?? loadSeason();
   HORIZON_FOG_UNIFORMS.uSnow.value = season === 'winter' ? 1 : 0;
   let seasonRedraw = false;
 
@@ -146,6 +148,7 @@ export function createEngine(
   }, previewQuality || undefined);
 
   lighting = createAutumnLighting(renderer, scene, quality.profile.shadowSize);
+  if (previewTod) lighting.setTimeOfDay(previewTod);
   // Tiers that show the detailed trees fetch their meshes now, alongside the world data, not after setTerrain.
   if (quality.profile.detailScale >= 1) prefetchDetailedTrees().catch(() => undefined);
 
@@ -710,7 +713,10 @@ export function createEngine(
       building = true;
       const pause = createBuildPause(5, () => disposed, onProgress);
       metadata = campus.metadata;
-      const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      const anisotropy = quality.profile.preset === 'low' ? 1
+        : quality.profile.preset === 'medium' ? Math.min(2, maxAniso)
+        : Math.min(4, maxAniso);
       world = createTerrainSystem(campus.samples, metadata, roadsPaths, terrainCutouts(zones), {
         buildings,
         zones,
@@ -719,7 +725,7 @@ export function createEngine(
       });
       if (!await pause()) return;
       ring = createSurroundings(surroundings.samples, surroundings.metadata, metadata, world.sampler);
-      architecture = createBuildings(buildings, world.sampler.getTerrainHeight);
+      architecture = createBuildings(buildings, world.sampler.getTerrainHeight, anisotropy);
       landmarks = createLandmarks(zones, world.sampler.getTerrainHeight, architecture.material, () => {
         lighting.invalidateShadows();
         requestRender();

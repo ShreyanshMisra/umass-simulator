@@ -1,19 +1,18 @@
-import { groundRange, ringArea, samplePoints, type LandmarkBuilder, type Paint } from './kit';
+import { groundRange, samplePoints, type LandmarkBuilder, type Paint } from './kit';
 
 /**
- * Amherst Cinema (28 Amity St): cream-tan stucco main auditorium box flanked by
- * the taller red-brick entrance tower with slate pyramid cap, twin white
- * backlit "amherst cinema" sign panels, 4-column white flat porte-cochere
- * canopy, arched aluminum street entrance awning, and the iconic brick-and-glass-block
- * corner marquee pylon facing Amity Street.
+ * Amherst Cinema (28 Amity St): clean single-volume muted red-brown brick box
+ * with crisp horizontal dark/stone parapet coping, a tall dark central vertical
+ * glass facade bay facing Amity Street, and a slim projecting theater marquee.
+ *
+ * Local frame: rotY = 1.594 (~91 deg), so +X faces Amity Street (world north).
  */
 
-const STUCCO: Paint = { surface: 'concrete', color: 0xe3d8c2 };
-const BRICK: Paint = { surface: 'terracottaBrick', color: 0xe4c2b5 };
-const SLATE: Paint = { surface: 'slate', color: 0x5c626a };
-const WHITE: Paint = { surface: 'plain', color: 0xf4f2eb };
-const STORE: Paint = { surface: 'storefront', color: 0x5b6b76 };
-const CHARCOAL: Paint = { surface: 'zincPanel', color: 0x3b4046 };
+const BRICK: Paint = { surface: 'terracottaBrick', color: 0xd6a596 };
+const SLATE: Paint = { surface: 'slate', color: 0x4c5058 };
+const STONE: Paint = { surface: 'concrete', color: 0xd5cec2 };
+const GLASS: Paint = { surface: 'curtain', color: 0x455866 };
+const CHARCOAL: Paint = { surface: 'zincPanel', color: 0x2e3339 };
 
 const build: LandmarkBuilder = (kit, site) => {
   const ring = site.footprints['way/217242982']!.polygon[0]!;
@@ -21,45 +20,37 @@ const build: LandmarkBuilder = (kit, site) => {
   const floor = terrain.max;
   const footing = terrain.min - 1.2;
 
-  // Main pale-tan auditorium mass (`h ~ 9m`) with parapet trim.
-  const mainTop = floor + 8.6;
-  kit.prism([ring], footing, mainTop, STUCCO, { top: SLATE });
+  // Clean single-volume muted red-brown brick box (~9.2m) with parapet trim
+  const mainTop = floor + 9.0;
+  kit.prism([ring], footing, mainTop, BRICK, { top: SLATE });
+  kit.prism([ring], mainTop, mainTop + 0.42, CHARCOAL, { top: SLATE });
 
-  // Locate the northernmost edge facing Amity Street (where x is most east in rotated frame -> find min world-Z or inspect ring edge near [-40..-25, -8..+8]).
-  // In way/217242982 local frame (rot ~ 1.594), +X runs north/west or look for edge facing -X/+X longest/narrowest front.
+  // Locate the Amity Street frontage (+X face in local frame)
   const xs = ring.map(p => p[0]);
-  const cx = (Math.min(...xs) + Math.max(...xs)) * 0.5;
-  // Wait: rotY = 1.594 (~91 deg): world (dx, dz) = (lz, -lx), so world north (-Z) is +X in local coords!
   const frontX = Math.max(...xs);
-  const frontZ = ring.filter(p => p[0] > frontX - 6).reduce((s, p) => s + p[1], 0) / Math.max(1, ring.filter(p => p[0] > frontX - 6).length);
+  const frontPts = ring.filter(p => p[0] > frontX - 6);
+  const frontZ = frontPts.reduce((s, p) => s + p[1], 0) / Math.max(1, frontPts.length);
 
-  // Red-brick northeast lobby entrance tower + slate pyramid cap (photo 01)
-  const tx0 = frontX - 7.5, tx1 = frontX + 0.3, tz0 = frontZ - 4.2, tz1 = frontZ + 4.2;
-  const towerTop = floor + 12.2;
-  kit.box([tx0, footing, tz0], [tx1, towerTop, tz1], BRICK, { top: WHITE });
-  kit.box([tx0 - 0.35, towerTop, tz0 - 0.35], [tx1 + 0.35, towerTop + 0.45, tz1 + 0.35], WHITE, { skip: [] });
-  kit.pyramid((tx0 + tx1) * 0.5, (tz0 + tz1) * 0.5, tx1 - tx0 + 0.5, tz1 - tz0 + 0.5, towerTop + 0.45, towerTop + 2.4, SLATE);
-  kit.decal('cinemaSign', [tx1 + 0.04, floor + 9.2, (tz0 + tz1) * 0.5], [1, 0, 0], 5.6, 2.2);
-  kit.decal('cinemaSign', [(tx0 + tx1) * 0.5, floor + 9.2, tz1 + 0.04], [0, 0, 1], 5.6, 2.2);
+  // Subtle stone base plinth along the Amity St front
+  const bz0 = frontZ - 7.0, bz1 = frontZ + 7.0;
+  kit.box([frontX - 0.5, footing, bz0], [frontX + 0.08, floor + 0.65, bz1], STONE);
 
-  // Storefront glazing + 4-column white cantilevered entrance porte-cochere (photo 01 left)
-  kit.wall(tx1 + 0.05, tz1, tx1 + 0.05, tz0, floor + 0.2, floor + 3.6, { ...STORE, fit: [3, 1] });
-  const cX = tx1 + 4.6;
-  kit.box([tx1 - 0.2, floor + 3.7, tz0 - 1.2], [cX, floor + 4.3, tz1 + 1.2], WHITE, { skip: [] });
-  for (const pz of [tz0 - 0.7, tz0 + 1.6, tz1 - 1.6, tz1 + 0.7]) {
-    kit.box([cX - 0.6, footing, pz - 0.22], [cX - 0.16, floor + 3.7, pz + 0.22], WHITE);
+  // Tall dark central vertical glass facade bay (y = floor+0.3 .. floor+8.4)
+  const gz0 = frontZ - 4.0, gz1 = frontZ + 4.0;
+  kit.box([frontX - 0.3, floor + 0.3, gz0 - 0.25], [frontX + 0.16, floor + 8.6, gz0], CHARCOAL);
+  kit.box([frontX - 0.3, floor + 0.3, gz1], [frontX + 0.16, floor + 8.6, gz1 + 0.25], CHARCOAL);
+  kit.box([frontX - 0.3, floor + 8.35, gz0 - 0.25], [frontX + 0.16, floor + 8.65, gz1 + 0.25], CHARCOAL);
+  kit.wall(frontX + 0.12, gz1, frontX + 0.12, gz0, floor + 0.3, floor + 8.35, { ...GLASS, fit: [3, 3] });
+  // Vertical mullions on the central glass bay
+  for (const mz of [frontZ - 1.4, frontZ + 1.4]) {
+    kit.box([frontX + 0.06, floor + 0.3, mz - 0.08], [frontX + 0.18, floor + 8.35, mz + 0.08], CHARCOAL);
   }
 
-  // Street-corner brick + glass-block + white-backlit "AMHERST CINEMA" marquee pylon (photo 02 foreground)
-  const px = frontX + 6.4, pz = frontZ - 2.5;
-  const pg = site.ground(px, pz);
-  kit.box([px - 0.45, pg - 0.6, pz - 2.3], [px + 0.45, pg + 3.6, pz + 2.3], STUCCO, { top: CHARCOAL });
-  kit.box([px - 0.5, pg + 3.6, pz - 2.4], [px + 0.5, pg + 5.2, pz + 2.4], CHARCOAL, { skip: [] });
-  kit.decal('cinemaSign', [px + 0.52, pg + 4.4, pz], [1, 0, 0], 4.4, 1.3, { glow: 0.45 });
-  kit.decal('cinemaSign', [px - 0.52, pg + 4.4, pz], [-1, 0, 0], 4.4, 1.3, { glow: 0.45 });
-
-  void ringArea;
-  void cx;
+  // Slim projecting horizontal marquee canopy + scaled AMHERST CINEMA signs
+  kit.box([frontX - 0.1, floor + 3.45, gz0 - 0.6], [frontX + 1.75, floor + 4.35, gz1 + 0.6], CHARCOAL, { skip: [] });
+  kit.decal('cinemaSign', [frontX + 1.78, floor + 3.9, frontZ], [1, 0, 0], 5.6, 0.85, { glow: 0.4 });
+  kit.decal('cinemaSign', [frontX + 0.85, floor + 3.9, gz0 - 0.63], [0, 0, -1], 1.7, 0.72, { glow: 0.3 });
+  kit.decal('cinemaSign', [frontX + 0.85, floor + 3.9, gz1 + 0.63], [0, 0, 1], 1.7, 0.72, { glow: 0.3 });
 };
 
 export default build;

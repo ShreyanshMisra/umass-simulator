@@ -27,7 +27,10 @@
     "enrich:lidar": "tsx scripts/enrich-lidar-heights.ts",
     "bake:ortho": "tsx scripts/bake-ortho-ground.ts",
     "bake:ortho-ktx2": "tsx scripts/bake-ortho-ktx2.ts",
-    "bake:trees": "node scripts/bake-campus-trees.mjs"
+    "bake:trees": "node scripts/bake-campus-trees.mjs",
+    "audit:fetch": "node --import tsx scripts/audit-fetch.ts",
+    "audit:snap": "node --import tsx scripts/audit-snap.ts",
+    "audit:triage": "node --import tsx scripts/audit-triage.ts"
   },
   "dependencies": {
     "three": "^0.180.0"

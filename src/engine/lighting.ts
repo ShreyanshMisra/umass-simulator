@@ -6,7 +6,7 @@ import {
 import { applyAtmospherePreset, HORIZON_FOG_UNIFORMS, TIME_LABELS, TIME_ORDER, type TimeOfDay } from './horizon-fog';
 
 const SHADOW_RADIUS = 96;
-const SHADOW_REFRESH_DISTANCE = 5;
+const SHADOW_REFRESH_DISTANCE = 3.5;
 
 function noise2D(x: number, y: number, period: number): number {
   const hash = (ix: number, iy: number) => {
@@ -171,8 +171,8 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
   camera.near = 1;
   camera.far = 720;
   camera.updateProjectionMatrix();
-  sun.shadow.bias = -0.00012;
-  sun.shadow.normalBias = 0.04;
+  sun.shadow.bias = initialShadowSize <= 1024 ? -0.00032 : -0.00018;
+  sun.shadow.normalBias = initialShadowSize <= 1024 ? 0.075 : 0.055;
   sun.shadow.autoUpdate = false;
 
   scene.fog = null;
@@ -236,6 +236,8 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
 
   function setShadowQuality(size: number, stride = 1) {
     frameStride = Math.max(1, stride);
+    sun.shadow.bias = size <= 1024 ? -0.00032 : -0.00018;
+    sun.shadow.normalBias = size <= 1024 ? 0.075 : 0.055;
     if (size === shadowSize) return;
     shadowSize = size;
     sun.shadow.mapSize.set(size, size);

@@ -20,12 +20,10 @@ const BRICK: Paint = { surface: 'oldBrick', color: 0xd9c6bc };
 // Light stone knee walls under the glass; the headhouse is brick.
 const BASE: Paint = { surface: 'granite', color: 0xe6e1d8 };
 const CAP: Paint = { surface: 'concrete', color: 0xd9d4ca };
-// Whitewashed shade glass: milky roof panes, walls a shade clearer and only
-// faintly green. The near-white `plain` tile takes the tint; a little glow
-// keeps the whitewash luminous on the shaded slopes.
-const ROOF_GLASS: Paint = { surface: 'plain', color: 0xe3e9ec, glow: 0.1 };
-const WALL_GLASS: Paint = { surface: 'plain', color: 0xd3ddd8, glow: 0.06 };
-const BAR: Paint = { surface: 'plain', color: 0xffffff, glow: 0.4 };
+// Crisp silver-tinted reflective glasshouse glazing & aluminum glazing bars.
+const ROOF_GLASS: Paint = { surface: 'warmGlass', color: 0xbcd3db, glow: -0.15 };
+const WALL_GLASS: Paint = { surface: 'warmGlass', color: 0xa6c4cc, glow: -0.22 };
+const BAR: Paint = { surface: 'metalRoof', color: 0xeaf0f3, glow: 0.18 };
 // Seen from inside, daylight through the whitewash. The standing-seam tile's
 // fine lines stand in for the glazing bars, one per bay.
 const ROOF_INSIDE: Paint = { surface: 'metalRoof', color: 0xfbfcf8, glow: 0.62 };

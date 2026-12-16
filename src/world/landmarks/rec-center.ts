@@ -1,86 +1,85 @@
-import { groundRange, samplePoints, type LandmarkBuilder, type Paint, type Ring } from './kit';
+import type { LandmarkBuilder, Paint } from './kit';
+import { clipRing, groundRange, ringCentre, samplePoints, scaleRing } from './kit';
 
-const brick: Paint = { surface: 'terracottaBrick', color: 0xbf634b };
-const silver: Paint = { surface: 'concrete', color: 0xd4d8dc };
-const glass: Paint = { surface: 'curtain', color: 0x7394a6 };
-const warmGlass: Paint = { surface: 'warmGlass', color: 0x728f9e, glow: -0.2 };
-const louver: Paint = { surface: 'ribs', color: 0x7a8086 };
-const roofMat: Paint = { surface: 'metalRoof', color: 0xc5c9cd };
-const creamPier: Paint = { surface: 'concrete', color: 0xe3ddd0 };
-const maroonSign: Paint = { surface: 'plain', color: 0x881c1c };
+/**
+ * Recreation Center — muted warm tan-brown brick athletic anchor paired with
+ * a sweeping curved curtain-glass east prow, silver-grey sloped wingspan roof,
+ * horizontal sunshade louvers with vertical mullions, and glazed ground corner lobby.
+ */
+
+const ROOF: Paint = { surface: 'metalRoof', color: 0xadb3ba };
+const FASCIA: Paint = { surface: 'metalRoof', color: 0xc1c6cc };
+const BRICK: Paint = { surface: 'brick', color: 0xe6c1b0 };
+const GLASS: Paint = { surface: 'curtain', color: 0x2c4252 };
+const LOUVER: Paint = { surface: 'metalRoof', color: 0xb7bdc4 };
+const PLINTH: Paint = { surface: 'concrete', color: 0xa9a59c };
+const CANOPY: Paint = { surface: 'metalRoof', color: 0x4b5158 };
 
 const build: LandmarkBuilder = (kit, site) => {
-  const outer = site.footprints['way/147156712']!.polygon[0]!;
-  const terrain = groundRange(site.ground, samplePoints(outer, 3));
-  const floor = terrain.max;
-  const footing = terrain.min - 1.2;
+  const ring = site.footprints['way/147156712']!.polygon[0]!;
+  const { min } = groundRange(site.ground, samplePoints(ring, 5));
+  const floor = Math.min(0, site.ground(0, 0));
+  const footing = min - 1.5;
+  const brickTop = floor + 15.0;
+  const center = ringCentre(ring);
 
-  const groundTop = floor + 4.4;
-  const midTop = floor + 13.8;
-  const brickTop = floor + 16.0;
-  const roofTop = floor + 19.2;
+  // Main brick body + muted metallic parapet coping.
+  kit.prism([ring], footing, floor + 0.65, PLINTH, { top: ROOF });
+  kit.prism([ring], floor + 0.65, brickTop, BRICK, { top: ROOF });
+  kit.prism([scaleRing(ring, 1.005, center)], brickTop - 0.3, brickTop + 0.15, PLINTH, { top: ROOF });
+  kit.solidRing(ring);
 
-  // 1. Main Brick Gymnasium Core + Clerestory & Cantilevered Silver Overhang Roof
-  kit.box([-32.6, footing, -24.5], [42.0, brickTop, 25.5], brick, { top: roofMat });
-  // Louvered clerestory ribbon under the overhanging roof.
-  kit.box([-31.8, brickTop, -23.6], [41.2, roofTop - 0.6, 24.6], louver);
-  // Deep cantilevered silver roof canopy (include bottom soffit so it isn't transparent from below).
-  kit.box([-34.2, roofTop - 0.6, -26.4], [43.6, roofTop + 0.25, 27.2], silver, { top: roofMat, skip: [] });
-
-  // 2. Curved South Glass Fitness Bulge (x = -45.0..-32.6, z = -21.4..24.0)
-  const curvePts: [number, number][] = [
-    [-32.6, -21.6], [-35.1, -21.4], [-38.8, -16.2], [-41.9, -9.6],
-    [-44.0, -3.2], [-45.0, 3.7], [-44.7, 11.5], [-43.3, 18.3],
-    [-41.4, 24.0], [-39.4, 28.7], [-32.6, 28.6],
-  ];
-  const curveRing: Ring = [...curvePts, [-32.6, 25.5], [-32.6, -24.5]];
-  // Red brick curved ground floor base.
-  kit.prism([curveRing], footing, groundTop, brick);
-  kit.wall(-44.8, 10.0, -45.05, 3.0, floor + 0.4, groundTop - 0.6, warmGlass);
-  kit.decal('door', [-44.95, floor + 1.5, 5.2], [-1, 0, 0], 2.4, 2.8);
-  // Upper 2 stories of continuous curved curtain-wall glass.
-  kit.prism([curveRing], groundTop, midTop, warmGlass, { top: roofMat });
-  // 3 projecting silver aluminum horizontal sunshade bands wrapping the curved glass.
-  const ledgeOuter: Ring = curvePts.map(([x, z]) => [x - 0.75, z + (z > 0 ? 0.35 : -0.35)]);
-  const ledgeRing: Ring = [...ledgeOuter, [-32.5, 25.5], [-32.5, -24.5]];
-  for (const ly of [groundTop - 0.2, groundTop + 4.4, midTop - 0.2]) {
-    kit.prism([ledgeRing], ly, ly + 0.42, silver, { top: silver, bottom: silver });
+  // Curved glass prow overhanging the ground brick drum (expanded slightly past ring to prevent z-fighting)
+  // + horizontal silver sunshade spandrel fins & vertical steel mullions around ring center.
+  const drum = clipRing(ring, -1, 0, -31);
+  if (drum.length >= 3) {
+    const drumGlass = scaleRing(drum, 1.012, center);
+    const drumFins = scaleRing(drum, 1.024, center);
+    kit.prism([drumGlass], floor + 5.8, floor + 14.5, GLASS, { top: ROOF });
+    for (const y of [floor + 5.65, floor + 8.65, floor + 11.65, floor + 14.45]) {
+      kit.prism([drumFins], y - 0.18, y + 0.18, FASCIA, { top: ROOF });
+    }
+    for (let i = 0; i < drumFins.length; i++) {
+      const [px, pz] = drumFins[i]!;
+      if (px > -32) continue;
+      kit.box([px - 0.12, floor + 5.7, pz - 0.12], [px + 0.12, floor + 14.55, pz + 0.12], LOUVER);
+    }
   }
-  // Stepped secondary clerestory & silver roof over the curved south wing.
-  kit.box([-41.5, midTop, -17.0], [-32.5, midTop + 2.4, 18.0], louver);
-  kit.box([-42.6, midTop + 2.4, -18.2], [-32.5, midTop + 3.0, 19.2], silver, { top: roofMat, skip: [] });
-
-  // 3. West University Dr Egg-Crate Glass Box & Concrete Colonnade (x = -21.1..19.2, z = -28.2..-24.5)
-  // Recessed ground floor glass wall + round/square concrete piers.
-  kit.wall(18.5, -24.55, -20.5, -24.55, floor + 0.2, groundTop - 0.2, warmGlass);
-  for (let x = -19.5; x <= 18.5; x += 6.2) {
-    kit.box([x - 0.35, footing, -27.4], [x + 0.35, groundTop, -26.7], creamPier);
-  }
-  // Projecting upper 2-story glass box with deep silver egg-crate sunshade fins.
-  kit.box([-21.1, groundTop, -28.0], [19.2, midTop, -24.5], warmGlass, { top: roofMat });
-  for (const hy of [groundTop - 0.15, groundTop + 3.1, groundTop + 6.3, midTop - 0.2]) {
-    kit.box([-21.4, hy, -28.5], [19.5, hy + 0.28, -24.5], silver);
-  }
-  for (let x = -21.0; x <= 19.0; x += 3.33) {
-    kit.box([x - 0.12, groundTop, -28.5], [x + 0.12, midTop, -27.9], silver);
+  // Glazed ground-floor multi-purpose corner window bay under the curved prow.
+  kit.box([-44.95, floor + 0.65, 2.0], [-42.2, floor + 4.3, 12.5], GLASS);
+  for (const z of [2.2, 5.6, 9.0, 12.3]) {
+    kit.box([-45.05, floor + 0.65, z - 0.12], [-44.65, floor + 4.35, z + 0.12], LOUVER);
   }
 
-  // 4. North-West Glazed Entry Atrium (x = 19.2..28.3, z = -28.1..-24.5, photo 02)
-  kit.box([19.2, footing, -28.1], [28.3, brickTop, -24.5], glass, { top: roofMat });
-  for (const cy of [floor + 4.3, floor + 9.4, floor + 14.5]) {
-    kit.box([19.0, cy, -29.1], [28.5, cy + 0.35, -27.8], silver);
+  // Sweeping left/south curtain-glass fitness mezzanine + exterior vertical mullions & louvers.
+  kit.box([-21, floor + 4.5, -28.65], [19, floor + 13.6, -24.4], GLASS, { top: FASCIA });
+  for (const y of [floor + 4.45, floor + 7.45, floor + 10.45, floor + 13.55]) {
+    kit.box([-21.4, y - 0.18, -29.2], [19.4, y + 0.16, -27.8], FASCIA);
   }
-  kit.decal('door', [23.8, floor + 1.5, -28.15], [0, 0, -1], 3.4, 2.9);
-
-  // Brick north-west & east facade windows.
-  for (const wy of [floor + 5.2, floor + 10.6]) {
-    kit.wall(42.06, -15.0, 42.06, -4.0, wy, wy + 3.2, { ...glass, fit: [4, 1] });
-    kit.wall(-20.0, 25.56, 24.0, 25.56, wy, wy + 3.2, { ...glass, fit: [14, 1] });
+  for (let x = -21; x <= 19; x += 4.0) {
+    kit.box([x - 0.16, floor + 4.5, -28.8], [x + 0.16, floor + 13.7, -28.2], LOUVER);
+    kit.box([x - 0.35, footing, -28.8], [x + 0.35, floor + 4.5, -27.9], PLINTH);
   }
 
-  // Maroon Recreation Center monument sign near the north-west entrance plaza (photo 05).
-  kit.box([30.5, footing, -31.8], [31.1, floor + 2.2, -28.0], maroonSign);
-  kit.decal('recCenterSign', [30.46, floor + 1.45, -29.9], [-1, 0, 0], 3.4, 0.48);
+  // Opposite (+Z) window bay for all-around completeness.
+  kit.box([-18, floor + 6.0, 25.15], [24, floor + 12.4, 25.8], GLASS, { top: FASCIA });
+  for (const y of [floor + 6.0, floor + 9.2, floor + 12.4]) {
+    kit.box([-18.4, y - 0.15, 25.2], [24.4, y + 0.15, 26.0], FASCIA);
+  }
+
+  // Sweeping sloped silver-grey athletic wing roofs above the main brick box.
+  const deckA = floor + 15.0;
+  kit.roof({ x0: -25.0, x1: 35.0, z0: -24.0, z1: 24.0, along: 'x', eave: deckA, ridge: deckA + 3.6, ends: ['gable', 'gable'], surface: 'metalRoof', color: 0xadb3ba, gableWall: LOUVER });
+  kit.roof({ x0: -41.5, x1: -10.0, z0: -18.5, z1: 18.5, along: 'z', eave: floor + 14.8, ridge: floor + 17.8, ends: ['gable', 'gable'], surface: 'metalRoof', color: 0xadb3ba, gableWall: LOUVER });
+
+  // Clean east main entrance canopy & glazed vestibule at ENTRANCES [42, 0.5] (100% walkable).
+  kit.box([41.4, floor + 0.5, -3.5], [42.3, floor + 4.2, 4.5], GLASS);
+  kit.box([41.8, floor + 3.85, -4.6], [44.8, floor + 4.3, 5.6], CANOPY);
+  for (const z of [-4.1, 5.1]) {
+    kit.box([44.0, footing, z - 0.18], [44.4, floor + 3.85, z + 0.18], LOUVER);
+  }
+  kit.decal('door', [42.15, floor + 1.4, 0.5], [1, 0, 0], 3.8, 2.7);
+  kit.decal('recCenterSign', [44.85, floor + 4.08, 0.5], [1, 0, 0], 9.2, 0.72);
 };
 
 export default build;

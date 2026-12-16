@@ -3,6 +3,7 @@ import { gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { applySurvey } from './roof-survey';
 import { openAirSites } from './open-air-sites';
+import { boundarySliver, openStructure } from './open-structures';
 import { parkCars } from './parked-cars';
 import { bakeDiscovery } from './discovery-zones';
 import { readFile } from 'node:fs/promises';
@@ -76,7 +77,7 @@ for (const feature of features) {
   polygons.flatMap(clipPolygon).forEach((polygon, i) => {
     const partId = i ? id + '#' + i : id;
     if (mall) haigisMall = polygon;
-    if (building) footprints.push({ id: partId, tags, polygon });
+    if (building && !boundarySliver(polygon)) footprints.push({ id: partId, tags, polygon });
     if (tower) libraryTower = { id: partId, tags, polygon };
     const field = fieldWays.get(id);
     if (field) athleticFields[field] = polygon;
@@ -99,9 +100,24 @@ const buildings: BuildingFootprint[] = footprints.filter(b => !reserved.has(b.id
   polygon: b.polygon, ...classify(b, zones),
 }));
 const survey = JSON.parse(await readFile(new URL('./roof-measurements.json', import.meta.url), 'utf8'));
+const byId = new Map(footprints.map(f => [f.id, f]));
+const parkingBlockers = new Map<string, Polygon[]>();
+for (const building of buildings) {
+  const structure = openStructure(byId.get(building.id)!, roadsPaths.roads);
+  if (!structure) continue;
+  building.structure = structure;
+  if (structure.kind === 'solar') parkingBlockers.set(building.id, structure.solids);
+  if (structure.kind === 'bus') building.height = 2.8;
+}
+// Surveyed heights take precedence over estimated shelter heights.
 applySurvey(buildings, survey);
 const discoveryZones = bakeDiscovery(zones, landmarks, footprints, roadsPaths, haigisMall, athleticFields);
-const parkedCars = parkCars(parkingLots, roadsPaths.roads, footprints.map(f => f.polygon).concat(roadsPaths.pond));
+const parkedCars = parkCars(parkingLots, roadsPaths.roads, [
+  ...footprints.flatMap(f => parkingBlockers.get(f.id) ?? [f.polygon]),
+  ...roadsPaths.pond,
+  ...garberFootprints.map(f => f.polygon),
+  ...openAirSites.map(s => s.footprint.polygon),
+]);
 const parkingLotIndices = parkingLots.map(lot => treeClearings.indexOf(lot));
 const zoneData: ZonesData = { parkedCars, parkingLotIndices, athleticFields, discoveryZones, zones, landmarks, treeClearings, mappedTrees,
   landmarkFootprints: [...landmarkFootprints(footprints, reserved, zones, libraryTower), ...garberFootprints] };

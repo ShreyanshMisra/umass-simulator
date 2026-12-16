@@ -45,6 +45,12 @@ export const SURFACES = {
 } as const satisfies Record<string, { tile: number; size: readonly [number, number] }>;
 export type Surface = keyof typeof SURFACES;
 
+const AO_SURFACES = new Set<Surface>([
+  'brick', 'granite', 'concrete', 'slate', 'oldBrick', 'clapboard',
+  'brickWindow', 'ribs', 'swTowerBrick', 'lederleWaffle', 'copperFins',
+  'massTimber', 'zincPanel', 'georgianBrick', 'terracottaBrick', 'buffLimestone',
+]);
+
 /** Pixel rectangles in the 1024 x 1024 decal sheet (top-left 512 x 512 preserves Wave 1 + Phase 9 slots). */
 export const DECALS = {
   duBoisSign: [0, 0, 256, 28],
@@ -246,6 +252,23 @@ export class LandmarkKit {
     if (!Number.isFinite(normal.x) || normal.lengthSq() < 0.5) return this;
     const { tile, size } = SURFACES[paint.surface];
     const color = tint(paint.color), glow = paint.glow ?? 0;
+    let minY = Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const applySoffitAo = glow === 0 && AO_SURFACES.has(paint.surface) && normal.y < -0.65;
+    const applyGroundAo = glow === 0 && AO_SURFACES.has(paint.surface) && Math.abs(normal.y) < 0.55
+      && minY <= 0.65 && minY >= -2.5 && maxY - minY >= 1.2;
+    let aoColors: Color[] | undefined;
+    if (applySoffitAo || applyGroundAo) {
+      aoColors = pts.map(p => {
+        const ao = applySoffitAo
+          ? 0.82
+          : 0.87 + 0.13 * Math.min(1, Math.max(0, (p.y - minY) / 1.3));
+        return color.clone().multiplyScalar(ao);
+      });
+    }
     let uv: [number, number][];
     if (paint.fit && pts.length === 4) {
       const [nu, nv] = paint.fit;
@@ -259,7 +282,7 @@ export class LandmarkKit {
       uv = pts.map(p => [p.dot(t) / size[0] + ou, p.dot(b) / size[1] + ov]);
     }
     for (let i = 1; i + 1 < pts.length; i++) {
-      for (const k of [0, i, i + 1]) this.surfaces.push(pts[k]!, normal, uv[k]![0], uv[k]![1], color, tile, glow);
+      for (const k of [0, i, i + 1]) this.surfaces.push(pts[k]!, normal, uv[k]![0], uv[k]![1], aoColors ? aoColors[k]! : color, tile, glow);
     }
     return this;
   }

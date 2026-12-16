@@ -1,82 +1,96 @@
-import { groundRange, samplePoints, type LandmarkBuilder, type Paint, type Ring } from './kit';
+import type { LandmarkBuilder, Paint, Ring } from './kit';
+import { groundRange, samplePoints, scaleRing } from './kit';
 
-const limestone: Paint = { surface: 'buffLimestone', color: 0xe6dcc8 };
-const glass: Paint = { surface: 'curtain', color: 0x7694a3 };
-const darkGlass: Paint = { surface: 'warmGlass', color: 0x5c7785 };
-const greenRoof: Paint = { surface: 'foliage', color: 0x8ea85e };
-const silverMetal: Paint = { surface: 'concrete', color: 0xd0d5da };
-const roofSilver: Paint = { surface: 'metalRoof', color: 0xc9cdd1 };
-const darkMullion: Paint = { surface: 'plain', color: 0x4b535b };
-const brick: Paint = { surface: 'terracottaBrick', color: 0xb85e4b };
+/**
+ * Integrative Learning Center (ILC) — lighter warm tan-salmon brick lower wing
+ * with wrap-around horizontal ribbon glazing and brick piers, paired with pale
+ * limestone/concrete upper stepped classroom volumes, recessed ground lobby,
+ * and rooftop mechanical penthouse/gantry screen.
+ */
+
+const BRICK: Paint = { surface: 'terracottaBrick', color: 0xe2b4a0 };
+const BRICK_DARK: Paint = { surface: 'terracottaBrick', color: 0xc99680 };
+const LIMESTONE: Paint = { surface: 'buffLimestone', color: 0xdcd7cd };
+const CONCRETE_TRIM: Paint = { surface: 'concrete', color: 0xcbc6bc };
+const RIBBON_GLASS: Paint = { surface: 'curtain', color: 0x2b3e4c };
+const LOBBY_GLASS: Paint = { surface: 'warmGlass', color: 0x334857 };
+const PENTHOUSE: Paint = { surface: 'metalRoof', color: 0xb6bbc2 };
+const ROOF: Paint = { surface: 'metalRoof', color: 0xbec2c6 };
 
 const build: LandmarkBuilder = (kit, site) => {
-  const outer = site.footprints['way/292876549']!.polygon[0]!;
-  const terrain = groundRange(site.ground, samplePoints(outer, 3));
-  const floor = terrain.max;
-  const footing = terrain.min - 1.2;
+  const ring = site.footprints['way/292876549']!.polygon[0]!;
+  const { min } = groundRange(site.ground, samplePoints(ring, 5));
+  const floor = Math.min(0, site.ground(0, 0));
+  const doorG = site.ground(-24.8, 38.84);
+  const soffitBase = Math.max(floor, doorG) + 4.1;
+  const footing = min - 1.5;
 
-  const atriumTop = floor + 7.2;
-  const terraceTop = floor + 14.5;
-  const highTop = floor + 20.6;
+  // Flush ground foundation skirt (strictly below terrain so entrances walk on natural grade).
+  kit.prism([ring], footing, min - 0.15, CONCRETE_TRIM, { top: ROOF });
+  kit.solidRing(ring);
 
-  // 1. Ground-floor double-height glazed plinth & brick north-east service core.
-  // Recessed slightly under the overhanging limestone bar along the west/south promenade.
-  const baseRing: Ring = [
-    [-25.5, -27.2], [45.0, -27.2], [45.0, 2.5], [5.0, 2.5],
-    [-1.0, 39.0], [-36.8, 36.2],
-  ];
-  kit.prism([baseRing], footing, atriumTop, glass, { top: silverMetal });
-  // East brick & metal service tower on the N. Pleasant St side (x = -10..6, z = 12..39).
-  kit.prism([
-    [[-12, 16], [5, 16], [1, 39], [-16, 40]],
-  ], footing, highTop - 1.4, brick, { top: roofSilver });
+  // 1. East stepped tan-brick wing (visible from N Pleasant / Machmer courtyard).
+  const eastWing: Ring = [[3.2, -29.1], [48.8, -29.1], [48.8, 4.4], [3.2, 4.4]];
+  kit.prism([eastWing], floor + 0.4, floor + 13.6, BRICK, { top: ROOF });
+  kit.prism([scaleRing(eastWing, 1.01)], floor + 13.5, floor + 14.0, CONCRETE_TRIM, { top: ROOF });
 
-  // 2. Cantilevered 2-story buff limestone upper bar wrapping the west & south sides + green roof.
-  const upperBar: Ring = [
-    [-27.2, -28.9], [46.1, -29.1], [46.1, -9.0], [-14.0, -9.0],
-    [-19.5, 40.2], [-38.2, 37.8],
-  ];
-  kit.prism([upperBar], atriumTop, terraceTop, limestone, { top: greenRoof });
-  // Crisp metal parapet rim framing the sedum green roof.
-  kit.prism([upperBar], terraceTop, terraceTop + 0.45, silverMetal);
-
-  // West plaza limestone window ribbons (z = -29.15, x = -25..44).
-  for (let i = 0; i < 16; i++) {
-    const x0 = -24.5 + i * 4.25;
-    kit.wall(x0 + 2.7, -29.15, x0, -29.15, atriumTop + 0.9, atriumTop + 3.0, { ...darkGlass, fit: [2, 1] });
-    kit.wall(x0 + 2.7, -29.15, x0, -29.15, atriumTop + 4.1, atriumTop + 6.2, { ...darkGlass, fit: [2, 1] });
+  // Horizontal ribbon glazing strips + brick vertical piers on east wing faces (+Z & +X & -Z).
+  for (const [y0, y1] of [[floor + 4.8, floor + 6.9], [floor + 9.2, floor + 11.4]] as const) {
+    kit.box([6.0, y0, 4.28], [47.2, y1, 4.55], RIBBON_GLASS);
+    kit.box([48.62, y0, -27.2], [48.95, y1, 3.8], RIBBON_GLASS);
+    kit.box([6.0, y0, -29.25], [47.2, y1, -28.98], RIBBON_GLASS);
   }
-  // Vertical glass stair slot & projecting grey canopy at the west main entrance (x = -4).
-  kit.wall(-1.2, -29.18, -5.2, -29.18, floor, terraceTop, glass);
-  kit.box([-6.8, floor + 3.8, -32.2], [-0.4, floor + 4.4, -27.2], silverMetal);
-
-  // South pond-facing glazed corner atrium (photo 03: x = -38..-27, z = 6..37) + overhang windows.
-  const southCorner: Ring = [
-    [-34.2, 9.9], [-18.5, 9.9], [-22.5, 39.0], [-38.4, 37.6],
-  ];
-  kit.prism([southCorner], footing, floor + 8.6, glass, { top: silverMetal });
-  // Vertical curtain-wall mullions on the west and south glazed promenade.
-  for (let x = -25; x <= 44; x += 4.6) {
-    kit.box([x - 0.08, floor, -27.45], [x + 0.08, atriumTop, -27.15], darkMullion);
+  // Ground-floor recessed lobby bay + brick piers along east wing +Z & +X corners.
+  kit.box([7.5, floor + 0.4, 3.6], [42.0, floor + 3.9, 4.35], LOBBY_GLASS);
+  for (let x = 8; x <= 44; x += 9) {
+    kit.box([x - 0.65, floor + 0.4, 4.05], [x + 0.65, floor + 4.5, 4.65], BRICK_DARK);
   }
-  // North Pleasant St (+Z) entrance canopy & 2-story glazing (photo 02).
-  kit.box([-28.5, floor + 3.8, 38.2], [-21.0, floor + 4.45, 43.2], silverMetal);
-  kit.decal('door', [-24.8, floor + 1.6, 38.8], [0.15, 0, 1], 2.8, 3.0);
-  kit.decal('door', [-3.2, floor + 1.6, -27.25], [0, 0, -1], 2.8, 3.0);
 
-  // 3. Stepped high-bay auditorium & studio block in silver/grey architectural metal (photo 01).
-  const highBay: Ring = [
-    [-21.0, -10.5], [46.0, -10.5], [46.0, 4.4], [6.6, 4.2],
-    [1.8, 33.0], [-20.5, 31.5],
+  // 2. Stepped pale limestone central/north-east upper massing (floor + 13.8..18.6)
+  // creating the staggered roof height & vertical slit glazing seen in Street View.
+  const midUpper: Ring = [[1.2, -26.5], [34.5, -26.5], [34.5, 2.8], [1.2, 2.8]];
+  kit.prism([midUpper], floor + 13.6, floor + 18.6, LIMESTONE, { top: ROOF });
+  kit.box([10.5, floor + 14.6, 2.7], [31.5, floor + 17.5, 2.95], RIBBON_GLASS);
+  kit.box([34.35, floor + 14.6, -22.5], [34.65, floor + 17.5, 1.5], RIBBON_GLASS);
+
+  // West angled limestone & glass main academic bar (x -38.7..6.6, z -29.1..41.9).
+  const westWing: Ring = [
+    [-27.2, -28.9], [6.6, -29.1], [6.6, 4.4], [1.2, 35.6],
+    [0.1, 41.9], [-27.8, 39.8], [-38.7, 37.9], [-34.2, 9.9],
   ];
-  kit.prism([highBay], terraceTop - 0.5, highTop, silverMetal, { top: roofSilver });
-  // Step-down mechanical/studio wing along the east edge (photo 01 right).
-  kit.prism([
-    [[5.5, 4.2], [48.8, 1.2], [48.8, -16.7], [46.0, -16.7], [46.0, 4.2]],
-  ], footing, terraceTop + 2.8, silverMetal, { top: roofSilver });
-  // Rooftop mechanical screen & skylight boxes on the green roof & high bay.
-  kit.box([8, highTop, -7], [28, highTop + 1.8, 2], roofSilver);
-  kit.box([-14, terraceTop, -23], [-5, terraceTop + 1.5, -17], silverMetal);
+  kit.prism([westWing], footing, floor + 16.4, LIMESTONE, { top: ROOF });
+  kit.prism([scaleRing(westWing, 1.01)], floor + 16.2, floor + 16.8, CONCRETE_TRIM, { top: ROOF });
+
+  // Horizontal window bands & chamfered glass corner projecting cleanly above soffitBase.
+  for (const [y0, y1] of [[floor + 4.8, floor + 6.9], [floor + 9.0, floor + 11.3], [floor + 13.2, floor + 15.2]] as const) {
+    kit.box([-33.0, Math.max(y0, soffitBase), 39.5], [-0.4, Math.max(y1, soffitBase + 2.0), 42.05], RIBBON_GLASS);
+    kit.box([-26.0, y0, -29.25], [5.8, y1, -28.95], RIBBON_GLASS);
+  }
+  // Projecting glass corner beacon overhanging high above the recessed entrance lobby.
+  kit.box([-31.0, soffitBase, 37.2], [-18.5, floor + 16.2, 40.8], RIBBON_GLASS, { top: CONCRETE_TRIM });
+
+  // Ground-floor recessed lobby flanking the clear [-27.2..-22.4] entrance bay at [-24.8, 38.8].
+  kit.box([-30.6, footing, 37.2], [-27.2, doorG + 3.8, 38.7], LOBBY_GLASS);
+  kit.box([-22.4, footing, 37.2], [-18.2, doorG + 3.8, 38.7], LOBBY_GLASS);
+  kit.box([-30.4, soffitBase - 0.3, 38.5], [-17.8, soffitBase + 0.15, 41.6], CONCRETE_TRIM);
+  for (const px of [-29.6, -20.2]) {
+    kit.box([px - 0.35, footing, 40.4], [px + 0.35, soffitBase - 0.3, 41.2], CONCRETE_TRIM);
+  }
+  kit.decal('door', [-24.8, doorG + 1.4, 38.8], [0, 0, 1], 4.2, 2.7);
+
+  // West sloping brick/glass atrium flank.
+  kit.box([-36.2, floor + 0.4, -18.0], [-28.0, floor + 14.5, 28.0], BRICK);
+  for (const [y0, y1] of [[floor + 4.8, floor + 6.9], [floor + 9.4, floor + 11.5]] as const) {
+    kit.box([-36.35, y0, -16.0], [-36.05, y1, 26.0], RIBBON_GLASS);
+  }
+
+  // Rooftop mechanical penthouse & angled steel gantry louver screen.
+  const mech: Ring = [[-16.0, -14.0], [18.0, -14.0], [18.0, 10.0], [-16.0, 10.0]];
+  kit.prism([mech], floor + 16.8, floor + 19.8, PENTHOUSE, { top: ROOF });
+  for (const x of [-10, 0, 10]) {
+    kit.box([x - 0.2, floor + 16.8, 9.8], [x + 0.2, floor + 21.4, 10.4], PENTHOUSE);
+  }
+  kit.box([-10.2, floor + 21.1, 9.8], [10.2, floor + 21.5, 10.4], PENTHOUSE);
 };
 
 export default build;

@@ -125,11 +125,11 @@ const TALL_SKYLINE_ANCHORS = new Set([
 ]);
 
 export function createLandmarks(zones: ZonesData, ground: Ground, standInMaterial: Material,
-  onChange: () => void, anisotropy = 4): LandmarkSystem {
+  onChange: () => void, anisotropy = 4, physics = new LandmarkPhysics(zones)): LandmarkSystem {
   const group = new Group();
   group.name = 'Hero landmarks';
   const materials = createLandmarkMaterials(anisotropy);
-  const physics = new LandmarkPhysics(zones);
+
   let disposed = false;
   const seats: LandmarkSystem['seats'] = [];
   const arrivals = entranceArrivals(zones);

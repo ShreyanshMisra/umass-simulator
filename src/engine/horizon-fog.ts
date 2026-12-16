@@ -31,47 +31,47 @@ export interface AtmospherePreset {
 export const TIME_OF_DAY: Record<TimeOfDay, AtmospherePreset> = {
   golden: {
     sunDir: [-0.812, 0.259, 0.523],
-    sunTint: '#fff2d6',
-    sunBoost: 1.16,
-    shadeMul: '#8899b3',
-    bounce: '#2b1e12',
-    skyTop: '#1d59ba',
+    sunTint: '#fff2d4',
+    sunBoost: 1.18,
+    shadeMul: '#8598b5',
+    bounce: '#332417',
+    skyTop: '#1b56b5',
     skyMid: '#68aee8',
-    horizon: '#a4cbe9',
+    horizon: '#a6cde9',
     horizonSun: '#fae0c2',
-    fogParams: [0.00022, 0.00010, 1 / 42, 0.84],
-    fogDesat: 0.14,
+    fogParams: [0.00018, 0.00009, 1 / 46, 0.82],
+    fogDesat: 0.12,
     night: 0,
     exposure: 1.02,
     waterSky: '#7fb2e0',
   },
   sunset: {
     sunDir: [-0.875, 0.105, 0.472],
-    sunTint: '#ffbe82',
-    sunBoost: 1.20,
-    shadeMul: '#7c7ba6',
-    bounce: '#341d14',
+    sunTint: '#ffb876',
+    sunBoost: 1.24,
+    shadeMul: '#7376a6',
+    bounce: '#3d2217',
     skyTop: '#243673',
     skyMid: '#8a5d8a',
     horizon: '#8a7099',
-    horizonSun: '#ff9659',
-    fogParams: [0.00027, 0.00012, 1 / 40, 0.86],
-    fogDesat: 0.12,
-    night: 0.55,
+    horizonSun: '#ff8e52',
+    fogParams: [0.00023, 0.00011, 1 / 42, 0.84],
+    fogDesat: 0.11,
+    night: 0.58,
     exposure: 1.04,
     waterSky: '#68598a',
   },
   night: {
     sunDir: [0.54, 0.44, 0.72],
-    sunTint: '#7a92c4',
-    sunBoost: 0.90,
-    shadeMul: '#394a73',
-    bounce: '#101624',
+    sunTint: '#849fd4',
+    sunBoost: 0.96,
+    shadeMul: '#394b76',
+    bounce: '#121928',
     skyTop: '#091026',
     skyMid: '#142347',
     horizon: '#18294f',
     horizonSun: '#263c68',
-    fogParams: [0.00031, 0.00014, 1 / 38, 0.86],
+    fogParams: [0.00027, 0.00013, 1 / 40, 0.84],
     fogDesat: 0.08,
     night: 1.0,
     exposure: 1.10,
@@ -91,6 +91,7 @@ export const HORIZON_FOG_UNIFORMS = {
   uFogHorizonSun: { value: new Color(TIME_OF_DAY.golden.horizonSun) },
   uFogParams: { value: new Vector4(...TIME_OF_DAY.golden.fogParams) },
   uFogDesat: { value: TIME_OF_DAY.golden.fogDesat },
+  uSpecQuality: { value: 2 },
   uSnow: { value: 0 },
   uNight: { value: TIME_OF_DAY.golden.night },
   uWaterSky: { value: new Color(TIME_OF_DAY.golden.waterSky) },
@@ -147,8 +148,8 @@ export const HORIZON_FOG_GLSL = `
 `;
 
 const TWO_TONE_GLSL = `
-  uniform vec3 uSunTint, uShadeMul, uBounce, uShadowCenter;
-  uniform float uNight, uShadowRadius;
+  uniform vec3 uSunTint, uShadeMul, uBounce, uSkyMid, uShadowCenter;
+  uniform float uNight, uShadowRadius, uSpecQuality;
   uniform vec2 uStadiumLights;
   float umassLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
   vec3 twoTone(vec3 albedo, vec3 n, float shadow) {
@@ -157,9 +158,10 @@ const TWO_TONE_GLSL = `
     float wall = 1.0 - abs(n.y);
     vec3 sun = albedo * uSunTint;
     vec3 shadowTint = mix(uShadeMul, uShadeMul * vec3(0.79, 0.94, 1.17), uSnow);
-    vec3 openSky = mix(shadowTint, mix(vec3(0.84, 0.85, 0.90), uSunTint * 0.90 + vec3(0.10), uNight), 0.58);
-    vec3 form = albedo * openSky + albedo * uBounce * wall;
-    vec3 castCol = albedo * shadowTint + albedo * uBounce * wall * 0.55;
+    vec3 openSky = mix(shadowTint, mix(vec3(0.84, 0.86, 0.92), uSunTint * 0.90 + vec3(0.10), uNight), 0.58);
+    vec3 bounceFill = mix(uBounce, vec3(0.13, 0.16, 0.22), uSnow * 0.75);
+    vec3 form = albedo * openSky + albedo * bounceFill * wall;
+    vec3 castCol = albedo * shadowTint + albedo * bounceFill * wall * 0.55;
     vec3 shade = ndl < 0.0 ? form : mix(form, castCol, 0.78);
     float cap = 0.76 * umassLuma(sun) / max(umassLuma(shade), 1e-4);
     shade *= min(1.0, cap);
@@ -171,6 +173,26 @@ const TWO_TONE_GLSL = `
     float gbWash = uStadiumLights.y * exp(-dot(gbD, gbD) * 0.00068);
     col += albedo * vec3(1.0, 0.95, 0.82) * (mcWash + gbWash) * (0.28 + 0.65 * uNight);
     return col;
+  }
+  // Mobile-safe Schlick Fresnel sky reflection + tight Blinn-Phong sun sheen for glazing & metals.
+  vec3 pbrGlassMetal(vec3 nWorld, vec3 viewDir, float gloss, float metal, vec3 tint) {
+    if (uSpecQuality < 0.5) return vec3(0.0);
+    float noV = clamp(dot(nWorld, viewDir), 0.0, 1.0);
+    if (uSpecQuality < 1.5) {
+      float edge = 1.0 - noV;
+      return uSkyMid * (0.04 + 0.5 * edge * edge) * gloss * (1.0 - 0.82 * uNight);
+    }
+    float fresnel = 0.04 + 0.96 * pow(1.0 - noV, 5.0);
+    vec3 refl = reflect(-viewDir, nWorld);
+    float skyY = smoothstep(-0.18, 0.58, refl.y);
+    vec3 skyCol = mix(horizonFogColor(refl), uSkyMid, skyY) * (1.0 - 0.82 * uNight);
+    vec3 halfDir = normalize(uSunDir + viewDir);
+    float sunFacing = smoothstep(-0.08, 0.35, dot(nWorld, uSunDir));
+    float specPow = mix(22.0, 72.0, gloss);
+    float snowDamp = 1.0 - 0.45 * uSnow * smoothstep(0.45, 0.85, nWorld.y);
+    float spec = pow(max(dot(nWorld, halfDir), 0.0), specPow) * mix(0.10, 0.28, gloss) * sunFacing * (1.0 - 0.72 * uNight) * snowDamp;
+    vec3 specCol = mix(vec3(1.0), tint, metal) * uSunTint * spec;
+    return skyCol * fresnel * gloss * (1.0 - 0.55 * metal) + specCol * max(gloss, metal * 0.65);
   }
 `;
 
@@ -242,9 +264,13 @@ export function patchHorizonFog<T extends Material>(material: T, snow?: 'roof' |
               #pragma unroll_loop_end
               tt += diffuseColor.rgb * ptAcc;
             #endif
-            reflectedLight.directDiffuse = tt;
+            reflectedLight.directDiffuse = tt + umassSpecAccum * mix(0.32, 1.0, twoToneShadow);
             reflectedLight.indirectDiffuse = vec3(0.0);
           }`,
+        )
+        .replace(
+          'vec3 totalEmissiveRadiance = emissive;',
+          'vec3 totalEmissiveRadiance = emissive;\n\tvec3 umassSpecAccum = vec3(0.0);',
         )
         .replace(
           'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',

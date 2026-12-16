@@ -83,6 +83,7 @@ function evalTriY(
  * preventing phasing through solid walls, fences, columns, and facades.
  */
 export class LandmarkPhysics {
+  private ceilingCells = new Map<string, FloorTri[]>();
   private floorCells = new Map<string, FloorTri[]>();
   private wallCells = new Map<string, WallSeg[]>();
   private railCells = new Map<string, RailSegment[]>();
@@ -123,10 +124,10 @@ export class LandmarkPhysics {
     }
   }
 
-  private insertFloor(tri: FloorTri) {
+  private insertFloor(tri: FloorTri, cells = this.floorCells) {
     this.visitBounds(tri.minX, tri.minZ, tri.maxX, tri.maxZ, (key) => {
-      let arr = this.floorCells.get(key);
-      if (!arr) this.floorCells.set(key, arr = []);
+      let arr = cells.get(key);
+      if (!arr) cells.set(key, arr = []);
       arr.push(tri);
     });
   }
@@ -191,6 +192,7 @@ export class LandmarkPhysics {
     matrix: Matrix4,
     surfaces?: BufferGeometry,
     decals?: BufferGeometry,
+    includeCeilings = false,
   ) {
     if (this.builtLandmarks.has(id)) return;
     this.builtLandmarks.add(id);
@@ -235,7 +237,7 @@ export class LandmarkPhysics {
         const tile = surf ? Math.round(surf[vi]!) : -1;
 
         if (tile === FOLIAGE_TILE) continue;
-        if (ny >= 0.65) {
+        if (ny >= 0.65 || (includeCeilings && ny <= -0.65)) {
           const e1x = v1.x - v0.x, e1z = v1.z - v0.z;
           const e2x = v2.x - v0.x, e2z = v2.z - v0.z;
           const area = 0.5 * Math.abs(e1x * e2z - e1z * e2x);
@@ -247,7 +249,7 @@ export class LandmarkPhysics {
             minX: Math.min(v0.x, v1.x, v2.x), maxX: Math.max(v0.x, v1.x, v2.x),
             minZ: Math.min(v0.z, v1.z, v2.z), maxZ: Math.max(v0.z, v1.z, v2.z),
             minY: Math.min(v0.y, v1.y, v2.y),
-          });
+          }, ny < 0 ? this.ceilingCells : this.floorCells);
         } else if (ny > -0.65) {
           addWallTri(v0, v1, v2);
         }
@@ -272,6 +274,18 @@ export class LandmarkPhysics {
   }
 
   /** Sample effective ground elevation at `(x, z)` considering terrain and walkable landmark floors/steps. */
+  /** Maximum foot height during ascent through a covered passage. */
+  jumpLimit(x: number, z: number, feet: number) {
+    let limit = Infinity;
+    const tris = this.ceilingCells.get(Math.floor(x / CELL_SIZE) + ',' + Math.floor(z / CELL_SIZE));
+    if (tris) for (const t of tris) {
+      const y = evalTriY(x,z,t.ax,t.ay,t.az,t.bx,t.by,t.bz,t.cx,t.cy,t.cz);
+      if (y !== undefined && feet < y) limit = Math.min(limit, y - PLAYER_HEAD_HEIGHT);
+    }
+    return limit;
+  }
+
+  /** Sample effective ground elevation at (x, z) considering terrain and walkable landmark floors/steps. */
   sampleFloor(x: number, z: number, curFootY: number, hopY: number, terrainY: number): { y: number; elevated: boolean } {
     const key = `${Math.floor(x / CELL_SIZE)},${Math.floor(z / CELL_SIZE)}`;
     const tris = this.floorCells.get(key);

@@ -78,6 +78,9 @@ Thumbs.db
 # Local browser-automation output
 .playwright-mcp/
 
+# Campus building audit artifacts
+audit/
+
 # Persisted server runtime stats
 server/data/
 

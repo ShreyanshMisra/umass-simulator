@@ -1,145 +1,136 @@
-import { groundRange, samplePoints, type LandmarkBuilder, type Paint } from './kit';
+import type { LandmarkBuilder, LandmarkKit, Paint, Ring, V3 } from './kit';
+import { groundRange, scaleRing } from './kit';
 
-const historicBrick: Paint = { surface: 'oldBrick', color: 0xbd6552 };
-const modernBrick: Paint = { surface: 'terracottaBrick', color: 0xc25f49 };
-const granite: Paint = { surface: 'granite' };
-const zinc: Paint = { surface: 'zincPanel', color: 0xaab2bd };
-const slate: Paint = { surface: 'slate', color: 0x5c5863 };
-const glass: Paint = { surface: 'curtain', color: 0x7691a1 };
-const darkGlass: Paint = { surface: 'warmGlass', color: 0x4e6472 };
-const roofMembrane: Paint = { surface: 'concrete', color: 0xc9c6be };
-const trim: Paint = { surface: 'buffLimestone', color: 0xd6ccb8 };
+/**
+ * South College — restored 1885 Richardsonian Romanesque red-brick academic hall
+ * with a warm dark-stone water table, continuous gabled wall dormers along
+ * the slate pitched roof, arched/linteled multi-pane windows, central stair
+ * porch at [35.6, 18.38], and the darker modern brick annex.
+ */
 
-const build: LandmarkBuilder = (kit, site) => {
-  const ring = site.footprints['way/495323096']!.polygon[0]!;
-  const terrain = groundRange(site.ground, samplePoints(ring, 2));
-  const floor = terrain.max;
-  const footing = terrain.min - 1.2;
+const HISTORIC_BRICK: Paint = { surface: 'georgianBrick', color: 0xa24d3d };
+const ANNEX_BRICK: Paint = { surface: 'brick', color: 0xa85241 };
+const STONE_FOUNDATION: Paint = { surface: 'granite', color: 0x787066 };
+const STONE_TRIM: Paint = { surface: 'concrete', color: 0xc2b9aa };
+const SLATE: Paint = { surface: 'slate', color: 0x52565c };
+const GLASS: Paint = { surface: 'curtain', color: 0x2a3946 };
+const ROOF_DARK: Paint = { surface: 'metalRoof', color: 0x62666c };
 
-  // 1. Historic 1885 Romanesque Red-Brick Wing (east half: x = 2.3..43.6)
-  const histEave = floor + 9.4;
-  const histRidge = floor + 14.4;
-  // Granite foundation plinth.
-  kit.box([2.3, footing, -15.4], [43.6, floor + 1.1, 13.5], granite);
-  // Main historic brick body.
-  kit.box([2.3, floor + 1.1, -14.8], [43.2, histEave, 12.8], historicBrick);
-  // East end cross-wing projecting slightly east (x = 32..45.7) with large gable end.
-  kit.box([32.2, footing, -15.4], [45.6, histEave, 12.8], historicBrick);
-  kit.roof({
-    x0: 2.3, x1: 35.0, z0: -14.8, z1: 12.8,
-    along: 'x', ends: ['gable', null], eave: histEave, ridge: histRidge,
-    surface: 'slate', gableWall: historicBrick,
-  });
-  kit.roof({
-    x0: 32.2, x1: 45.6, z0: -15.4, z1: 12.8,
-    along: 'z', ends: ['gable', 'gable'], eave: histEave, ridge: histRidge + 0.4,
-    surface: 'slate', gableWall: historicBrick,
-  });
-
-  // Historic south facade (z = +12.8): 3 prominent brick cross-gables & dark paired windows.
-  for (const gx of [10.0, 20.5, 30.2]) {
-    const w = gx > 28 ? 5.2 : 4.2;
-    const gTop = gx > 28 ? histEave + 4.4 : histEave + 3.4;
-    kit.box([gx - w, floor + 1.1, 12.82], [gx + w, histEave, 13.7], historicBrick);
+/** Row of pitched brick wall dormers rising cleanly through the slate roof slope. */
+function wallDormers(
+  kit: LandmarkKit,
+  xs: number[],
+  zEave: number,
+  dir: 1 | -1,
+  eaveY: number,
+) {
+  const depth = 2.6;
+  const zBack = zEave - dir * depth;
+  const z0 = Math.min(zEave, zBack), z1 = Math.max(zEave, zBack);
+  const faceN: V3 = [0, 0, dir];
+  for (const x of xs) {
+    const hw = 1.65;
+    kit.box([x - hw, eaveY - 0.1, z0], [x + hw, eaveY + 1.85, z1], HISTORIC_BRICK);
     kit.roof({
-      x0: gx - w, x1: gx + w, z0: 6.0, z1: 13.7,
-      along: 'z', ends: [null, 'gable'], eave: histEave, ridge: gTop,
-      surface: 'slate', gableWall: historicBrick,
+      x0: x - hw - 0.1, x1: x + hw + 0.1, z0, z1,
+      along: 'z', eave: eaveY + 1.85, ridge: eaveY + 3.15,
+      ends: ['gable', 'gable'], surface: 'slate', color: 0x52565c, gableWall: HISTORIC_BRICK,
     });
-    kit.decal('sashWindow', [gx, histEave - 0.1, 13.74], [0, 0, 1], gx > 28 ? 2.6 : 1.9, 2.3, { color: 0x383c40 });
-    kit.decal('sashWindow', [gx, floor + 3.4, 13.74], [0, 0, 1], 2.2, 2.1, { color: 0x383c40 });
+    kit.decal('sashWindow', [x - 0.55, eaveY + 0.9, zEave + dir * 0.04], faceN, 0.85, 1.45);
+    kit.decal('sashWindow', [x + 0.55, eaveY + 0.9, zEave + dir * 0.04], faceN, 0.85, 1.45);
   }
-  // North facade (z = -14.8): 5 wall-dormer gables & paired windows facing Thompson/Du Bois walk.
-  for (let i = 0; i < 5; i++) {
-    const gx = 6.5 + i * 6.8;
-    kit.box([gx - 1.9, histEave - 0.4, -15.2], [gx + 1.9, histEave + 0.6, -14.2], historicBrick);
-    kit.roof({
-      x0: gx - 1.9, x1: gx + 1.9, z0: -15.2, z1: -10.5,
-      along: 'z', ends: ['gable', null], eave: histEave + 0.6, ridge: histEave + 2.9,
-      surface: 'slate', gableWall: historicBrick,
-    });
-    kit.decal('sashWindow', [gx, histEave + 0.4, -15.24], [0, 0, -1], 1.6, 1.8, { color: 0x383c40 });
-    kit.decal('sashWindow', [gx, floor + 6.4, -14.84], [0, 0, -1], 1.6, 2.0, { color: 0x383c40 });
-    kit.decal('sashWindow', [gx, floor + 3.0, -14.84], [0, 0, -1], 1.6, 2.0, { color: 0x383c40 });
-  }
-  // East gable end windows (x = 45.6).
-  kit.decal('bayArch', [45.64, floor + 9.2, -1.5], [1, 0, 0], 4.2, 3.0, { color: 0x383c40 });
-  kit.decal('sashWindow', [45.64, floor + 4.4, -6.5], [1, 0, 0], 2.2, 2.4, { color: 0x383c40 });
-  kit.decal('sashWindow', [45.64, floor + 4.4, 3.5], [1, 0, 0], 2.2, 2.4, { color: 0x383c40 });
+}
 
-  // Tall Romanesque south-east bell tower (x = 34.2..43.6, z = 8.5..18.3).
-  const twrEave = floor + 17.8;
-  kit.box([34.2, footing, 8.5], [43.6, floor + 1.2, 18.3], granite);
-  kit.box([34.2, floor + 1.2, 8.5], [43.6, twrEave, 18.3], historicBrick);
-  // Corner brick chimney/turret buttress on SE corner.
-  kit.box([42.0, floor + 1.2, 16.7], [43.8, twrEave + 3.2, 18.4], historicBrick);
-  // Steep pyramidal slate roof + intersecting dormered gables on the tower.
-  kit.pyramid(38.9, 13.4, 9.8, 10.2, twrEave, twrEave + 6.8, slate);
-  kit.roof({
-    x0: 35.0, x1: 42.8, z0: 9.0, z1: 18.3,
-    along: 'z', ends: ['gable', 'gable'], eave: twrEave - 0.5, ridge: twrEave + 4.2,
-    surface: 'slate', gableWall: historicBrick,
-  });
-  kit.decal('sashWindow', [38.9, floor + 14.5, 18.34], [0, 0, 1], 1.8, 2.2, { color: 0x383c40 });
-  kit.decal('sashWindow', [38.9, floor + 10.2, 18.34], [0, 0, 1], 1.8, 2.2, { color: 0x383c40 });
-  kit.decal('portal', [35.6, floor + 2.6, 18.34], [0, 0, 1], 2.4, 3.2);
-
-  // 2. Zinc-Shingle Middle Atrium Wing (x = -24.5 .. +2.3)
-  const midRoof = floor + 12.8;
-  // Recessed continuous glass ground floor base.
-  kit.box([-24.5, footing, -14.8], [2.3, floor + 3.0, 10.8], darkGlass);
-  // Upper 2 stories in textured charcoal zinc shingles overhanging the glazed base.
-  kit.box([-24.2, floor + 3.0, -16.0], [1.2, midRoof, 11.6], zinc, { top: roofMembrane });
-  // Vertical glass connector slots between zinc wing and adjacent brick wings.
-  kit.box([1.2, footing, -15.6], [2.4, midRoof, 11.5], glass, { top: roofMembrane });
-  kit.box([-25.2, footing, -15.6], [-24.0, midRoof, 11.5], glass, { top: roofMembrane });
-  // 4 wide studio window bays per level on north and south zinc facades.
-  for (const zSide of [-16.05, 11.65]) {
-    const dir = Math.sign(zSide);
-    for (let i = 0; i < 4; i++) {
-      const wx = -21.8 + i * 6.0;
-      for (const wy of [floor + 4.3, floor + 8.6]) {
-        kit.wall(
-          dir > 0 ? wx : wx + 4.0, zSide,
-          dir > 0 ? wx + 4.0 : wx, zSide,
-          wy, wy + 3.1, { ...glass, fit: [2, 1] },
-        );
-      }
+/** Framed sash windows with stone lintels & sills along a Z-facing wall. */
+function zWindows(kit: LandmarkKit, xs: number[], zFace: number, dir: 1 | -1, ys: number[]) {
+  const faceN: V3 = [0, 0, dir];
+  const off = dir * 0.05;
+  for (const y of ys) {
+    for (const x of xs) {
+      kit.box([x - 0.82, y + 0.96, zFace - 0.04], [x + 0.82, y + 1.18, zFace + 0.06], STONE_TRIM);
+      kit.box([x - 0.78, y - 1.1, zFace - 0.04], [x + 0.78, y - 0.94, zFace + 0.05], STONE_TRIM);
+      kit.decal('sashWindow', [x, y, zFace + off], faceN, 1.35, 1.9);
     }
   }
-  // Angled north-lit skylight ridge across the zinc wing roof (visible in aerial photo 07).
+}
+
+const build: LandmarkBuilder = (kit, site) => {
+  const { min } = groundRange(site.ground, [[-46, -16], [46, -16], [-46, 18], [46, 18]]);
+  const floor = Math.min(0, site.ground(0, 0));
+  const footing = min - 1.5;
+
+  // 1. 1885 Historic Romanesque East Wing (x -3.2..43.5, z -13.1..17.5).
+  const plinthTop = floor + 1.45;
+  const eastEave = floor + 10.6;
+  const eastPeak = floor + 15.6;
+
+  // Dark warm ashlar stone foundation kept flush around the entrance x 34..37.2.
+  kit.box([-3.2, footing, -13.1], [34.0, plinthTop, 17.5], STONE_FOUNDATION);
+  kit.box([37.2, footing, -13.1], [43.5, plinthTop, 17.5], STONE_FOUNDATION);
+  kit.box([33.8, footing, -13.1], [37.4, floor + 0.15, 17.5], STONE_FOUNDATION);
+  kit.box([-3.2, plinthTop, -13.1], [43.5, eastEave, 17.5], HISTORIC_BRICK);
+  kit.box([-3.4, eastEave - 0.3, -13.3], [43.7, eastEave + 0.15, 17.7], STONE_TRIM, { top: SLATE });
   kit.roof({
-    x0: -23.0, x1: 1.0, z0: -4.0, z1: 3.0,
-    along: 'x', ends: ['gable', 'gable'], eave: midRoof, ridge: midRoof + 2.2,
-    surface: 'curtain', gableWall: trim,
+    x0: -3.2, x1: 43.5, z0: -13.1, z1: 17.5,
+    along: 'x', eave: eastEave, ridge: eastPeak,
+    ends: ['gable', 'gable'], surface: 'slate', color: 0x52565c, gableWall: HISTORIC_BRICK,
   });
 
-  // 3. Modern Red-Brick West Wing (2017 addition: x = -46.1 .. -24.5)
-  const westRoof = floor + 14.4;
-  // Ground floor dark zinc base + main 3-story red brick box.
-  kit.box([-46.1, footing, -15.8], [-24.5, floor + 3.6, 12.6], zinc);
-  kit.box([-46.1, floor + 3.6, -16.3], [-24.5, westRoof, 13.5], modernBrick, { top: roofMembrane });
-  // Cantilevered upper glazed bay on the north-west corner (photo 08 left).
-  kit.box([-46.2, floor + 6.6, -16.4], [-34.2, westRoof - 0.6, -5.0], glass, { top: modernBrick });
-  for (let x = -45.6; x <= -34.6; x += 2.2) {
-    kit.box([x - 0.08, floor + 6.6, -16.5], [x + 0.08, westRoof - 0.6, -16.3], zinc);
+  // Prominent East Tower at x 32.1..45.7, z -15.4..18.3 overlooking the oval walk.
+  const towerEave = floor + 14.4;
+  const towerPeak = floor + 18.8;
+  kit.box([32.1, floor + 0.15, -15.4], [45.7, floor + 1.45, 17.2], STONE_FOUNDATION);
+  kit.box([32.1, floor + 1.45, -15.4], [45.7, towerEave, 18.3], HISTORIC_BRICK);
+  kit.box([31.9, towerEave - 0.35, -15.6], [45.9, towerEave + 0.15, 18.5], STONE_TRIM, { top: SLATE });
+  kit.roof({
+    x0: 32.1, x1: 45.7, z0: -15.4, z1: 18.3,
+    along: 'z', eave: towerEave, ridge: towerPeak,
+    ends: ['gable', 'gable'], surface: 'slate', color: 0x52565c, gableWall: HISTORIC_BRICK,
+  });
+
+  // Brick chimneys on the ridge.
+  for (const cx of [14.0, 29.0]) {
+    kit.box([cx - 0.9, eastPeak - 1.5, -1.2], [cx + 0.9, eastPeak + 2.4, 1.2], HISTORIC_BRICK, { top: STONE_TRIM });
   }
-  // Double-height recessed glass corner entrance on the south-west corner (photo 04 / 08 right).
-  kit.box([-46.15, footing, 4.2], [-37.8, floor + 9.2, 13.55], darkGlass);
-  kit.decal('door', [-42.2, floor + 1.5, 13.58], [0, 0, 1], 2.6, 2.9);
-  // Crisp vertical punched window bays along the west, south, and north modern brick walls.
-  for (let i = 0; i < 4; i++) {
-    const z = -2.5 + i * 2.2;
-    kit.wall(-46.16, z + 1.1, -46.16, z, floor + 4.6, floor + 8.2, { ...darkGlass, fit: [1, 1] });
-    kit.wall(-46.16, z + 1.1, -46.16, z, floor + 9.6, floor + 13.2, { ...darkGlass, fit: [1, 1] });
+
+  // Row of classic brick wall-dormers along BOTH long north (+Z) and south (-Z) eaves.
+  const dormerXs = [-0.5, 5.5, 11.5, 17.5, 23.5, 29.5];
+  wallDormers(kit, dormerXs, 17.5, 1, eastEave);
+  wallDormers(kit, dormerXs, -13.1, -1, eastEave);
+
+  // Historic multi-pane sash windows with warm stone lintels & sills.
+  zWindows(kit, dormerXs, 17.5, 1, [floor + 3.6, floor + 7.4]);
+  zWindows(kit, dormerXs, -13.1, -1, [floor + 3.6, floor + 7.4]);
+  for (const x of [39.0]) {
+    zWindows(kit, [x - 2.4, x + 2.4], 18.3, 1, [floor + 7.4, floor + 11.4]);
   }
-  for (let i = 0; i < 4; i++) {
-    const x = -35.8 + i * 2.7;
-    kit.wall(x, 13.55, x + 1.3, 13.55, floor + 4.6, floor + 8.2, { ...darkGlass, fit: [1, 1] });
-    kit.wall(x, 13.55, x + 1.3, 13.55, floor + 9.6, floor + 13.2, { ...darkGlass, fit: [1, 1] });
+  for (const z of [-9.5, -2.5, 4.5, 11.5]) {
+    kit.decal('sashWindow', [45.75, floor + 3.6, z], [1, 0, 0], 1.35, 1.9);
+    kit.decal('sashWindow', [45.75, floor + 7.4, z], [1, 0, 0], 1.35, 1.9);
+    kit.decal('sashWindow', [45.75, floor + 11.4, z], [1, 0, 0], 1.35, 1.9);
   }
-  // Rooftop mechanical screen penthouse.
-  kit.box([-33.5, westRoof, -7.5], [-19.5, westRoof + 3.2, 6.5], { surface: 'ribs', color: 0xbec2c4 }, { top: roofMembrane });
+
+  // Stone front entry surround at ENTRANCES [35.6, 18.38] keeping [34.0..37.2, 18.38..21.5] clear.
+  kit.box([33.2, floor + 2.8, 17.9], [38.0, floor + 3.35, 19.3], STONE_TRIM);
+  kit.box([33.0, floor, 18.1], [33.8, floor + 2.9, 19.1], STONE_FOUNDATION);
+  kit.box([37.4, floor, 18.1], [38.2, floor + 2.9, 19.1], STONE_FOUNDATION);
+  kit.decal('arch', [35.6, floor + 1.5, 18.36], [0, 0, 1], 2.5, 2.7);
+
+  // 2. Modern brick + glazed West Wing annex (x -46.1..-3.2, z -16.3..13.5).
+  const westWing: Ring = [[-46.1, -16.3], [-3.2, -16.3], [-3.2, 13.5], [-33.6, 13.5], [-33.6, 11.7], [-46.1, 11.7]];
+  kit.prism([westWing], footing, floor + 0.9, STONE_FOUNDATION, { top: ROOF_DARK });
+  kit.prism([westWing], floor + 0.9, floor + 14.2, ANNEX_BRICK, { top: ROOF_DARK });
+  kit.prism([scaleRing(westWing, 0.96)], floor + 14.2, floor + 15.1, SLATE, { top: ROOF_DARK });
+
+  for (const [y0, y1] of [[floor + 2.2, floor + 4.4], [floor + 6.0, floor + 8.2], [floor + 9.8, floor + 12.1]] as const) {
+    kit.box([-44.5, y0, 13.38], [-5.2, y1, 13.62], GLASS);
+    kit.box([-44.5, y0, -16.42], [-5.2, y1, -16.18], GLASS);
+    kit.box([-46.22, y0, -14.2], [-45.98, y1, 11.0], GLASS);
+  }
+  for (let x = -40; x <= -10; x += 6) {
+    kit.box([x - 0.5, footing, 13.2], [x + 0.5, floor + 14.2, 13.75], ANNEX_BRICK);
+    kit.box([x - 0.5, footing, -16.55], [x + 0.5, floor + 14.2, -16.0], ANNEX_BRICK);
+  }
 };
 
 export default build;

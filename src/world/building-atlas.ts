@@ -5,20 +5,20 @@ import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
  * Each facade cell represents one window bay and one floor.
  *
  * Rows:
- *  0: Classic New England Red Brick + white sash windows (Central, Northeast, O-Hill, historic)
- *  1: Southwest Tower Brick (deep terracotta/red-brown brick + light concrete spandrel slabs)
+ *  0: Classic New England Red Brick + tight vertical sash windows (Central, Northeast, O-Hill, historic)
+ *  1: Southwest Tower Brick (muted terracotta/red-brown brick + concrete piers & spandrel slabs)
  *  2: Lederle / Brutalist White Precast (pale off-white ribbed waffle + recessed shadow windows)
- *  3: Downtown Amherst Brick Storefront (warm glowing display glass + dark awning strip)
+ *  3: Downtown Amherst Brick Storefront (dark storefront glass + brick pier divisions + cornice)
  *  4: New England Clapboard / Painted House Siding
  *  5: Utility / Small Outbuilding
  *  6: Dark Asphalt / Flat Roof
  *  7: Concrete Plinth / Cornice / Mechanical Trim
- *  8: Modern Academic Glass + Red Brick (ISB, Worcester, CHC, Rec Center)
- *  9: Sylvan Concrete Suite (weathered mid-grey precast panels + horizontal dorm windows)
- * 10: Warm Limestone / Buff Brick Academic (Whitmore, Herter, Tobin, Machmer, Morrill)
+ *  8: Modern Academic Glass + Red Brick (ISB, Worcester, CHC, Rec Center, Studio Arts)
+ *  9: Sylvan Red-Brown Brick Suite (dark reddish-brown brick + recessed concrete joints + punched vertical windows)
+ * 10: Warm Limestone / Buff Masonry Academic (Tobin, Machmer, Goessmann, Morrill I/III)
  * 11: Dark Curtain-Wall Glass & Charcoal Metal (LSL, ILC, modern wings)
  * 12: Copper / Weathered Timber Modern Panel (Olver Design, Isenberg Hub)
- * 13: Warm Red Brick Lowrise w/ Concrete Trim (Southwest low-rises)
+ * 13: Muted Red-Brown Brick w/ Concrete Spandrels & Divided Bays (Southwest low-rises, Morrill IV, Eng Lab II)
  * 14: Standing-Seam Metal Roof (light silver-grey)
  * 15: Pitched Slate / Dark Shingle Roof (dorm & Georgian roofs)
  */
@@ -93,27 +93,38 @@ export function buildingAtlas() {
     ctx.translate(0, row * CELL);
 
     if (row === 0) {
-      // 0: Classic New England Red Brick + white sash windows
-      drawBrickCourses(ctx, '#8b6e60', ['#9e4c3b', '#934434', '#aa5846', '#883f31', '#b05f4c'], 8, 21.333, rand);
-      ctx.fillStyle = '#ddd6c7';
-      ctx.fillRect(24, 18, 80, 6);
-      ctx.fillRect(22, 102, 84, 7);
-      drawGlass(ctx, 28, 24, 72, 78, '#7e939e', '#323c42', '#ece7db', '#e6e0d2');
+      // 0: Classic New England Red Brick + tighter vertical multi-pane sash windows & subtle cornice
+      drawBrickCourses(ctx, '#765f54', ['#894436', '#7d3c2f', '#924b3d', '#733529', '#823f32'], 8, 21.333, rand);
+      ctx.fillStyle = '#c9c0b2';
+      ctx.fillRect(0, 0, CELL, 6);
+      ctx.fillStyle = '#d8d0c3';
+      ctx.fillRect(32, 20, 64, 5);
+      ctx.fillRect(30, 96, 68, 6);
+      drawGlass(ctx, 36, 25, 56, 71, '#6f828d', '#2b343a', '#eae4d8', '#e2dcd0');
+      // Extra 6-over-6 horizontal pane bars for tighter historic sash rhythm
+      ctx.fillStyle = '#e2dcd0';
+      ctx.fillRect(36, 48, 56, 2);
+      ctx.fillRect(36, 73, 56, 2);
     } else if (row === 1) {
-      // 1: Southwest Tower Brick (terracotta/red-brown brick + light concrete horizontal spandrel slabs)
-      drawBrickCourses(ctx, '#6e4e42', ['#924232', '#85392a', '#9c4a39', '#7b3325'], 8, 21.333, rand);
-      // Light concrete horizontal floor spandrel bands (top & bottom)
+      // 1: Southwest Tower Brick (warm muted red-brown brick + exposed precast piers & spandrels + narrow vertical paired bays)
+      drawBrickCourses(ctx, '#7a5a4d', ['#995544', '#8b4a3a', '#a15d4b', '#834434'], 8, 21.333, rand);
+      // Exposed precast concrete edge piers and horizontal floor spandrels
+      ctx.fillStyle = '#c7c0b3';
+      ctx.fillRect(0, 0, 12, CELL);
+      ctx.fillRect(116, 0, 12, CELL);
       ctx.fillStyle = '#d4cdc0';
       ctx.fillRect(0, 0, CELL, 15);
       ctx.fillRect(0, 113, CELL, 15);
       ctx.fillStyle = '#5c5249';
       ctx.fillRect(0, 15, CELL, 3);
-      ctx.fillStyle = '#e4ddd0';
+      ctx.fillStyle = '#e0d9cc';
       ctx.fillRect(0, 111, CELL, 2);
-      // Recessed dark window bay between brick piers
-      ctx.fillStyle = '#3c3633';
-      ctx.fillRect(20, 18, 88, 93);
-      drawGlass(ctx, 24, 21, 80, 87, '#51616b', '#1b2126', '#2e2a28', '#3c3936');
+      // Narrower divided vertical residential window bays separated by solid brick center pier
+      drawGlass(ctx, 25, 25, 24, 72, '#536470', '#1d242a', '#2e2a28');
+      drawGlass(ctx, 79, 25, 24, 72, '#536470', '#1d242a', '#2e2a28');
+      ctx.fillStyle = '#403b38';
+      ctx.fillRect(25, 58, 24, 3);
+      ctx.fillRect(79, 58, 24, 3);
     } else if (row === 2) {
       // 2: Lederle / Brutalist White Precast (pale off-white waffle + recessed shadow windows)
       ctx.fillStyle = '#e5e0d4';
@@ -135,14 +146,24 @@ export function buildingAtlas() {
       ctx.fillStyle = '#cbc5b8';
       ctx.fillRect(62, 25, 4, 79);
     } else if (row === 3) {
-      // 3: Downtown Amherst Brick Storefront
-      drawBrickCourses(ctx, '#7e5c4d', ['#9b5240', '#8f4938', '#a65c49', '#834132'], 8, 21.333, rand);
-      drawGlass(ctx, 8, 24, 112, 92, '#e8c382', '#876338', '#332d29', '#4a433d');
-      // Dark awning strip along upper bay
-      ctx.fillStyle = '#5c2e28';
-      ctx.fillRect(0, 6, CELL, 16);
-      ctx.fillStyle = '#381c18';
-      ctx.fillRect(0, 20, CELL, 4);
+      // 3: Downtown Amherst Brick Storefront (dark storefront glass + brick pier divisions + cornice)
+      drawBrickCourses(ctx, '#73584b', ['#8b4a3b', '#7e4133', '#955343', '#733a2d'], 8, 21.333, rand);
+      // Subtle stone cornice and dark signage frieze
+      ctx.fillStyle = '#cfc7b9';
+      ctx.fillRect(0, 0, CELL, 6);
+      ctx.fillStyle = '#38302b';
+      ctx.fillRect(0, 6, CELL, 18);
+      ctx.fillStyle = '#251f1c';
+      ctx.fillRect(0, 22, CELL, 3);
+      // Two dark storefront display bays separated by a central brick/stone pier
+      drawGlass(ctx, 14, 30, 44, 88, '#465661', '#1b2228', '#2c2724', '#3b3531');
+      drawGlass(ctx, 70, 30, 44, 88, '#465661', '#1b2228', '#2c2724', '#3b3531');
+      // Subtle warm interior display band near sill
+      ctx.fillStyle = 'rgba(210,165,105,0.18)';
+      ctx.fillRect(16, 86, 40, 28);
+      ctx.fillRect(72, 86, 40, 28);
+      ctx.fillStyle = '#4e463f';
+      ctx.fillRect(0, 118, CELL, 10);
     } else if (row === 4) {
       // 4: New England Clapboard / Painted House Siding
       ctx.fillStyle = '#ccb99e';
@@ -189,34 +210,45 @@ export function buildingAtlas() {
       ctx.fillStyle = 'rgba(255,255,255,0.10)';
       ctx.fillRect(22, 22, 36, 34);
     } else if (row === 9) {
-      // 9: Sylvan Concrete Suite (weathered mid-grey precast panels + grouped horizontal dorm windows)
-      ctx.fillStyle = '#8f928d';
-      ctx.fillRect(0, 0, CELL, CELL);
-      ctx.fillStyle = '#7c807a';
-      ctx.fillRect(0, 0, CELL, 24);
-      ctx.fillRect(0, 98, CELL, 30);
-      ctx.fillStyle = '#686b66';
-      ctx.fillRect(0, 0, 2, CELL);
-      ctx.fillRect(126, 0, 2, CELL);
-      ctx.fillRect(0, 24, CELL, 3);
-      ctx.fillRect(0, 96, CELL, 2);
-      drawGlass(ctx, 14, 28, 100, 66, '#657782', '#262f36', '#333639');
-      ctx.fillStyle = '#404448';
-      ctx.fillRect(46, 28, 4, 66);
-      ctx.fillRect(78, 28, 4, 66);
+      // 9: Sylvan Dark Reddish-Brown Brick + warm recessed concrete joints & spaced punched vertical windows
+      drawBrickCourses(ctx, '#5b4338', ['#7b483a', '#6f3f32', '#845042', '#65382c'], 8, 21.333, rand);
+      // Warm recessed vertical concrete joints and subtle concrete floor bands
+      ctx.fillStyle = '#9c9285';
+      ctx.fillRect(0, 0, 6, CELL);
+      ctx.fillRect(122, 0, 6, CELL);
+      ctx.fillStyle = '#8d8376';
+      ctx.fillRect(0, 0, CELL, 10);
+      ctx.fillRect(0, 118, CELL, 10);
+      ctx.fillStyle = '#574c43';
+      ctx.fillRect(6, 0, 2, CELL);
+      ctx.fillRect(120, 0, 2, CELL);
+      ctx.fillRect(0, 10, CELL, 2);
+      // Smaller, widely spaced vertical punched window stacks with brick center pier
+      drawGlass(ctx, 24, 24, 24, 68, '#4e5d66', '#1b2227', '#2f2b28');
+      drawGlass(ctx, 80, 24, 24, 68, '#4e5d66', '#1b2227', '#2f2b28');
+      ctx.fillStyle = '#3b3733';
+      ctx.fillRect(24, 56, 24, 3);
+      ctx.fillRect(80, 56, 24, 3);
     } else if (row === 10) {
-      // 10: Warm Limestone / Buff Brick Academic (Whitmore, Herter, Tobin, Machmer, Morrill)
-      ctx.fillStyle = '#cfc2a6';
+      // 10: Warm Limestone / Buff Masonry Academic (Tobin, Machmer, Goessmann, Morrill I/III)
+      ctx.fillStyle = '#cbbda2';
       ctx.fillRect(0, 0, CELL, CELL);
       for (let y = 0; y < CELL; y += 16) {
         ctx.fillStyle = 'rgba(70,60,45,0.12)';
         ctx.fillRect(0, y, CELL, 1.5);
         for (let x = (y % 32 ? 16 : 0); x < CELL; x += 32) ctx.fillRect(x, y, 1.5, 16);
       }
-      ctx.fillStyle = '#dfd5be';
-      ctx.fillRect(18, 18, 92, 6);
-      ctx.fillRect(18, 102, 92, 6);
-      drawGlass(ctx, 22, 24, 84, 78, '#6e818c', '#2a3339', '#4c4740', '#5a544c');
+      // Subtle horizontal spandrel & vertical bay pilasters
+      ctx.fillStyle = '#dcd3be';
+      ctx.fillRect(0, 0, CELL, 12);
+      ctx.fillRect(0, 114, CELL, 14);
+      ctx.fillStyle = '#b4a68b';
+      ctx.fillRect(0, 12, CELL, 2);
+      drawGlass(ctx, 22, 20, 34, 86, '#5c6e79', '#222a30', '#443f38');
+      drawGlass(ctx, 72, 20, 34, 86, '#5c6e79', '#222a30', '#443f38');
+      ctx.fillStyle = '#4e4840';
+      ctx.fillRect(22, 54, 34, 2.5);
+      ctx.fillRect(72, 54, 34, 2.5);
     } else if (row === 11) {
       // 11: Dark Curtain-Wall Glass & Charcoal Metal (LSL, ILC, modern wings)
       ctx.fillStyle = '#2d3238';
@@ -240,17 +272,23 @@ export function buildingAtlas() {
       }
       drawGlass(ctx, 34, 18, 60, 92, '#718491', '#273138', '#332f2c', '#45403b');
     } else if (row === 13) {
-      // 13: Warm Red Brick Lowrise w/ Concrete Trim (Southwest low-rises)
-      drawBrickCourses(ctx, '#816557', ['#9c4d3b', '#8f4433', '#a65745', '#843c2d'], 8, 21.333, rand);
-      ctx.fillStyle = '#cdc5b6';
-      ctx.fillRect(0, 0, CELL, 13);
-      ctx.fillRect(0, 106, CELL, 22);
-      ctx.fillStyle = '#6a6056';
-      ctx.fillRect(0, 13, CELL, 2);
-      ctx.fillRect(0, 104, CELL, 2);
-      drawGlass(ctx, 22, 24, 84, 74, '#6a7e8a', '#283138', '#423c37');
-      ctx.fillStyle = '#964938';
-      ctx.fillRect(60, 21, 8, 80);
+      // 13: Muted Red-Brown Brick Lowrise w/ Strong Concrete Spandrels & Narrow Vertical Bays
+      drawBrickCourses(ctx, '#76584b', ['#924f3f', '#844536', '#9a5646', '#7a3f31'], 8, 21.333, rand);
+      ctx.fillStyle = '#d2cbc0';
+      ctx.fillRect(0, 0, CELL, 15);
+      ctx.fillRect(0, 104, CELL, 24);
+      ctx.fillStyle = '#5a5149';
+      ctx.fillRect(0, 15, CELL, 3);
+      ctx.fillRect(0, 102, CELL, 2);
+      // Exposed precast vertical pier strips + narrower vertical residential window bays
+      ctx.fillStyle = '#bfb7aa';
+      ctx.fillRect(0, 18, 9, 84);
+      ctx.fillRect(119, 18, 9, 84);
+      drawGlass(ctx, 23, 25, 25, 68, '#536470', '#1e262c', '#38332f');
+      drawGlass(ctx, 80, 25, 25, 68, '#536470', '#1e262c', '#38332f');
+      ctx.fillStyle = '#3b3632';
+      ctx.fillRect(23, 56, 25, 3);
+      ctx.fillRect(80, 56, 25, 3);
     } else if (row === 14) {
       // 14: Standing-Seam Metal Roof (light silver-grey)
       ctx.fillStyle = '#c5cacd';

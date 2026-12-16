@@ -29,6 +29,7 @@ import { createPondGeese } from '../world/geese';
 import { createSkyBirds } from '../world/birds';
 import { createStreetProps } from '../world/props';
 import { createSignboards, SIGN_CLEARINGS } from '../world/signboards';
+import { LandmarkPhysics } from '../player/landmark-physics';
 import { createBuildings } from '../world/buildings';
 import { createLandmarks, terrainCutouts, toWorld } from '../world/landmarks';
 import { createTerrainSystem } from '../world/terrain';
@@ -43,7 +44,7 @@ import { createBuildPause } from './build-steps';
 import type { SelectableCharacterId } from '../player';
 import { createIntro, type CameraPose } from './intro';
 import { createPerfMonitor } from './perf';
-import { isMobileClient, computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode } from './quality';
+import { isMobileClient, computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode, type QualityProfile } from './quality';
 import { mountTitle } from '../ui/title';
 import { createStatsTracker } from '../stats/tracker';
 import { planFastTravel } from '../world/fast-travel';
@@ -104,8 +105,10 @@ export function createEngine(
   const previewOptions = new URLSearchParams(location.search);
   const animatePreview = Boolean(debugView && previewOptions.get('animate') === '1');
   const previewQuality = debugView && QUALITY_ORDER.find(mode => mode === previewOptions.get('quality'));
+  const previewTod = debugView ? (['golden', 'sunset', 'night'].includes(previewOptions.get('tod') ?? '') ? previewOptions.get('tod') as TimeOfDay : undefined) : undefined;
+  const previewSeason = debugView ? (previewOptions.get('season') === 'winter' ? 'winter' : previewOptions.get('season') === 'fall' ? 'fall' : undefined) : undefined;
 
-  let season = loadSeason();
+  let season = previewSeason ?? loadSeason();
   HORIZON_FOG_UNIFORMS.uSnow.value = season === 'winter' ? 1 : 0;
   let seasonRedraw = false;
 
@@ -132,11 +135,16 @@ export function createEngine(
   let drunkPostEnabled = true;
 
   let lighting: ReturnType<typeof createAutumnLighting>;
+  function applyLightingQuality(profile: QualityProfile) {
+    const spec = profile.preset === 'low' ? 0 : profile.preset === 'medium' ? 1 : 2;
+    HORIZON_FOG_UNIFORMS.uSpecQuality.value = spec;
+    lighting?.setShadowQuality(profile.shadowSize, profile.shadowStride, isMobileClient() || spec < 2 ? 5 : 3.5);
+  }
   const quality = createQualityScaler((profile, resScale) => {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
     renderer.setPixelRatio(computeEffectiveDpr(w, h, profile.maxDpr, profile.maxPixels, resScale));
-    lighting?.setShadowQuality(profile.shadowSize, profile.shadowStride);
+    applyLightingQuality(profile);
     pond?.setSurfaceQuality(profile.surfaceDetail, profile.reflections);
     world?.setSurfaceDetail(profile.surfaceDetail);
     foliage?.setDetail(profile.detailScale);
@@ -146,6 +154,8 @@ export function createEngine(
   }, previewQuality || undefined);
 
   lighting = createAutumnLighting(renderer, scene, quality.profile.shadowSize);
+  applyLightingQuality(quality.profile);
+  if (previewTod) lighting.setTimeOfDay(previewTod);
   // Tiers that show the detailed trees fetch their meshes now, alongside the world data, not after setTerrain.
   if (quality.profile.detailScale >= 1) prefetchDetailedTrees().catch(() => undefined);
 
@@ -710,7 +720,10 @@ export function createEngine(
       building = true;
       const pause = createBuildPause(5, () => disposed, onProgress);
       metadata = campus.metadata;
-      const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      const anisotropy = quality.profile.preset === 'low' ? 1
+        : quality.profile.preset === 'medium' ? Math.min(2, maxAniso)
+        : Math.min(4, maxAniso);
       world = createTerrainSystem(campus.samples, metadata, roadsPaths, terrainCutouts(zones), {
         buildings,
         zones,
@@ -719,11 +732,12 @@ export function createEngine(
       });
       if (!await pause()) return;
       ring = createSurroundings(surroundings.samples, surroundings.metadata, metadata, world.sampler);
-      architecture = createBuildings(buildings, world.sampler.getTerrainHeight);
+      const buildingPhysics = new LandmarkPhysics(zones);
+      architecture = createBuildings(buildings, world.sampler.getTerrainHeight, anisotropy, buildingPhysics);
       landmarks = createLandmarks(zones, world.sampler.getTerrainHeight, architecture.material, () => {
         lighting.invalidateShadows();
         requestRender();
-      }, anisotropy);
+      }, anisotropy, buildingPhysics);
       if (!await pause()) return;
       pond = createPond(data, world.sampler.getTerrainHeight);
       pond.setSurfaceQuality(quality.profile.surfaceDetail, quality.profile.reflections);

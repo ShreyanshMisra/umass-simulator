@@ -48,6 +48,9 @@ export function parkCars(lots: Polygon[], roads: RoadsPathsData['roads'], blocke
     const s = Math.sin(yaw), c = Math.cos(yaw);
     const car = { x, z, sin: s, cos: c };
     if (nearby(occupied, x, z).some(other => overlaps(car, other))) return;
+    // A slim canopy post can fall entirely between the six perimeter samples.
+    if (nearby(obstacles,x,z).some(p => p[0]!.some(([px,pz]) =>
+      Math.abs((px-x)*c-(pz-z)*s) < 1.14 && Math.abs((px-x)*s+(pz-z)*c) < 2.5))) return;
     for (const u of [-0.98, 0.98]) for (const v of [-2.35, 0, 2.35]) {
       const px = x + c * u + s * v, pz = z - s * u + c * v;
       if (lot && !inside(px, pz, lot, 0.15)) return;

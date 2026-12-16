@@ -10,6 +10,7 @@ import { AUDIT_TARGETS, type AuditTargetSpec } from './audit-targets';
 import {
   type AuditManifest,
   type AuditManifestEntry,
+  captureKey,
   computeHeadingDeg,
   computePitchDeg,
   loadEnvLocal,
@@ -208,19 +209,21 @@ async function main() {
       const headingDeg = round2(computeHeadingDeg(snapX, snapZ, info.tx, info.tz));
       const pitchDeg = round2(computePitchDeg(snapX, camY, snapZ, info.tx, targetY, info.tz));
 
-      const refRelPath = `audit/refs/${spec.id}.jpg`;
-      const refAbsPath = join(REFS_DIR, `${spec.id}.jpg`);
+      const imgParams = new URLSearchParams({
+        size: '960x540',
+        ...(meta.pano_id ? { pano: meta.pano_id } : { location: `${panoLat},${panoLng}` }),
+        heading: headingDeg.toFixed(2),
+        pitch: pitchDeg.toFixed(2),
+        fov: String(fovDeg),
+        source: 'outdoor',
+      });
+      const key = captureKey([imgParams.toString(), panoLat, panoLng, meta.date]);
+      const filename = spec.id + '-' + key + '.jpg';
+      const refRelPath = 'audit/refs/' + filename;
+      const refAbsPath = join(REFS_DIR, filename);
       const alreadyCached = await fileExists(refAbsPath);
       if (!alreadyCached || flags.force) {
-        const imgParams = new URLSearchParams({
-          size: '960x540',
-          ...(meta.pano_id ? { pano: meta.pano_id } : { location: `${panoLat},${panoLng}` }),
-          heading: headingDeg.toFixed(2),
-          pitch: pitchDeg.toFixed(2),
-          fov: String(fovDeg),
-          source: 'outdoor',
-          key: apiKey,
-        });
+        imgParams.set('key', apiKey);
         const imgBytes = await fetchBytes(
           `https://maps.googleapis.com/maps/api/streetview?${imgParams.toString()}`,
         );

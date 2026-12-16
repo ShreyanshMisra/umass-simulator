@@ -6,7 +6,6 @@ import {
 import { applyAtmospherePreset, HORIZON_FOG_UNIFORMS, TIME_LABELS, TIME_ORDER, type TimeOfDay } from './horizon-fog';
 
 const SHADOW_RADIUS = 96;
-const SHADOW_REFRESH_DISTANCE = 3.5;
 
 function noise2D(x: number, y: number, period: number): number {
   const hash = (ix: number, iy: number) => {
@@ -183,6 +182,7 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
 
   let currentTime: TimeOfDay = 'golden';
   let shadowUpdates = 0;
+  let refreshDistance = 5;
   let frameStride = 1;
   let strideTick = 0;
   const shadowRight = new Vector3();
@@ -234,7 +234,8 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
     update(currentFocus, cloudTime.value, true);
   }
 
-  function setShadowQuality(size: number, stride = 1) {
+  function setShadowQuality(size: number, stride = 1, distance = 5) {
+    refreshDistance = distance;
     frameStride = Math.max(1, stride);
     sun.shadow.bias = size <= 1024 ? -0.00032 : -0.00018;
     sun.shadow.normalBias = size <= 1024 ? 0.075 : 0.055;
@@ -249,7 +250,7 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
   function update(focus: Vector3, seconds = 0, forceShadow = false): void {
     cloudTime.value = seconds;
     currentFocus.copy(focus);
-    if (!forceShadow && lastFocus.distanceToSquared(focus) < SHADOW_REFRESH_DISTANCE ** 2) return;
+    if (!forceShadow && lastFocus.distanceToSquared(focus) < refreshDistance ** 2) return;
     if (!forceShadow && frameStride > 1 && strideTick++ % frameStride !== 0) return;
     lastFocus.copy(focus);
 

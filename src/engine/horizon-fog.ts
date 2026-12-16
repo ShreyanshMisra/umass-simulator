@@ -91,6 +91,7 @@ export const HORIZON_FOG_UNIFORMS = {
   uFogHorizonSun: { value: new Color(TIME_OF_DAY.golden.horizonSun) },
   uFogParams: { value: new Vector4(...TIME_OF_DAY.golden.fogParams) },
   uFogDesat: { value: TIME_OF_DAY.golden.fogDesat },
+  uSpecQuality: { value: 2 },
   uSnow: { value: 0 },
   uNight: { value: TIME_OF_DAY.golden.night },
   uWaterSky: { value: new Color(TIME_OF_DAY.golden.waterSky) },
@@ -148,7 +149,7 @@ export const HORIZON_FOG_GLSL = `
 
 const TWO_TONE_GLSL = `
   uniform vec3 uSunTint, uShadeMul, uBounce, uSkyMid, uShadowCenter;
-  uniform float uNight, uShadowRadius;
+  uniform float uNight, uShadowRadius, uSpecQuality;
   uniform vec2 uStadiumLights;
   float umassLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
   vec3 twoTone(vec3 albedo, vec3 n, float shadow) {
@@ -175,7 +176,12 @@ const TWO_TONE_GLSL = `
   }
   // Mobile-safe Schlick Fresnel sky reflection + tight Blinn-Phong sun sheen for glazing & metals.
   vec3 pbrGlassMetal(vec3 nWorld, vec3 viewDir, float gloss, float metal, vec3 tint) {
+    if (uSpecQuality < 0.5) return vec3(0.0);
     float noV = clamp(dot(nWorld, viewDir), 0.0, 1.0);
+    if (uSpecQuality < 1.5) {
+      float edge = 1.0 - noV;
+      return uSkyMid * (0.04 + 0.5 * edge * edge) * gloss * (1.0 - 0.82 * uNight);
+    }
     float fresnel = 0.04 + 0.96 * pow(1.0 - noV, 5.0);
     vec3 refl = reflect(-viewDir, nWorld);
     float skyY = smoothstep(-0.18, 0.58, refl.y);

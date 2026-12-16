@@ -43,7 +43,7 @@ import { createBuildPause } from './build-steps';
 import type { SelectableCharacterId } from '../player';
 import { createIntro, type CameraPose } from './intro';
 import { createPerfMonitor } from './perf';
-import { isMobileClient, computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode } from './quality';
+import { isMobileClient, computeEffectiveDpr, createQualityScaler, QUALITY_LABELS, QUALITY_ORDER, type QualityMode, type QualityProfile } from './quality';
 import { mountTitle } from '../ui/title';
 import { createStatsTracker } from '../stats/tracker';
 import { planFastTravel } from '../world/fast-travel';
@@ -134,11 +134,16 @@ export function createEngine(
   let drunkPostEnabled = true;
 
   let lighting: ReturnType<typeof createAutumnLighting>;
+  function applyLightingQuality(profile: QualityProfile) {
+    const spec = profile.preset === 'low' ? 0 : profile.preset === 'medium' ? 1 : 2;
+    HORIZON_FOG_UNIFORMS.uSpecQuality.value = spec;
+    lighting?.setShadowQuality(profile.shadowSize, profile.shadowStride, isMobileClient() || spec < 2 ? 5 : 3.5);
+  }
   const quality = createQualityScaler((profile, resScale) => {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
     renderer.setPixelRatio(computeEffectiveDpr(w, h, profile.maxDpr, profile.maxPixels, resScale));
-    lighting?.setShadowQuality(profile.shadowSize, profile.shadowStride);
+    applyLightingQuality(profile);
     pond?.setSurfaceQuality(profile.surfaceDetail, profile.reflections);
     world?.setSurfaceDetail(profile.surfaceDetail);
     foliage?.setDetail(profile.detailScale);
@@ -148,6 +153,7 @@ export function createEngine(
   }, previewQuality || undefined);
 
   lighting = createAutumnLighting(renderer, scene, quality.profile.shadowSize);
+  applyLightingQuality(quality.profile);
   if (previewTod) lighting.setTimeOfDay(previewTod);
   // Tiers that show the detailed trees fetch their meshes now, alongside the world data, not after setTerrain.
   if (quality.profile.detailScale >= 1) prefetchDetailedTrees().catch(() => undefined);

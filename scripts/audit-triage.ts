@@ -1,4 +1,5 @@
-import { access, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAtomic } from './files';
 import {
@@ -10,7 +11,7 @@ import {
   loadEnvLocal,
   MANIFEST_PATH,
   matchesAuditFilter,
-  PAIRS_DIR,
+  currentPair,
   parseAuditFlags,
 } from './audit-shared';
 
@@ -18,6 +19,7 @@ export type TriageGrade = 'A' | 'B' | 'C';
 export type FixTarget = 'none' | 'building-atlas' | 'buildings-ts' | 'landmark-ts';
 
 export interface TriageResult {
+  pairHash?: string;
   id: string;
   name: string;
   district: AuditDistrict;
@@ -42,15 +44,6 @@ const REPORT_JSON_PATH = join(AUDIT_DIR, 'REPORT.json');
 const REPORT_MD_PATH = join(AUDIT_DIR, 'REPORT.md');
 
 const GRADE_RANK: Record<TriageGrade, number> = { C: 0, B: 1, A: 2 };
-
-async function fileExists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function buildSystemPrompt(): string {
   return [
@@ -165,7 +158,7 @@ async function triagePair(
   if (!content) throw new Error(`Empty response from OpenAI Vision for ${entry.id}`);
 
   const parsed = JSON.parse(content) as Record<string, unknown>;
-  return normalizeResult(parsed, entry);
+  return { ...normalizeResult(parsed, entry), pairHash: createHash('sha256').update(bytes).digest('hex') };
 }
 
 function renderMarkdownReport(report: AuditReport): string {
@@ -274,8 +267,8 @@ async function main() {
   const candidates: { entry: AuditManifestEntry; pairPath: string }[] = [];
   for (const entry of manifest.entries) {
     if (!matchesAuditFilter(entry, flags)) continue;
-    const pairPath = join(PAIRS_DIR, `${entry.id}.jpg`);
-    if (await fileExists(pairPath)) {
+    const pairPath = await currentPair(entry);
+    if (pairPath) {
       candidates.push({ entry, pairPath });
     }
   }
@@ -307,9 +300,15 @@ async function main() {
   // Merge with prior REPORT.json when filtering by district/only
   const merged = new Map<string, TriageResult>();
   if (flags.only || flags.districts) {
+    const validHashes = new Map<string, string>();
+    for (const entry of manifest.entries) {
+      if (matchesAuditFilter(entry, flags)) continue;
+      const pair = await currentPair(entry);
+      if (pair) validHashes.set(entry.id, createHash('sha256').update(await readFile(pair)).digest('hex'));
+    }
     try {
       const prev = JSON.parse(await readFile(REPORT_JSON_PATH, 'utf8')) as AuditReport;
-      for (const r of prev.results ?? []) merged.set(r.id, r);
+      for (const r of prev.results ?? []) if (r.pairHash && validHashes.get(r.id) === r.pairHash) merged.set(r.id, r);
     } catch {
       // No prior report
     }

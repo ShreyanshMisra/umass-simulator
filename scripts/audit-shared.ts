@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -125,7 +126,13 @@ export interface AuditCliFlags {
 
 export function parseAuditFlags(argv = process.argv.slice(2)): AuditCliFlags {
   const flags: AuditCliFlags = { force: false };
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i++) {
+    let arg = argv[i]!;
+    if (arg === '--district' || arg === '--only') {
+      const value = argv[++i];
+      if (!value || value.startsWith('-')) throw new Error('Missing value for ' + arg);
+      arg += '=' + value;
+    }
     if (arg === '--force') {
       flags.force = true;
     } else if (arg.startsWith('--district=')) {
@@ -134,6 +141,7 @@ export function parseAuditFlags(argv = process.argv.slice(2)): AuditCliFlags {
         .split(',')
         .map(s => s.trim())
         .filter(Boolean);
+      if (!list.length || flags.districts) throw new Error('Empty or repeated --district');
       for (const d of list) {
         if (!AUDIT_DISTRICTS.includes(d as AuditDistrict)) {
           throw new Error(`Unknown district "${d}". Valid: ${AUDIT_DISTRICTS.join(', ')}`);
@@ -146,7 +154,10 @@ export function parseAuditFlags(argv = process.argv.slice(2)): AuditCliFlags {
         .split(',')
         .map(s => s.trim())
         .filter(Boolean);
-      if (list.length) flags.only = new Set(list);
+      if (!list.length || flags.only) throw new Error('Empty or repeated --only');
+      flags.only = new Set(list);
+    } else {
+      throw new Error('Unknown audit argument ' + arg);
     }
   }
   return flags;
@@ -159,4 +170,25 @@ export function matchesAuditFilter<T extends { id: string; district: AuditDistri
   if (flags.only && !flags.only.has(item.id)) return false;
   if (flags.districts && !flags.districts.has(item.district)) return false;
   return true;
+}
+
+export function captureKey(parameters: object): string {
+  return createHash('sha256').update(JSON.stringify(parameters)).digest('hex').slice(0, 20);
+}
+
+export function pairFile(entry: AuditManifestEntry): string {
+  return join(PAIRS_DIR, entry.id + '-' + captureKey(entry) + '.jpg');
+}
+
+export async function currentPair(entry: AuditManifestEntry): Promise<string | undefined> {
+  if (entry.status !== 'streetview' || !entry.streetViewFile) return;
+  const path = pairFile(entry);
+  try {
+    const [pair, game, ref] = await Promise.all([
+      stat(path), stat(join(GAME_DIR, entry.id + '.png')), stat(join(ROOT_DIR, entry.streetViewFile)),
+    ]);
+    if (pair.mtimeMs >= Math.max(game.mtimeMs, ref.mtimeMs)) return path;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
 }

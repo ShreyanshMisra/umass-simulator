@@ -1,4 +1,4 @@
-import { access, mkdir, readFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
 import { createServer } from 'vite';
@@ -10,6 +10,8 @@ import {
   MANIFEST_PATH,
   matchesAuditFilter,
   PAIRS_DIR,
+  currentPair,
+  pairFile,
   parseAuditFlags,
   ROOT_DIR,
   SHEETS_DIR,
@@ -110,10 +112,13 @@ async function stitchPairCard(entry: AuditManifestEntry, gamePngPath: string, sv
 async function buildDistrictSheet(district: AuditDistrict, entries: AuditManifestEntry[]) {
   const pairPaths: string[] = [];
   for (const entry of entries) {
-    const p = join(PAIRS_DIR, `${entry.id}.jpg`);
-    if (await fileExists(p)) pairPaths.push(p);
+    const p = await currentPair(entry);
+    if (p) pairPaths.push(p);
   }
-  if (!pairPaths.length) return;
+  if (!pairPaths.length) {
+    await rm(join(SHEETS_DIR, district + '.jpg'), { force: true });
+    return;
+  }
 
   const cols = 2;
   const cardW = 1920;
@@ -215,10 +220,10 @@ async function main() {
       const gamePngPath = join(GAME_DIR, `${entry.id}.png`);
       await page.screenshot({ path: gamePngPath });
 
-      if (entry.streetViewFile) {
+      if (entry.status === 'streetview' && entry.streetViewFile) {
         const svPath = join(ROOT_DIR, entry.streetViewFile);
         if (await fileExists(svPath)) {
-          const outPairPath = join(PAIRS_DIR, `${entry.id}.jpg`);
+          const outPairPath = pairFile(entry);
           await stitchPairCard(entry, gamePngPath, svPath, outPairPath);
           console.log(`[${i + 1}/${targets.length}] ${entry.id} -> game + pair (${entry.district})`);
           continue;

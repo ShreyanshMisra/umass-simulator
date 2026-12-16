@@ -1,3 +1,4 @@
+import { captureKey, parseAuditFlags, currentPair, pairFile, type AuditManifestEntry } from './audit-shared';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bounds, origin, project, toLonLat } from './geography';
@@ -54,4 +55,24 @@ test('computePitchDeg and streetViewHorizontalFovDeg match camera geometry', () 
   assert.ok(Math.abs(computePitchDeg(0, 0, 0, 0, 30, -30) - 45) < 1e-9);
   assert.ok(Math.abs(computePitchDeg(0, 30, 0, 0, 0, -30) + 45) < 1e-9);
   assert.equal(streetViewHorizontalFovDeg(58, 16 / 9), 89);
+});
+
+test('audit filters accept both syntaxes and reject unintended full runs', () => {
+  assert.deepEqual(parseAuditFlags(['--only', 'student-union', '--district', 'academic-core']),
+    parseAuditFlags(['--only=student-union', '--district=academic-core']));
+  for (const args of [['--only'], ['--only='], ['--district='], ['--onyl=a'], ['--only', '--force'], ['--only=a', '--only=b']]) {
+    assert.throws(() => parseAuditFlags(args));
+  }
+});
+
+test('audit pairs depend on capture parameters and exclude game-only entries', async () => {
+  const entry: AuditManifestEntry = {
+    id: 'test', name: 'Test', district: 'downtown', type: 'generic', buildingIds: [],
+    archetypeOrModule: 'test', heightM: 10, cam: [1,2,3], look: [4,5,6],
+    headingDeg: 10, pitchDeg: 5, status: 'streetview', streetViewFile: 'test.jpg',
+  };
+  assert.notEqual(captureKey(['pano', 90]), captureKey(['pano', 80]));
+  assert.notEqual(pairFile(entry), pairFile({ ...entry, headingDeg: 40 }));
+  assert.notEqual(pairFile(entry), pairFile({ ...entry, streetViewFile: 'changed.jpg' }));
+  assert.equal(await currentPair({ ...entry, status: 'game-only' }), undefined);
 });

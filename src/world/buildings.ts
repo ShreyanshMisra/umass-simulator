@@ -183,11 +183,11 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
   let rise = 0;
   let eave = roof;
   let wingHalf = half;
+  const wingTris = useMultiWingRoof ? subdivideTriangles(baseTris, 6.5, 3) : [];
   if (pitched) {
     if (useMultiWingRoof) {
-      const sub = subdivideTriangles(baseTris, 6.5, 3);
       let maxD = 0;
-      for (const tri of sub) for (const pt of tri) maxD = Math.max(maxD, minDistToRings(pt.x, pt.y, rings));
+      for (const tri of wingTris) for (const pt of tri) maxD = Math.max(maxD, minDistToRings(pt.x, pt.y, rings));
       wingHalf = Math.min(8.5, Math.max(4.0, maxD * 0.95));
       rise = Math.min(wingHalf * 0.58, b.height * 0.34, 4.8);
       eave = roof - rise;
@@ -198,7 +198,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
   }
 
   const roofY = (p: Vector2): number => {
-    if (!rise) return roof;
+    if (!rise) return eave;
     if (useMultiWingRoof) {
       const d = minDistToRings(p.x, p.y, rings);
       return eave + rise * Math.min(1, d / wingHalf);
@@ -232,6 +232,25 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
     for(const i of [0,2,1,0,3,2]) vertex(corners[i]!,y1,0.5,0.5,topRow,shade);
   }
 
+  // Lower the entire flat roof only when the upper wing fits. Otherwise
+  // retain the original full-height building, including its exterior walls.
+  if (rule.steppedUpper) {
+    const stepA = midAlong - span * 0.14;
+    for (const scale of [1, 0.8, 0.6, 0.4]) {
+      const halfA = Math.min(16, span * 0.24) * scale;
+      const halfW = Math.min(10, half * 0.45) * scale;
+      const fits = [-1, 0, 1].every(u => [-1, 0, 1].every(v => {
+        const a = stepA + u * (halfA + 0.05), w = ridge + v * (halfW + 0.05);
+        return pointInRings(axisX * a - axisZ * w, axisZ * a + axisX * w, rings);
+      }));
+      if (!fits) continue;
+      eave = floor + 4.6;
+      addBox(stepA, ridge, halfA, halfW, eave - 0.2, floor + 8.6, 13, 6);
+      addBox(stepA, ridge, halfA + 0.05, halfW + 0.05, floor + 8.6, floor + 9, 7, 6);
+      break;
+    }
+  }
+
   // Split faces along plane lines (e.g. ridge and gambrel knees) so concave outlines keep exact facets.
   function splitAtCoord(poly:Vector2[], coord:number, side:number) {
     const out:Vector2[]=[];
@@ -244,7 +263,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
   }
 
   if (useMultiWingRoof) {
-    for (const [a, b2, c] of subdivideTriangles(baseTris, 6.5, 3)) {
+    for (const [a, b2, c] of wingTris) {
       for (const p of [a, c, b2]) vertex(p, roofY(p), p.x / 4, p.y / 4, roofRow);
     }
   } else {
@@ -354,24 +373,11 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
     }
   }
 
-  // Asymmetric stepped upper wing for UHS (strictly inside footprint)
-  if (rule.steppedUpper) {
-    const stepA = midAlong - span * 0.14;
-    const stepW = ridge;
-    const halfA = Math.min(16, span * 0.24);
-    const halfW = Math.min(10, half * 0.45);
-    const probe = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v]) => {
-      const a = stepA + u! * halfA, w = stepW + v! * halfW;
-      return new Vector2(axisX * a - axisZ * w, axisZ * a + axisX * w);
-    });
-    if (probe.every(c => pointInRings(c.x, c.y, rings))) {
-      addBox(stepA, stepW, halfA, halfW, floor + 4.4, floor + 8.6, 13, 6);
-      addBox(stepA, stepW, halfA + 0.05, halfW + 0.05, floor + 8.6, floor + 9.0, 7, 6);
-    }
-  }
-
-  const effectiveEave = rule.steppedUpper ? Math.min(eave, floor + 4.6) : eave;
-  const floors=rule.floors ?? Math.max(1,Math.round((effectiveEave-floor)/3.25));
+  const swTower=b.archetype==='southwest_tower';
+  const swLow=b.archetype==='southwest_lowrise';
+  const cornice = (rule.cornice || swTower || swLow) && eave - floor > 3;
+  const wallTop = cornice ? eave - (swTower ? 0.75 : 0.45) : eave;
+  const floors=rule.floors ?? Math.max(1,Math.round((wallTop-floor)/3.25));
   const bayDiv = rule.bayStep ?? (house ? 4 : isSylvan ? 4.2 : 3.4);
 
   for(const ring of rings) for(const [i,p] of ring.entries()){
@@ -390,12 +396,10 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
 
     band(base-1,floor,7,1);
     const shop=b.archetype==='downtown_storefront';
-    const swTower=b.archetype==='southwest_tower';
-    const swLow=b.archetype==='southwest_lowrise';
     const ap=axisX*p.x+axisZ*p.y-midAlong, aq=axisX*q.x+axisZ*q.y-midAlong;
     const isTowerEndPier = swTower && ap*aq>0 && Math.max(Math.abs(ap), Math.abs(aq)) > span*0.455;
     const hasGroundBand = shop || swTower || swLow || Boolean(rule.groundPlinth) || Boolean(rule.groundColonnade);
-    const firstTop = hasGroundBand ? Math.min(effectiveEave, floor + (swTower ? 4.2 : 3.4)) : floor;
+    const firstTop = hasGroundBand ? Math.min(wallTop, floor + (swTower ? 4.2 : 3.4)) : floor;
 
     if (shop && !rule.groundColonnade) {
       band(floor, firstTop, 3, 1);
@@ -415,41 +419,41 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
       band(floor, firstTop, 7, 1);
     }
 
-    if (firstTop < effectiveEave) {
+    if (firstTop < wallTop) {
       if (isTowerEndPier) {
-        band(firstTop, effectiveEave, 7, Math.max(1, floors - 1));
-      } else if (swTower && effectiveEave - floor > 50) {
+        band(firstTop, wallTop, 7, Math.max(1, floors - 1));
+      } else if (swTower && wallTop - floor > 51.6) {
         const louv0=floor+48.5, louv1=floor+51.6;
         const midCore = bays >= 5 ? Math.floor(bays / 2) : -1;
         const nLo = Math.max(1, Math.round((louv0 - firstTop) / 3.25));
-        const nHi = Math.max(1, Math.round((effectiveEave - louv1) / 3.25));
+        const nHi = Math.max(1, Math.round((wallTop - louv1) / 3.25));
         if (midCore >= 0) {
           for (let k = 0; k < bays; k++) {
             const p0 = p.clone().lerp(q, k / bays), p1 = p.clone().lerp(q, (k + 1) / bays);
             const tTile = k === midCore ? 7 : wall;
             const sh = k === midCore ? 0.96 : 1;
             bandSegment(p0, p1, firstTop, louv0, tTile, k, k + 1, nLo, sh);
-            bandSegment(p0, p1, louv1, effectiveEave, tTile, k, k + 1, nHi, sh);
+            bandSegment(p0, p1, louv1, wallTop, tTile, k, k + 1, nHi, sh);
           }
         } else {
           band(firstTop,louv0,wall,nLo);
-          band(louv1,effectiveEave,wall,nHi);
+          band(louv1,wallTop,wall,nHi);
         }
         band(louv0,louv1,7,1);
-      } else if (rule.beltBand && effectiveEave - firstTop > 4.2) {
+      } else if (rule.beltBand && wallTop - firstTop > 4.2) {
         // 3-story Marston Hall: ground brick + stone belt course + upper brick
-        const b0 = Math.min(effectiveEave - 1, firstTop + 3.4);
-        const b1 = Math.min(effectiveEave - 0.5, b0 + 0.65);
+        const b0 = Math.min(wallTop - 1, firstTop + 3.4);
+        const b1 = Math.min(wallTop - 0.5, b0 + 0.65);
         band(firstTop, b0, wall, 1);
         band(b0, b1, 7, 1);
-        band(b1, effectiveEave, wall, Math.max(1, floors - 1));
-      } else if (rule.lowerBrickBand && effectiveEave - firstTop > 4.2) {
+        band(b1, wallTop, wall, Math.max(1, floors - 1));
+      } else if (rule.lowerBrickBand && wallTop - firstTop > 4.2) {
         // Machmer Hall: subtle reddish-brown brick lower band + light concrete spandrel + limestone upper
-        const b0 = Math.min(effectiveEave - 1, firstTop + 3.4);
-        const b1 = Math.min(effectiveEave - 0.5, b0 + 0.55);
+        const b0 = Math.min(wallTop - 1, firstTop + 3.4);
+        const b1 = Math.min(wallTop - 0.5, b0 + 0.55);
         band(firstTop, b0, 13, 1);
         band(b0, b1, 7, 1);
-        band(b1, effectiveEave, wall, Math.max(1, floors - 1));
+        band(b1, wallTop, wall, Math.max(1, floors - 1));
       } else if ((isSylvan && bays >= 4 && edgeLen < 22) || (rule.stairTowerSlot && bays >= 5 && edgeLen >= 16)) {
         // Vertical plain concrete stair-tower slot (Sylvan end walls or Thoreau Hall facade core)
         const midBay = Math.floor(bays / 2);
@@ -457,15 +461,15 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
         for (let k = 0; k < bays; k++) {
           const p0 = p.clone().lerp(q, k / bays);
           const p1 = p.clone().lerp(q, (k + 1) / bays);
-          bandSegment(p0, p1, firstTop, effectiveEave, k === midBay ? 7 : wall, k, k + 1, uFloors, k === midBay ? 0.92 : 1);
+          bandSegment(p0, p1, firstTop, wallTop, k === midBay ? 7 : wall, k, k + 1, uFloors, k === midBay ? 0.92 : 1);
         }
       } else {
-        band(firstTop, effectiveEave, wall, Math.max(1, floors - Number(hasGroundBand)));
+        band(firstTop, wallTop, wall, Math.max(1, floors - Number(hasGroundBand)));
       }
     }
 
-    if ((rule.cornice || swTower || swLow) && effectiveEave - floor > 3) {
-      band(effectiveEave - (swTower ? 0.75 : 0.45), effectiveEave, 7, 1);
+    if (cornice) {
+      band(wallTop, eave, 7, 1);
     }
 
     if(rise){

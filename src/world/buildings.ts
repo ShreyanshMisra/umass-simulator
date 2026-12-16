@@ -244,9 +244,10 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
         return pointInRings(axisX * a - axisZ * w, axisZ * a + axisX * w, rings);
       }));
       if (!fits) continue;
-      eave = floor + 4.6;
-      addBox(stepA, ridge, halfA, halfW, eave - 0.2, floor + 8.6, 13, 6);
-      addBox(stepA, ridge, halfA + 0.05, halfW + 0.05, floor + 8.6, floor + 9, 7, 6);
+      // The uphill edge at UHS sits above the nominal first story.
+      eave = Math.max(floor + 4.6, high + 2.8);
+      addBox(stepA, ridge, halfA, halfW, eave - 0.2, eave + 4, 13, 6);
+      addBox(stepA, ridge, halfA + 0.05, halfW + 0.05, eave + 4, eave + 4.4, 7, 6);
       break;
     }
   }

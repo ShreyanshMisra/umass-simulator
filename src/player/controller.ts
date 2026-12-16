@@ -101,8 +101,9 @@ export function createController(
   const landmarkPolys = landmarkPhysics
     ? []
     : zones.landmarkFootprints.map((b) => b.polygon);
+  const groundSolids = buildings.flatMap(b => b.structure?.solids ?? [b.polygon]);
   const baseObstacles = new SpatialHash(
-    [...buildings.map((b) => b.polygon), ...landmarkPolys, ...extraObstacles],
+    [...groundSolids, ...landmarkPolys, ...extraObstacles],
     bounds,
   );
   const pondObstacles = new SpatialHash(roadsPaths.pond);
@@ -110,7 +111,7 @@ export function createController(
   const waterLevelAt = createPondWaterSampler(roadsPaths.pond, data.campus.samples, data.campus.metadata);
   const fallbackObstacles = landmarkPhysics
     ? undefined
-    : new SpatialHash([...buildings, ...zones.landmarkFootprints].map((b) => b.polygon).concat(extraObstacles), bounds);
+    : new SpatialHash(groundSolids.concat(landmarkPolys, extraObstacles), bounds);
   const state = createPlayerState(),
     avatar = createAvatar(),
     trail = createPlayerTrail(),
@@ -1049,7 +1050,15 @@ export function createController(
     const hopping = !activeGrind && (hopY > 0 || hopVy > 0);
     if (hopping) {
       hopVy -= (skate ? SKATE_GRAVITY : 16) * dt;
+      const previousFeet = groundY + hopY;
       hopY += hopVy * dt;
+      if (landmarkPhysics && hopVy > 0) {
+        const limit = landmarkPhysics.jumpLimit(x, z, previousFeet);
+        if (groundY + hopY > limit) {
+          hopY = Math.max(0, limit - groundY);
+          hopVy = 0;
+        }
+      }
       if (skateAirSource === 'drop') skateDropClock += dt;
       if (bike) airPitch = MathUtils.clamp(hopVy * 0.055, -0.14, 0.24);
       else if (skate) airPitch = skateFlipTrick ? 0 : skateOlliePitch(hopVy, hopY);

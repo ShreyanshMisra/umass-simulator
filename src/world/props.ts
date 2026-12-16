@@ -91,9 +91,20 @@ function carGeometry(style: number, distant = false) {
   const parts: Parameters<typeof mergeColored>[0] = [
     [new BoxGeometry(1.87, 0.68, length), 0, 0.60, 0, '#ffffff'],
     [cabin, 0, 0.93 + roof / 2, 0.10, '#50616b'],
-    [new BoxGeometry(1.54, 0.07, length * (style === 1 ? 0.64 : 0.42)), 0, 0.94 + roof, 0.10, '#f5f5f5'],
   ];
-  if (!distant) for (const side of [-1, 1]) {
+  if (distant) {
+    // The distant fleet includes the solar lots. Tint the existing cabin top
+    // instead of instancing a third box for a seven-centimetre roof cap.
+    const car = mergeColored(parts);
+    const p = car.getAttribute('position'), color = car.getAttribute('color');
+    for (let i=0; i<p.count; i+=3) {
+      if (Math.min(p.getY(i),p.getY(i+1),p.getY(i+2)) > 1.5)
+        for (let k=i;k<i+3;k++) color.setXYZ(k,0.91,0.91,0.91);
+    }
+    return car;
+  }
+  parts.push([new BoxGeometry(1.54, 0.07, length * (style === 1 ? 0.64 : 0.42)), 0, 0.94 + roof, 0.10, '#f5f5f5']);
+  for (const side of [-1, 1]) {
     for (const end of [-1, 1]) parts.push([
       new CylinderGeometry(0.34, 0.34, 0.20, 8).rotateZ(Math.PI / 2),
       side * 0.87, 0.34, end * length * 0.30, '#202024',

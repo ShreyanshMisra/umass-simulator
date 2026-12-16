@@ -40,6 +40,11 @@ export interface BuildingFootprint {
   heightSource?: 'usgs-lidar-p90' | 'osm-or-archetype';
   preLidarHeight?: number;
   archetype: Archetype;
+  /** Upper outline stays in polygon. Only these pieces occupy the ground. */
+  structure?: {
+    kind: 'solar' | 'bus' | 'dugout' | 'pavilion' | 'bridge' | 'canopy' | 'passage';
+    solids: Polygon[];
+  };
   facadeRow?: number;
   roofStyle?: RoofStyle;
   use?: string;

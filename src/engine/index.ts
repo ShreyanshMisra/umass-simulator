@@ -29,6 +29,7 @@ import { createPondGeese } from '../world/geese';
 import { createSkyBirds } from '../world/birds';
 import { createStreetProps } from '../world/props';
 import { createSignboards, SIGN_CLEARINGS } from '../world/signboards';
+import { LandmarkPhysics } from '../player/landmark-physics';
 import { createBuildings } from '../world/buildings';
 import { createLandmarks, terrainCutouts, toWorld } from '../world/landmarks';
 import { createTerrainSystem } from '../world/terrain';
@@ -731,11 +732,12 @@ export function createEngine(
       });
       if (!await pause()) return;
       ring = createSurroundings(surroundings.samples, surroundings.metadata, metadata, world.sampler);
-      architecture = createBuildings(buildings, world.sampler.getTerrainHeight, anisotropy);
+      const buildingPhysics = new LandmarkPhysics(zones);
+      architecture = createBuildings(buildings, world.sampler.getTerrainHeight, anisotropy, buildingPhysics);
       landmarks = createLandmarks(zones, world.sampler.getTerrainHeight, architecture.material, () => {
         lighting.invalidateShadows();
         requestRender();
-      }, anisotropy);
+      }, anisotropy, buildingPhysics);
       if (!await pause()) return;
       pond = createPond(data, world.sampler.getTerrainHeight);
       pond.setSurfaceQuality(quality.profile.surfaceDetail, quality.profile.reflections);

@@ -1,6 +1,8 @@
-import { BufferGeometry, Color, Float32BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, ShapeUtils, Vector2, type Vector3 } from 'three';
+import { DoubleSide, Matrix4, MeshBasicMaterial, BufferGeometry, Color, Float32BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, ShapeUtils, Vector2, type Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patchHorizonFog } from '../engine/horizon-fog';
+import { emitStructure } from './open-structures';
+import type { LandmarkPhysics } from '../player/landmark-physics';
 import { buildingAtlas } from './building-atlas';
 import type { BuildingFootprint, Point, RoofStyle } from './geodata';
 
@@ -134,7 +136,7 @@ function subdivideTriangles(tris: [Vector2, Vector2, Vector2][], maxLen: number,
   return current;
 }
 
-export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
+export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: number[]) {
   // Positive XZ area on the exterior, opposite winding on courtyard walls.
   const rings = b.polygon.map((ring,i)=>{
     const points = ring.map(([x,z])=>new Vector2(x,z));
@@ -151,6 +153,21 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
       base=Math.min(base,h); high=Math.max(high,h);
     }
   }
+  let seed=0; for(const c of b.id) seed=(Math.imul(seed,31)+c.charCodeAt(0))>>>0;
+  const pos:number[]=[], uv:number[]=[], colors:number[]=[], rows:number[]=[];
+  const tint=new Color().setScalar(0.78+(seed%23)/100);
+  function vertex(p:Vector2,y:number,u:number,v:number,row:number,shade=1,color=tint) {
+    pos.push(p.x,y,p.y); uv.push(u,v); colors.push(color.r*shade,color.g*shade,color.b*shade); rows.push(row);
+  }
+  function finish() {
+    const g=new BufferGeometry();
+    for(const [name,data,size] of [['position',pos,3],['color',colors,3],['uv',uv,2],['atlasRow',rows,1]] as const)
+      g.setAttribute(name,new Float32BufferAttribute(data,size));
+    g.computeVertexNormals();
+    return g;
+  }
+  const clearance = b.structure ? emitStructure(b,base,high,ground,vertex,glass) : undefined;
+  if (b.structure && b.structure.kind !== 'passage') return finish();
   const rule = resolveRule(b);
   const area=Math.abs(ShapeUtils.area(outer));
   const dorm=['central_ohill_dorm','northeast_brick','southwest_lowrise'].includes(b.archetype);
@@ -160,7 +177,6 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
   const roofStyle = rule.roofStyle ?? b.roofStyle;
   const pitched = rule.pitched ?? (b.roof ? /gabled|hipped|pyramidal|gambrel|saltbox|mansard/.test(b.roof) :
     (roofStyle==='pitched_slate' || (roofStyle!=='flat' && roofStyle!=='metal' && (dorm || house || small))));
-  let seed=0; for(const c of b.id) seed=(Math.imul(seed,31)+c.charCodeAt(0))>>>0;
   const wall=rule.wall ?? b.facadeRow ?? (small?5:house?4:b.archetype==='southwest_tower'?1:b.archetype==='southwest_lowrise'?13:
     b.archetype==='chc_modern'?8:b.archetype==='sylvan_concrete'?9:
     dorm || b.material==='brick' || b.archetype==='downtown_storefront'?0:
@@ -175,7 +191,10 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
   const rectRatio = area / Math.max(1, span * (upper - low));
   const useMultiWingRoof = pitched && (rectRatio < 0.72 || half > 12);
 
-  const floor=(base+high)/2, roof=Math.max(high+1,floor+(rule.maxHeight ?? b.height));
+  const midpoint=(base+high)/2;
+  const floor=clearance ?? midpoint;
+  const minRoof=clearance === undefined ? high+1 : clearance+3.5;
+  const roof=Math.max(minRoof,midpoint+(rule.maxHeight ?? b.height));
   const baseTris = ShapeUtils.triangulateShape(outer,rings.slice(1)).map(
     tri => [points[tri[0]!]!, points[tri[1]!]!, points[tri[2]!]!] as [Vector2, Vector2, Vector2],
   );
@@ -211,11 +230,6 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
     return roof - rise * d;
   };
 
-  const pos:number[]=[], uv:number[]=[], colors:number[]=[], rows:number[]=[];
-  const tint=new Color().setScalar(0.78+(seed%23)/100);
-  function vertex(p:Vector2,y:number,u:number,v:number,row:number,shade=1) {
-    pos.push(p.x,y,p.y); uv.push(u,v); colors.push(tint.r*shade,tint.g*shade,tint.b*shade); rows.push(row);
-  }
   function addBox(cx:number, cz:number, halfA:number, halfW:number, y0:number, y1:number, sideRow:number, topRow:number, shade=1) {
     const corners = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{
       const a = cx + u! * halfA, w = cz + v! * halfW;
@@ -395,6 +409,32 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
       for(const [end,y,v] of verts) vertex(end?b2:a,y,end?u1:u0,v,tile,y===lo?loS:hiS);
     }
 
+    if(rise && !useMultiWingRoof){
+      const splitCoords = rule.gambrel ? [ridge - 0.52 * half, ridge, ridge + 0.52 * half] : [ridge];
+      const hits: { pt: Vector2; w: number }[] = [{ pt: p, w: widthCoord(p) }, { pt: q, w: widthCoord(q) }];
+      const w0 = hits[0]!.w, w1 = hits[1]!.w;
+      const extras: { pt: Vector2; w: number; t: number }[] = [];
+      for (const coord of splitCoords) {
+        const a = w0 - coord, c = w1 - coord;
+        if (a * c < 0) {
+          const t = a / (a - c);
+          extras.push({ pt: p.clone().lerp(q, t), w: coord, t });
+        }
+      }
+      extras.sort((x, y) => x.t - y.t);
+      const allHits = [hits[0]!, ...extras, hits[1]!];
+      for(let j=1;j<allHits.length;j++){
+        const l=allHits[j-1]!.pt, r=allHits[j]!.pt;
+        for(const [pt,y] of [[l,eave],[l,roofY(l)],[r,roofY(r)],[l,eave],[r,roofY(r)],[r,eave]] as const)
+          vertex(pt,y,p.distanceTo(pt)/3.4,(y-eave)/3.25,wall);
+      }
+    }
+
+    if (clearance !== undefined) {
+      band(floor,wallTop,wall,Math.max(1,floors));
+      if (cornice) band(wallTop,eave,7,1);
+      continue;
+    }
     band(base-1,floor,7,1);
     const shop=b.archetype==='downtown_storefront';
     const ap=axisX*p.x+axisZ*p.y-midAlong, aq=axisX*q.x+axisZ*q.y-midAlong;
@@ -472,40 +512,11 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground) {
     if (cornice) {
       band(wallTop, eave, 7, 1);
     }
-
-    if(rise){
-      if (useMultiWingRoof) {
-        // Multi-wing roofs have y === eave identically along all boundary edges, so no vertical gable triangle is needed.
-      } else {
-        const splitCoords = rule.gambrel ? [ridge - 0.52 * half, ridge, ridge + 0.52 * half] : [ridge];
-        const hits: { pt: Vector2; w: number }[] = [{ pt: p, w: widthCoord(p) }, { pt: q, w: widthCoord(q) }];
-        const w0 = hits[0]!.w, w1 = hits[1]!.w;
-        const extras: { pt: Vector2; w: number; t: number }[] = [];
-        for (const coord of splitCoords) {
-          const a = w0 - coord, c = w1 - coord;
-          if (a * c < 0) {
-            const t = a / (a - c);
-            extras.push({ pt: p.clone().lerp(q, t), w: coord, t });
-          }
-        }
-        extras.sort((x, y) => x.t - y.t);
-        const allHits = [hits[0]!, ...extras, hits[1]!];
-        for(let j=1;j<allHits.length;j++){
-          const l=allHits[j-1]!.pt, r=allHits[j]!.pt;
-          for(const [pt,y] of [[l,eave],[l,roofY(l)],[r,roofY(r)],[l,eave],[r,roofY(r)],[r,eave]] as const)
-            vertex(pt,y,p.distanceTo(pt)/3.4,(y-eave)/3.25,wall);
-        }
-      }
-    }
   }
-  const g=new BufferGeometry();
-  for(const [name,data,size] of [['position',pos,3],['color',colors,3],['uv',uv,2],['atlasRow',rows,1]] as const)
-    g.setAttribute(name,new Float32BufferAttribute(data,size));
-  g.computeVertexNormals();
-  return g;
+  return finish();
 }
 
-export function createBuildings(buildings: BuildingFootprint[], ground: Ground, anisotropy = 1){
+export function createBuildings(buildings: BuildingFootprint[], ground: Ground, anisotropy = 1, physics?: LandmarkPhysics){
   const group=new Group(), texture=buildingAtlas();
   texture.generateMipmaps = true;
   texture.minFilter = LinearMipmapLinearFilter;
@@ -559,6 +570,7 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
         }`);
   };
   patchHorizonFog(material, 'roof');
+  const glass: number[] = [], identity = new Matrix4();
   const chunks=new Map<string,BufferGeometry[]>();
   const originX=Math.min(...buildings.map(b=>b.polygon[0]![0]![0]));
   const originZ=Math.min(...buildings.map(b=>b.polygon[0]![0]![1]));
@@ -568,7 +580,15 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
     const [x,z]=b.polygon[0]![0]! as Point;
     const key=Math.floor((x-originX)/chunkSize)+','+Math.floor((z-originZ)/chunkSize);
     if(!chunks.has(key)) chunks.set(key,[]);
-    chunks.get(key)!.push(buildingGeometry(b,ground));
+    const part = buildingGeometry(b,ground,glass);
+    if (b.structure) physics?.addLandmark('structure/'+b.id, identity, part, undefined, true);
+    chunks.get(key)!.push(part);
+  }
+  const paneMaterial = new MeshBasicMaterial({color:0x87bfd3, transparent:true, opacity:0.32, depthWrite:false, side:DoubleSide});
+  paneMaterial.forceSinglePass = true;
+  if (glass.length) {
+    const panes = new BufferGeometry().setAttribute('position',new Float32BufferAttribute(glass,3));
+    group.add(new Mesh(panes,paneMaterial));
   }
   const chunkEntries:{mesh:Mesh;cx:number;cz:number;maxDistSq:number}[]=[];
   for(const [key,parts] of chunks){
@@ -592,6 +612,6 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
         chunk.mesh.visible = dx * dx + dz * dz <= chunk.maxDistSq;
       }
     },
-    dispose(){for(const m of group.children)(m as Mesh).geometry.dispose(); material.dispose();texture.dispose();},
+    dispose(){for(const m of group.children)(m as Mesh).geometry.dispose(); paneMaterial.dispose();material.dispose();texture.dispose();},
   };
 }

@@ -362,7 +362,7 @@ test('every enclosed landmark entrance can be walked into and back out on the ba
   const { ENTRANCES } = await import('../src/world/landmarks/entrances');
   const { SpatialHash } = await import('../src/player/collision');
   const physics = await physicsPromise;
-  const base = new SpatialHash(buildings.map(b => b.polygon).concat((zones.parkedCars ?? []).map(([x,z,yaw]) => {
+  const base = new SpatialHash(buildings.flatMap(b => b.structure?.solids ?? [b.polygon]).concat((zones.parkedCars ?? []).map(([x,z,yaw]) => {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     return [[[-0.94,-2.3],[0.94,-2.3],[0.94,2.3],[-0.94,2.3]].map(([u,v]) => [x+u!*c+v!*s,z-u!*s+v!*c])];
   })));

@@ -80,6 +80,7 @@ const CONTROLS: [string, string][] = [
   ['F / Right-Click', 'Hold & Release to Throw Football / Shoot Puck or Basketball'],
   ['G', 'Thank PVTA Bus Driver (while riding)'],
   ['M', 'Campus Map, Passport & Share Link'],
+  ['L', 'Toggle Things to Do Checklist'],
   ['1 / 2 / 3', 'Bike Bell · Wave · Cheers (Play mode)'],
   ['P', 'Save Postcard PNG Snapshot'],
   ['T / Q / N / R', 'Time · Quality · Audio · 9:16 Frame'],

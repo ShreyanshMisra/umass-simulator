@@ -1,6 +1,5 @@
 import type { QuarterbackCue } from '../player/quarterback';
 import type { RideType } from '../player/ride-preference';
-import type { TrickComboSnapshot } from '../player/trick-combo';
 import { bindTouchButton } from '../player/touch-controls';
 import { saveQuality } from '../engine/quality';
 
@@ -30,7 +29,6 @@ export interface HudStateInput {
   mode?: 'walk' | 'bike' | 'skate' | undefined;
   ridePreference?: RideType | undefined;
   skateTrick?: { text: string; id: number } | undefined;
-  trickCombo?: TrickComboSnapshot | undefined;
   parachuting?: boolean;
   parachuteGlide?: { heightM: number; distanceM: number } | undefined;
   sportAction?: SportAction | undefined;
@@ -256,25 +254,6 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   let lastTrickId = 0;
   let lastRideLabel = '';
 
-  const comboBox = document.createElement('div');
-  comboBox.className = 'trick-combo';
-  comboBox.hidden = true;
-  comboBox.setAttribute('role', 'status');
-  const comboScore = document.createElement('strong');
-  comboScore.className = 'trick-combo-score';
-  const comboList = document.createElement('span');
-  comboList.className = 'trick-combo-list';
-  const comboBar = document.createElement('span');
-  comboBar.className = 'trick-combo-bar';
-  const comboFill = document.createElement('i');
-  comboBar.append(comboFill);
-  comboBox.append(comboScore, comboList, comboBar);
-  let lastComboCount = 0;
-  let lastComboStatus = 'idle';
-  let lastComboScoreText = '';
-  let lastComboListText = '';
-  let lastComboPct = -1;
-
   const glideBox = document.createElement('div');
   glideBox.className = 'glide-hud';
   glideBox.hidden = true;
@@ -302,8 +281,10 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   }, options);
   lostCard.append(lostMsg, lostNote, reloadBtn);
 
+  let noWebglScreen: HTMLElement | undefined;
+
   hint.hidden = credit.hidden = true;
-  container.append(motionFx, meter, hint, touchPad, touchHint, credit, recHint, passCue, trickCue, comboBox, glideBox, lostCard);
+  container.append(motionFx, meter, hint, touchPad, touchHint, credit, recHint, passCue, trickCue, glideBox, lostCard);
   return {
     setProgress(fraction: number, label?: string) {
       const pct = Math.max(4, Math.min(100, Math.round(fraction * 100)));
@@ -369,48 +350,6 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
         void trickCue.offsetWidth;
         trickCue.hidden = false;
         trickTimer = setTimeout(() => { trickCue.hidden = true; }, 1100);
-      }
-      const combo = hud.trickCombo;
-      if (!combo || !combo.active || combo.status === 'idle') {
-        if (!comboBox.hidden) {
-          comboBox.hidden = true;
-          comboBox.classList.remove('landed', 'new-best', 'pop');
-          lastComboCount = 0;
-          lastComboStatus = 'idle';
-        }
-      } else {
-        comboBox.hidden = false;
-        const landed = combo.status === 'landed';
-        comboBox.classList.toggle('landed', landed);
-        comboBox.classList.toggle('new-best', landed && combo.isNewBest);
-        const scoreText = landed
-          ? `${combo.isNewBest ? 'NEW BEST!' : 'LANDED!'} ${combo.total.toLocaleString('en-US')} PTS`
-          : `${combo.basePoints.toLocaleString('en-US')} × ${combo.multiplier} = ${combo.total.toLocaleString('en-US')} PTS`;
-        if (scoreText !== lastComboScoreText) {
-          comboScore.textContent = lastComboScoreText = scoreText;
-        }
-        const listText = combo.tricks.length > 4
-          ? `… + ${combo.tricks.slice(-4).join(' + ')}`
-          : combo.tricks.join(' + ');
-        if (listText !== lastComboListText) {
-          comboList.textContent = lastComboListText = listText;
-        }
-        if ((combo.tricks.length !== lastComboCount || combo.status !== lastComboStatus) &&
-            !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          comboBox.classList.remove('pop');
-          void comboBox.offsetWidth;
-          comboBox.classList.add('pop');
-        }
-        lastComboCount = combo.tricks.length;
-        lastComboStatus = combo.status;
-        comboBar.hidden = landed;
-        if (!landed) {
-          const pct = Math.round(Math.max(0, Math.min(1, combo.timerFrac)) * 100);
-          if (pct !== lastComboPct) {
-            lastComboPct = pct;
-            comboFill.style.width = `${pct}%`;
-          }
-        }
       }
       if (hud.parachuting) {
         const g = hud.parachuteGlide ?? { heightM: 0, distanceM: 0 };
@@ -545,6 +484,64 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       previousHaze = hasHaze;
       previousCarried = carriedBeers;
     },
+    showNoWebGL() {
+      clearTimeout(slowTimer);
+      existingBoot?.remove();
+      if (noWebglScreen) return;
+      const screen = document.createElement('section');
+      screen.className = 'webgl-fallback';
+      screen.setAttribute('role', 'alert');
+      screen.setAttribute('aria-labelledby', 'webgl-fallback-title');
+
+      const bg = document.createElement('img');
+      bg.className = 'webgl-fallback-bg';
+      bg.src = './pixel-social.jpg';
+      bg.alt = '';
+      bg.setAttribute('aria-hidden', 'true');
+
+      const card = document.createElement('div');
+      card.className = 'webgl-fallback-card';
+
+      const header = document.createElement('header');
+      const brand = document.createElement('h2');
+      brand.textContent = 'UMass Simulator';
+      const tag = document.createElement('span');
+      tag.className = 'webgl-fallback-tag';
+      tag.textContent = 'AMHERST, MA';
+      header.append(brand, tag);
+
+      const body = document.createElement('div');
+      body.className = 'webgl-fallback-body';
+
+      const heading = document.createElement('h3');
+      heading.id = 'webgl-fallback-title';
+      heading.textContent = "3D graphics (WebGL 2) aren't enabled on this browser";
+
+      const desktopNote = document.createElement('p');
+      desktopNote.className = 'webgl-desktop-note';
+      desktopNote.innerHTML = '<strong>Best experienced on Desktop.</strong> Try Chrome, Edge, or Safari with <b>Hardware Acceleration</b> enabled in browser settings.';
+
+      const actionsRow = document.createElement('div');
+      actionsRow.className = 'webgl-fallback-actions';
+
+      const reload = document.createElement('button');
+      reload.type = 'button';
+      reload.className = 'webgl-reload-btn';
+      reload.textContent = '[ Try Reload ]';
+      reload.addEventListener('click', () => location.reload(), options);
+
+      const mapLink = document.createElement('a');
+      mapLink.className = 'webgl-map-link';
+      mapLink.href = './?stats';
+      mapLink.textContent = 'Campus Map & Stats';
+
+      actionsRow.append(reload, mapLink);
+      body.append(heading, desktopNote, actionsRow);
+      card.append(header, body);
+      screen.append(bg, card);
+      noWebglScreen = screen;
+      container.append(screen);
+    },
     error(text: string) {
       clearTimeout(slowTimer);
       if (bootLabel) bootLabel.textContent = text;
@@ -574,9 +571,9 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
       recHint.remove();
       passCue.remove();
       trickCue.remove();
-      comboBox.remove();
       glideBox.remove();
       lostCard.remove();
+      noWebglScreen?.remove();
     },
   };
 }

@@ -14,6 +14,7 @@ import { createPauseMenu } from '../ui/pause-menu';
 import type { HudStateInput } from '../ui';
 import { createPassport } from '../world/passport';
 import { createDiscovery } from '../world/discovery';
+import { createTodoChecklist, type TodoId } from '../ui/todo-checklist';
 import { createController, UPWARD_SPAWN_PITCH } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
 import { createSportsInteractions } from '../player/sports';
@@ -161,6 +162,7 @@ export function createEngine(
   const sceneActive = () => npcs?.kegStandActive === true || recRoom?.active === true;
   const interactionOpen = () => lecture?.open === true || drunkOverlay?.offerOpen === true;
   let pauseMenu: ReturnType<typeof createPauseMenu> | undefined;
+  let todo: ReturnType<typeof createTodoChecklist> | undefined;
   const menuOpen = () => pauseMenu?.open === true;
   let intro: ReturnType<typeof createIntro> | undefined;
   let presence: ReturnType<typeof import('../presence/client').connectPresence>;
@@ -314,6 +316,9 @@ export function createEngine(
     } else if (event.code === 'KeyP' && !introActive() && !mapOpen() && !menuOpen()) {
       event.preventDefault();
       snapPostcard();
+    } else if (todo && event.code === 'KeyL' && !introActive() && !mapOpen() && !menuOpen() && !recording) {
+      event.preventDefault();
+      todo.toggle();
     } else if (event.key === 'Escape') {
       if (map?.open) {
         event.preventDefault();
@@ -456,17 +461,29 @@ export function createEngine(
     if (busLoop?.riding) busLoop.carryPlayer(player, dt);
     else if (!recRoom?.active) player.update(dt);
     recRoom?.update(dt);
-    npcs?.animateKegStand(dt, camera, () => bar?.drinkKegStand());
+    npcs?.animateKegStand(dt, camera, () => {
+      bar?.drinkKegStand();
+      todo?.complete('keg-stand');
+    });
     lecture?.update(now);
+    todo?.setSuppressed(sceneActive() || Boolean(bar?.blackoutActive));
     if (!bar?.blackoutActive) {
       if (player.overlook?.id === 'du-bois-overlook') passport.award('overlook');
       if (player.state.onPondIce && player.state.character === 'makar') passport.award('skating');
       if (!passport.has('crest') && Math.hypot(player.pos.x - 554, player.pos.z + 246) <= 12) {
         passport.award('crest');
       }
-      if (player.state.mode === 'skate' && player.lastTrickCallout &&
-          ['KICKFLIP!', 'HEELFLIP!', 'POP SHUVIT!', '360 FLIP!'].includes(player.lastTrickCallout.text)) {
-        passport.award('skate');
+      if (player.state.mode === 'skate' && player.lastTrickCallout) {
+        const text = player.lastTrickCallout.text;
+        if (['KICKFLIP!', 'HEELFLIP!', 'POP SHUVIT!', '360 FLIP!'].includes(text)) {
+          passport.award('skate');
+        }
+        if (
+          ['KICKFLIP!', 'HEELFLIP!', 'POP SHUVIT!', '360 FLIP!', 'LIP AIR!', 'WALLIE!', 'BIG DROP!'].includes(text) ||
+          text.includes('GRIND') || text.includes('SLIDE') || text.includes('50-50')
+        ) {
+          todo?.complete('skate-trick');
+        }
       }
     }
     presence?.update(now, player.state, player.animationPhase, quality.profile.preset !== 'low', player.snowRig);
@@ -481,7 +498,7 @@ export function createEngine(
     const motionIntensity = onFootballField || onBasketballCourt || onPondIce || speedBoostTimer > 0
       ? Math.min(1, Math.hypot(velocity.x, velocity.z) / 12.0)
       : 0;
-    updateHud?.({ mode, ridePreference, skateTrick: player.lastTrickCallout, trickCombo: player.trickCombo, parachuting: player.parachuting, parachuteGlide: player.parachuteGlideInfo, timeTrialActive: Boolean(lecture?.active), railJamActive: player.railJamActive, ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
+    updateHud?.({ mode, ridePreference, skateTrick: player.lastTrickCallout, parachuting: player.parachuting, parachuteGlide: player.parachuteGlideInfo, timeTrialActive: Boolean(lecture?.active), railJamActive: player.railJamActive, ridingBus: player.state.ridingBus, hasHaze: bar?.hasHaze ?? false, quarterbackCue: sports?.quarterbackCue, sportAction: drunkOverlay?.touch ? sports?.touchAction() : undefined,
       sportCharge: sports?.charging ? sports.chargeAmount : undefined, drunkLevel, beers, carriedBeers, onFootballField, onBasketballCourt, onPondIce: onHockeyIce, speedBoostTimer, speedBoostKind, stadiumPulse, motionIntensity, timeSec: seconds });
     lighting.update(player.pos, seconds);
     draw(player.pos, now);
@@ -561,6 +578,7 @@ export function createEngine(
     active.model.visible = true;
     active.resetInput();
     intro.play(gameplayPose(active), () => active.resetInput());
+    todo?.onEnterGame();
     menuSync?.onEnterGame?.(canvas);
     requestRender();
   }
@@ -745,7 +763,10 @@ export function createEngine(
         const ground = world.sampler.getTerrainHeight;
         if (recAnchor) {
           recRoom = createRecRoom(recAnchor, ground, player, camera, drunkOverlay, soundscape, container,
-            () => bar?.drinkShotSki());
+            () => {
+              bar?.drinkShotSki();
+              todo?.complete('shot-ski');
+            });
           scene.add(recRoom.group);
         }
         const isbOutline = zones.discoveryZones?.find(zone => zone.id === 'isb')?.polygon[0];
@@ -760,7 +781,10 @@ export function createEngine(
           world.sampler.getTerrainHeight,
           soundscape,
           (speaker, line) => drunkOverlay?.showDialogue(speaker, line),
-          () => passport.award('pizza'),
+          () => {
+            passport.award('pizza');
+            todo?.complete('pizza');
+          },
           () => passport.award('lobster'),
           {
             x: studentSpot[0], z: studentSpot[1],
@@ -808,6 +832,7 @@ export function createEngine(
                   drunkOverlay?.hideDialogue();
                   player?.startRailJam('ski', summary => {
                     passport.award('rail-jam');
+                    todo?.complete('rail-jam');
                     drunkOverlay?.showDialogue('UMass Rail Jam', summary, 4200);
                   });
                 },
@@ -817,6 +842,7 @@ export function createEngine(
                   drunkOverlay?.hideDialogue();
                   player?.startRailJam('snowboard', summary => {
                     passport.award('rail-jam');
+                    todo?.complete('rail-jam');
                     drunkOverlay?.showDialogue('UMass Rail Jam', summary, 4200);
                   });
                 },
@@ -890,6 +916,7 @@ export function createEngine(
                   detail: 'Glide across campus · A/D to steer',
                   availableWithBeer: true,
                   trigger: () => {
+                    todo?.complete('parachute');
                     player?.startParachute(distanceM => {
                       drunkOverlay?.showDialogue('DU BOIS 26F JUMP', `LANDED! Glided ${distanceM} m from Du Bois 26F`, 3200);
                     });
@@ -949,6 +976,35 @@ export function createEngine(
         scene.add(bar.object, vending.root, busLoop.group);
         discovery = createDiscovery(container, zones.discoveryZones ?? []);
         const destinations = createDestinations(zones);
+        const cinemaMode = previewOptions.get('cinema') === '1';
+        if (!cinemaMode) {
+          const initialTodo: TodoId[] = [];
+          if (passport.has('rail-jam')) initialTodo.push('rail-jam');
+          if (passport.has('skate')) initialTodo.push('skate-trick');
+          if (passport.has('pizza')) initialTodo.push('pizza');
+          todo = createTodoChecklist(container, {
+            initialDone: initialTodo,
+            onTravel: targetId => {
+              if (targetId === 'mcguirk-tailgate') {
+                const stadium = zones.landmarks.find(l => l.id === 'mcguirk-stadium');
+                if (stadium) {
+                  const [tx, tz] = toWorld(stadium, [8, 90]);
+                  const [ax, az] = toWorld(stadium, [8, 95]);
+                  fastTravel({
+                    id: 'mcguirk-tailgate',
+                    name: 'McGuirk Tailgate',
+                    anchor: [ax, az],
+                    returnHeading: Math.atan2(tx - ax, az - tz),
+                  });
+                  return;
+                }
+                targetId = 'mcguirk-stadium';
+              }
+              const target = destinations.resolve(targetId);
+              if (target) fastTravel(target);
+            },
+          });
+        }
         map = createCampusMap(
           container,
           data,
@@ -1060,6 +1116,7 @@ export function createEngine(
       intro?.dispose();
       map?.dispose();
       pauseMenu?.dispose();
+      todo?.dispose();
       lecture?.dispose();
       discovery?.dispose();
       observer.disconnect();

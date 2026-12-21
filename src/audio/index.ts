@@ -1,7 +1,14 @@
+import type { TimeOfDay } from '../engine/horizon-fog';
+import { createPlaceSounds, placeMix } from './places';
+
 export interface AudioSystem {
   unlock(): Promise<void>;
   setMuted(muted: boolean): void;
+  /** Stops the audio clock while the tab is hidden, and picks it up again on return. */
+  setActive(active: boolean): void;
   update(groundElevation: number, nearestFireDistance: number): void;
+  /** Bells, dining halls, the band, Southwest and the library, mixed for where you are. */
+  updatePlaces(x: number, z: number, time: TimeOfDay): void;
   playFootstep(): void;
   setBusEngine(speed: number | undefined): void;
   playBusChime(): void;
@@ -91,17 +98,20 @@ function makeAmbience(context: AudioContext) {
 export function createSoundscape(): AudioSystem {
   let context: AudioContext | undefined;
   let ambience: ReturnType<typeof makeAmbience> | undefined;
+  let places: ReturnType<typeof createPlaceSounds> | undefined;
+  let hush = 0;
   let muted = false, disposed = false;
   let windLevel = 0.075, fireLevel = 0;
   let busSpeed: number | undefined;
   let rollSpeed: number | undefined;
+  let carveSpeed: number | undefined;
   let grindSpeed: number | undefined;
   let chuteWindSpeed: number | undefined;
 
   function update(groundElevation: number, nearestFireDistance: number) {
     const hill = Math.min(1, Math.max(0, (groundElevation - 22) / 46));
     const proximity = Math.max(0, 1 - Math.max(0, nearestFireDistance) / 38);
-    const wind = 0.075 + hill * 0.13;
+    const wind = (0.075 + hill * 0.13) * (1 - 0.72 * hush);
     const fire = 0.32 * proximity ** 2;
     if (context && ambience) {
       if (Math.abs(wind - windLevel) > 0.0001) ambience.wind.gain.setTargetAtTime(wind, context.currentTime, 0.3);
@@ -151,6 +161,7 @@ export function createSoundscape(): AudioSystem {
         if (!context) {
           context = new AudioContext();
           ambience = makeAmbience(context);
+          places = createPlaceSounds(context, ambience.master, ambience.pink);
           ambience.wind.gain.value = windLevel;
           ambience.fire.gain.value = fireLevel;
           if (busSpeed !== undefined) {
@@ -168,7 +179,16 @@ export function createSoundscape(): AudioSystem {
       muted = value;
       if (context && ambience) ambience.master.gain.setTargetAtTime(value ? 0 : 0.62, context.currentTime, 0.004);
     },
+    setActive(active) {
+      if (!context || context.state === 'closed') return;
+      void (active ? context.resume() : context.suspend()).catch(() => {});
+    },
     update,
+    updatePlaces(x, z, time) {
+      const mix = placeMix(x, z, time);
+      hush = mix.hush;
+      if (!muted && context?.state === 'running') places?.update(mix);
+    },
     setBusEngine(speed) {
       const rounded = speed === undefined ? undefined : Math.round(speed);
       if (busSpeed === rounded) return;
@@ -220,12 +240,15 @@ export function createSoundscape(): AudioSystem {
       }
     },
     setSnowCarve(speed: number | undefined) {
-      if (!ambience || muted) return;
-      if (context) {
+      // Carving and skateboard rolling share one layer, so carving only touches it when it changes.
+      const quant = speed === undefined || speed <= 1.5 ? undefined : Math.round(speed * 2) / 2;
+      if (carveSpeed === quant) return;
+      carveSpeed = quant;
+      rollSpeed = undefined;
+      if (context && ambience) {
         const now = context.currentTime;
-        const val = speed && speed > 1.5 ? Math.min(0.095, 0.025 + speed * 0.004) : 0;
-        ambience.skateRoll.gain.gain.setTargetAtTime(val, now, 0.03);
-        ambience.skateRoll.filter.frequency.setTargetAtTime(val > 0 ? 1100 + (speed ?? 0) * 75 : 320, now, 0.05);
+        ambience.skateRoll.gain.gain.setTargetAtTime(quant === undefined ? 0 : Math.min(0.095, 0.025 + quant * 0.004), now, 0.03);
+        ambience.skateRoll.filter.frequency.setTargetAtTime(quant === undefined ? 320 : 1100 + quant * 75, now, 0.05);
       }
     },
     playRailJamFinish() {
@@ -389,6 +412,7 @@ export function createSoundscape(): AudioSystem {
       if (context && context.state !== 'closed') void context.close().catch(() => {});
       context = undefined;
       ambience = undefined;
+      places = undefined;
     },
   };
 }

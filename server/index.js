@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { APPEARANCE_ACK, REACTIONS_ACK, REACTION_HI_BIT, BIKE_BIT, validAppearance, MAX_VISIBLE, POSE_BYTES, RECORD_BYTES, TICK_MS } from '../src/presence/protocol.js';
 import { createLectureLeaderboard } from './leaderboard.js';
+import { createMinuteLimiter } from './limiter.js';
 import { createStatsStore } from './stats.js';
 import { createOriginAllowlist } from './origins.js';
 import { isValidPose } from './terrain.js';
@@ -34,6 +35,12 @@ function extractCountry(headers) {
     ''
   );
 }
+
+// Render puts the caller's address last in x-forwarded-for. Anything earlier can be made up by the caller.
+const clientIp = req => (process.env.RENDER && req.headers['x-forwarded-for']?.split(',').at(-1)?.trim()) ||
+  req.socket.remoteAddress || 'unknown';
+// A visit pings about once a minute; the room above that is for dorms and offices behind one address.
+const allowPing = createMinuteLimiter(240);
 
 function readBody(req, limit = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
@@ -88,9 +95,7 @@ const httpServer = createServer(async (req, res) => {
       res.setHeader('Allow', 'GET, POST, OPTIONS');
       return json(405, { error: 'Method not allowed.' });
     }
-    const proxyIp = process.env.RENDER && req.headers['x-forwarded-for']?.split(',').at(-1)?.trim();
-    const ip = proxyIp || req.socket.remoteAddress || 'unknown';
-    if (!lecture.allowSubmission(ip)) {
+    if (!lecture.allowSubmission(clientIp(req))) {
       res.setHeader('Retry-After', '60');
       return json(429, { error: 'Try again in a minute.' });
     }
@@ -132,6 +137,11 @@ const httpServer = createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/stats') {
+    if (!allowPing(clientIp(req))) {
+      res.writeHead(429, { 'Retry-After': '60' });
+      res.end();
+      return;
+    }
     try {
       const raw = await readBody(req);
       const data = JSON.parse(raw);
@@ -167,6 +177,7 @@ let totalPeers = 0;
 server.on('connection', (socket, req) => {
   const params = new URL(req.url || '/', 'http://localhost').searchParams;
   let name = params.get('room');
+  if (name && !/^[a-z0-9-]{3,24}$/i.test(name)) return socket.close(1008);
   if (!name) {
     let shard = 1;
     while (rooms.get(`campus-${shard}`)?.peers.size === 64) shard++;

@@ -1,3 +1,4 @@
+import { createMinuteLimiter } from './limiter.js';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,8 +41,7 @@ export async function createLectureLeaderboard({
     if (error.code !== 'ENOENT') console.error('[lecture] Could not load leaderboard:', error);
   }
   let queue = Promise.resolve();
-  const limits = new Map();
-  let windowStart = -Infinity;
+  const allowSubmission = createMinuteLimiter(5, clock);
 
   function snapshot(now = clock()) {
     const day = lectureDay(now);
@@ -54,17 +54,7 @@ export async function createLectureLeaderboard({
 
   return {
     snapshot: () => publicBoard(snapshot()),
-    allowSubmission(ip) {
-      const start = Math.floor(clock() / 60_000) * 60_000;
-      if (start !== windowStart) {
-        limits.clear();
-        windowStart = start;
-      }
-      const attempts = limits.get(ip) ?? 0;
-      if (attempts >= 5) return false;
-      limits.set(ip, attempts + 1);
-      return true;
-    },
+    allowSubmission,
     submit(data) {
       if (!validEntry(data) || typeof data.runId !== 'string' || !/^[a-f0-9]{32}$/.test(data.runId)) return Promise.resolve({ status: 400, body: { error: 'Invalid arcade tag or time.' } });
       const result = queue.then(async () => {

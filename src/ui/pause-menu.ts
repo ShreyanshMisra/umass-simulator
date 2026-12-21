@@ -80,7 +80,7 @@ const CONTROLS: [string, string][] = [
   ['F / Right-Click', 'Hold & Release to Throw Football / Shoot Puck or Basketball'],
   ['G', 'Thank PVTA Bus Driver (while riding)'],
   ['M', 'Campus Map, Passport & Share Link'],
-  ['L', 'Toggle Things to Do Checklist'],
+  ['L', 'Passport: Class Year, Dorm & Stamps'],
   ['1 / 2 / 3', 'Bike Bell · Wave · Cheers (Play mode)'],
   ['P', 'Save Postcard PNG Snapshot'],
   ['T / Q / N / R', 'Time · Quality · Audio · 9:16 Frame'],
@@ -233,8 +233,8 @@ export function createPauseMenu(container: HTMLElement, actions: PauseMenuAction
     }
     const onCourt = actions.isOnBasketballCourt();
     fieldNote.hidden = !actions.isOnFootballField() && !onCourt;
-    fieldNote.textContent = onCourt ? 'Southwest Basketball Courts · Court #32 Active — 1.5× Speed & Jump'
-      : 'McGuirk Field Gameday Suit Active (1.5× Speed) — selected character resumes when leaving the turf.';
+    fieldNote.textContent = onCourt ? 'Southwest Basketball Courts · Court #32 Active · 1.5× Speed & Jump'
+      : 'McGuirk Field Gameday Suit Active (1.5× Speed). Your character returns when you leave the turf.';
     timeBtn.textContent = `Time: ${actions.getTimeLabel()}`;
     syncGraphics();
     for (const input of seasons) input.checked = input.value === actions.getSeason();

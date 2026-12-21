@@ -1,3 +1,4 @@
+import type { HEIGHT_FORMAT } from './height-codec';
 // Positions are local metres east (+x) and south (+z) of the configured origin.
 export type Point = [x: number, z: number];
 /** Open rings. The first is the exterior and the rest are courtyard/island holes. */
@@ -13,7 +14,8 @@ export interface HeightmapMetadata {
   stepX: number;
   stepZ: number;
   baseElevationM: number;
-  format: 'float32-le-north-to-south';
+  /** Raw floats as baked, or the packed form builds serve (`height-codec.ts`). */
+  format: 'float32-le-north-to-south' | typeof HEIGHT_FORMAT;
   source: string;
   lidar?: {
     project: string;

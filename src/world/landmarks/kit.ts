@@ -134,6 +134,18 @@ function tint(value: Tint | undefined): Color {
   return color;
 }
 
+const brickTints = new Map<Tint, Color>();
+/** Brick tiles are already red, so a red tint is mostly read as lightness. Otherwise the two multiply to crimson. */
+function brickTint(value: Tint | undefined): Color {
+  const key = value ?? 0xffffff;
+  let color = brickTints.get(key);
+  if (!color) {
+    const base = tint(value), level = base.r * 0.45 + base.g * 0.4 + base.b * 0.15;
+    brickTints.set(key, color = base.clone().lerp(new Color().setScalar(level), 0.7));
+  }
+  return color;
+}
+
 class Layer {
   positions: number[] = [];
   normals: number[] = [];
@@ -251,7 +263,7 @@ export class LandmarkKit {
     }
     if (!Number.isFinite(normal.x) || normal.lengthSq() < 0.5) return this;
     const { tile, size } = SURFACES[paint.surface];
-    const color = tint(paint.color), glow = paint.glow ?? 0;
+    const color = (/brick$/i.test(paint.surface ?? '') ? brickTint : tint)(paint.color), glow = paint.glow ?? 0;
     let minY = Infinity, maxY = -Infinity;
     for (const p of pts) {
       if (p.y < minY) minY = p.y;

@@ -175,7 +175,14 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
   group.name = 'Street props';
 
   const obstacles = [...data.buildings, ...data.zones.landmarkFootprints].map(b => b.polygon).concat(data.roadsPaths.pond);
-  const isClear = (x: number, z: number) => !obstacles.some(poly => pointInPoly(x, z, poly));
+  const bounds = obstacles.map(poly => {
+    const xs = poly[0]!.map(p => p[0]), zs = poly[0]!.map(p => p[1]);
+    return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)] as const;
+  });
+  const isClear = (x: number, z: number) => !obstacles.some((poly, i) => {
+    const [x0, x1, z0, z1] = bounds[i]!;
+    return x >= x0 && x <= x1 && z >= z0 && z <= z1 && pointInPoly(x, z, poly);
+  });
 
   const material = new MeshLambertMaterial({ vertexColors: true });
   material.onBeforeCompile = shader => {
@@ -192,7 +199,7 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
   const lampPos: [number, number, number][] = [];
   const used: Point[] = [];
   const freeSlot = (x: number, z: number, minDist = 18) =>
-    isClear(x, z) && used.every(([ux, uz]) => (ux - x) ** 2 + (uz - z) ** 2 > minDist * minDist);
+    used.every(([ux, uz]) => (ux - x) ** 2 + (uz - z) ** 2 > minDist * minDist) && isClear(x, z);
 
   // Lampposts along Downtown N. Pleasant St & Pond/core walks.
   for (const road of data.roadsPaths.roads) {

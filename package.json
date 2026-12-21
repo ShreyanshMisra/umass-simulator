@@ -7,7 +7,7 @@
   "scripts": {
     "setup": "npm ci && npm ci --prefix server",
     "check": "npm run bake:world -- --check && npm run build && npm test && npm run check:server",
-    "check:server": "node --check server/index.js && node --check server/stats.js && node --check server/broadcast.js",
+    "check:server": "node --check server/index.js && node --check server/stats.js && node --check server/broadcast.js && node --check server/leaderboard.js && node --check server/limiter.js",
     "test:landmarks": "node --import tsx --test scripts/landmark*.test.ts",
     "bench:relay": "node --import tsx scripts/bench-relay.ts",
     "check:browser": "node --import tsx scripts/browser-review.ts",

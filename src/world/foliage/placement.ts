@@ -75,6 +75,7 @@ export function forestSites(data: PlacementData, clearings: readonly Point[] = [
       Math.max(a[0], b[0]) + span,
       Math.max(a[1], b[1]) + span,
       (s) => {
+        if (s.blocked) return;
         const t = lengthSq
           ? Math.max(0, Math.min(1, ((s.x - a[0]) * dx + (s.z - a[1]) * dz) / lengthSq))
           : 0;
@@ -90,7 +91,7 @@ export function forestSites(data: PlacementData, clearings: readonly Point[] = [
     const xs = ring.map((p) => p[0]),
       zs = ring.map((p) => p[1]);
     visit(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), (s) => {
-      if (!inside(s.x, s.z, ring) || holes.some((h) => inside(s.x, s.z, h))) return;
+      if (s.blocked || !inside(s.x, s.z, ring) || holes.some((h) => inside(s.x, s.z, h))) return;
       if (woodland) s.weight = 10;
       else s.blocked = true;
     });

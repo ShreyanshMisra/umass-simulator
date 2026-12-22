@@ -99,7 +99,10 @@ test('CHC, Sylvan, Southwest low-rises, Central/Orchard Hill, and Northeast map 
     const b = byName(name);
     assert.equal(b.facadeRow, 0, b.name);
     assert.equal(b.roofStyle, 'pitched_slate', b.name);
-    assert.ok(uniqueRows(b).has(15), `${b.name} should emit slate roof row 15`);
+    // Photographs show Gorman (pale brick) and Wheeler with flat roofs.
+    const flat = /^(Gorman|Wheeler) Hall$/.test(b.name!);
+    assert.equal(uniqueRows(b).has(15), !flat, `${b.name} slate roof row 15`);
+    assert.ok(uniqueRows(b).has(b.name === 'Gorman Hall' ? 17 : 0), `${b.name} wall row`);
   }
 });
 

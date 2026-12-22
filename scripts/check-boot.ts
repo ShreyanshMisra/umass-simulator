@@ -34,7 +34,7 @@ try {
   page.on('pageerror', err => errors.push(`pageerror: ${err}`));
   page.on('console', msg => { if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`); });
 
-  // 1. Check grading views stay under the <100 draw-call budget with all heroes loaded.
+  // 1. Check fixed debug views stay under 115 draw calls with all heroes loaded.
   for (const view of ['pond_chapel', 'dubois', 'downtown_strip', 'aerial']) {
     await page.goto(`http://localhost:${port}/?debugCam=1&view=${view}`);
     await page.waitForFunction('window.__umass', undefined, { timeout: 60000 });

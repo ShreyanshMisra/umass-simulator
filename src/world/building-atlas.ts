@@ -1,7 +1,7 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
 
 /**
- * Sixteen 128 px rows (128 x 2048 total) in one shared building atlas.
+ * Eighteen 128 px rows (128 x 2304 total) in one shared building atlas.
  * Each facade cell represents one window bay and one floor.
  *
  * Rows:
@@ -14,17 +14,19 @@ import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
  *  6: Dark Asphalt / Flat Roof
  *  7: Concrete Plinth / Cornice / Mechanical Trim
  *  8: Modern Academic Glass + Red Brick (ISB, Worcester, CHC, Rec Center, Studio Arts)
- *  9: Sylvan Red-Brown Brick Suite (dark reddish-brown brick + recessed concrete joints + punched vertical windows)
+ *  9: Sylvan Red-Brown Brick (plain dark brick + one small punched window per bay)
  * 10: Warm Limestone / Buff Masonry Academic (Tobin, Machmer, Goessmann, Morrill I/III)
  * 11: Dark Curtain-Wall Glass & Charcoal Metal (LSL, ILC, modern wings)
  * 12: Copper / Weathered Timber Modern Panel (Olver Design, Isenberg Hub)
- * 13: Muted Red-Brown Brick w/ Concrete Spandrels & Divided Bays (Southwest low-rises, Morrill IV, Eng Lab II)
+ * 13: Muted Red-Brown Brick w/ Concrete Spandrels & Divided Bays (Southwest low-rises)
  * 14: Standing-Seam Metal Roof (light silver-grey)
  * 15: Pitched Slate / Dark Shingle Roof (dorm & Georgian roofs)
+ * 16: Plain Mid-Century Brick + wide aluminum windows (Morrill II & IV, Bartlett, Eng Lab II, UHS)
+ * 17: Pale Brick + wide divided windows (Gorman)
  */
 
 const CELL = 128;
-const ROWS = 16;
+export const ATLAS_ROWS = 18;
 
 function rng(seed: number) {
   return () => {
@@ -51,7 +53,7 @@ function drawBrickCourses(
     const offset = r % 2 ? brickW * 0.5 : 0;
     for (let x = -brickW; x < CELL; x += brickW) {
       ctx.fillStyle = shades[Math.floor(rand() * shades.length)]!;
-      ctx.fillRect(x + offset + 1, y + 1, brickW - 1.5, courseH - 1.5);
+      ctx.fillRect(x + offset + 0.5, y + 0.5, brickW - 1, courseH - 1);
     }
   }
 }
@@ -84,17 +86,17 @@ function drawGlass(
 export function buildingAtlas() {
   const canvas = document.createElement('canvas');
   canvas.width = CELL;
-  canvas.height = CELL * ROWS;
+  canvas.height = CELL * ATLAS_ROWS;
   const ctx = canvas.getContext('2d')!;
   const rand = rng(1863);
 
-  for (let row = 0; row < ROWS; row++) {
+  for (let row = 0; row < ATLAS_ROWS; row++) {
     ctx.save();
     ctx.translate(0, row * CELL);
 
     if (row === 0) {
       // 0: Classic New England Red Brick + tighter vertical multi-pane sash windows & subtle cornice
-      drawBrickCourses(ctx, '#765f54', ['#894436', '#7d3c2f', '#924b3d', '#733529', '#823f32'], 8, 21.333, rand);
+      drawBrickCourses(ctx, '#736057', ['#7e4d42', '#73453a', '#865549', '#693c33', '#78483d'], 16 / 3, 16, rand);
       ctx.fillStyle = '#c9c0b2';
       ctx.fillRect(0, 0, CELL, 6);
       ctx.fillStyle = '#d8d0c3';
@@ -107,7 +109,7 @@ export function buildingAtlas() {
       ctx.fillRect(36, 73, 56, 2);
     } else if (row === 1) {
       // 1: Southwest Tower Brick (warm muted red-brown brick + exposed precast piers & spandrels + narrow vertical paired bays)
-      drawBrickCourses(ctx, '#7a5a4d', ['#995544', '#8b4a3a', '#a15d4b', '#834434'], 8, 21.333, rand);
+      drawBrickCourses(ctx, '#775b50', ['#925849', '#854d3f', '#9a6050', '#7d4739'], 16 / 3, 16, rand);
       // Exposed precast concrete edge piers and horizontal floor spandrels
       ctx.fillStyle = '#c7c0b3';
       ctx.fillRect(0, 0, 12, CELL);
@@ -147,7 +149,7 @@ export function buildingAtlas() {
       ctx.fillRect(62, 25, 4, 79);
     } else if (row === 3) {
       // 3: Downtown Amherst Brick Storefront (dark storefront glass + brick pier divisions + cornice)
-      drawBrickCourses(ctx, '#73584b', ['#8b4a3b', '#7e4133', '#955343', '#733a2d'], 8, 21.333, rand);
+      drawBrickCourses(ctx, '#73584b', ['#8b4a3b', '#7e4133', '#955343', '#733a2d'], 16 / 3, 16, rand);
       // Subtle stone cornice and dark signage frieze
       ctx.fillStyle = '#cfc7b9';
       ctx.fillRect(0, 0, CELL, 6);
@@ -200,7 +202,7 @@ export function buildingAtlas() {
       ctx.fillRect(64, 0, 1.5, CELL);
     } else if (row === 8) {
       // 8: Modern Academic Glass + Red Brick (Worcester, ISB, CHC, Rec Center)
-      drawBrickCourses(ctx, '#876d60', ['#9d503e', '#924837', '#a85947', '#864031'], 8, 21.333, rand);
+      drawBrickCourses(ctx, '#876d60', ['#9d503e', '#924837', '#a85947', '#864031'], 16 / 3, 16, rand);
       ctx.fillStyle = '#cfc8b8';
       ctx.fillRect(0, 0, CELL, 12);
       ctx.fillRect(0, 114, CELL, 14);
@@ -210,25 +212,15 @@ export function buildingAtlas() {
       ctx.fillStyle = 'rgba(255,255,255,0.10)';
       ctx.fillRect(22, 22, 36, 34);
     } else if (row === 9) {
-      // 9: Sylvan Dark Reddish-Brown Brick + warm recessed concrete joints & spaced punched vertical windows
-      drawBrickCourses(ctx, '#5b4338', ['#7b483a', '#6f3f32', '#845042', '#65382c'], 8, 21.333, rand);
-      // Warm recessed vertical concrete joints and subtle concrete floor bands
-      ctx.fillStyle = '#9c9285';
-      ctx.fillRect(0, 0, 6, CELL);
-      ctx.fillRect(122, 0, 6, CELL);
-      ctx.fillStyle = '#8d8376';
-      ctx.fillRect(0, 0, CELL, 10);
-      ctx.fillRect(0, 118, CELL, 10);
-      ctx.fillStyle = '#574c43';
-      ctx.fillRect(6, 0, 2, CELL);
-      ctx.fillRect(120, 0, 2, CELL);
-      ctx.fillRect(0, 10, CELL, 2);
-      // Smaller, widely spaced vertical punched window stacks with brick center pier
-      drawGlass(ctx, 24, 24, 24, 68, '#4e5d66', '#1b2227', '#2f2b28');
-      drawGlass(ctx, 80, 24, 24, 68, '#4e5d66', '#1b2227', '#2f2b28');
-      ctx.fillStyle = '#3b3733';
-      ctx.fillRect(24, 56, 24, 3);
-      ctx.fillRect(80, 56, 24, 3);
+      // 9: Sylvan. Plain dark brick with one small, deep-set window per bay.
+      drawBrickCourses(ctx, '#5a4941', ['#755249', '#694940', '#7e5b51', '#604239'], 16 / 3, 16, rand);
+      ctx.fillStyle = '#3a2c26';
+      ctx.fillRect(40, 30, 48, 8);
+      drawGlass(ctx, 45, 38, 38, 46, '#55646d', '#1b2227', '#2f2b28');
+      ctx.fillStyle = '#2f2b28';
+      ctx.fillRect(45, 66, 38, 3);
+      ctx.fillStyle = '#a2968a';
+      ctx.fillRect(38, 87, 52, 5);
     } else if (row === 10) {
       // 10: Warm Limestone / Buff Masonry Academic (Tobin, Machmer, Goessmann, Morrill I/III)
       ctx.fillStyle = '#cbbda2';
@@ -273,7 +265,7 @@ export function buildingAtlas() {
       drawGlass(ctx, 34, 18, 60, 92, '#718491', '#273138', '#332f2c', '#45403b');
     } else if (row === 13) {
       // 13: Muted Red-Brown Brick Lowrise w/ Strong Concrete Spandrels & Narrow Vertical Bays
-      drawBrickCourses(ctx, '#76584b', ['#924f3f', '#844536', '#9a5646', '#7a3f31'], 8, 21.333, rand);
+      drawBrickCourses(ctx, '#72594f', ['#8a5346', '#7c483c', '#915a4d', '#734237'], 16 / 3, 16, rand);
       ctx.fillStyle = '#d2cbc0';
       ctx.fillRect(0, 0, CELL, 15);
       ctx.fillRect(0, 104, CELL, 24);
@@ -299,6 +291,22 @@ export function buildingAtlas() {
         ctx.fillStyle = 'rgba(55,62,68,0.28)';
         ctx.fillRect(x + 2, 0, 2, CELL);
       }
+    } else if (row === 16) {
+      // 16: Plain mid-century brick with a wide aluminum window in each bay
+      drawBrickCourses(ctx, '#68534a', ['#784c42', '#6e443a', '#80544a', '#653d34'], 16 / 3, 16, rand);
+      drawGlass(ctx, 20, 34, 88, 44, '#75868f', '#2a343b', '#d3d0c8');
+      ctx.fillStyle = '#c4c1b9';
+      ctx.fillRect(48, 34, 2.5, 44);
+      ctx.fillRect(78, 34, 2.5, 44);
+      ctx.fillRect(20, 64, 88, 2.5);
+      ctx.fillStyle = '#b9b0a2';
+      ctx.fillRect(15, 81, 98, 4);
+    } else if (row === 17) {
+      // 17: Pale painted brick with wide divided windows
+      drawBrickCourses(ctx, '#c3b8a7', ['#d8cebf', '#d1c6b6', '#dfd6c8', '#cabfae'], 16 / 3, 16, rand);
+      drawGlass(ctx, 30, 32, 68, 52, '#71828c', '#2b353c', '#8f8b83', '#a5a199');
+      ctx.fillStyle = '#b5aa99';
+      ctx.fillRect(25, 87, 78, 5);
     } else {
       // 15: Pitched Slate / Dark Shingle Roof (dorm & Georgian roofs)
       ctx.fillStyle = '#3f3b44';

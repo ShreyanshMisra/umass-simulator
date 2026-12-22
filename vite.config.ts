@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite';
 
+import { worldFiles } from './world-files';
 import { landmarkRegions } from './src/world/landmarks/regions';
 
 export default defineConfig({
   base: './',
+  plugins: [worldFiles()],
   build: {
     target: 'es2020',
     rollupOptions: {

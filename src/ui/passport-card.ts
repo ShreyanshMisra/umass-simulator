@@ -1,7 +1,7 @@
 import { createWordmark } from './brand';
 import { PASSPORT_STAMPS, type Passport } from '../world/passport';
 
-export async function renderPassportCard(passport: Passport, ready: BlobCallback) {
+export async function renderPassportCard(passport: Passport, classLine: string, ready: BlobCallback) {
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
   canvas.height = 1350;
@@ -25,33 +25,34 @@ export async function renderPassportCard(passport: Passport, ready: BlobCallback
   ctx.fillText('OFFICIAL PASSPORT', 540, 200);
   ctx.fillRect(90, 225, 900, 2);
   ctx.font = 'bold 28px Tahoma, Verdana, sans-serif';
-  ctx.fillText(`${passport.count} / ${PASSPORT_STAMPS.length} STAMPS EARNED`, 540, 277);
+  const stamps = `${passport.count} / ${PASSPORT_STAMPS.length} STAMPS`;
+  ctx.fillText(classLine ? `${classLine.toUpperCase()}  ·  ${stamps}` : `${stamps} EARNED`, 540, 273, 900);
 
   PASSPORT_STAMPS.forEach(([id, title], index) => {
     const earned = passport.has(id);
     const x = index === PASSPORT_STAMPS.length - 1 && PASSPORT_STAMPS.length % 2 === 1 ? 329 : 90 + (index % 2) * 478;
-    const y = 304 + Math.floor(index / 2) * 120;
+    const y = 298 + Math.floor(index / 2) * 108;
     ctx.fillStyle = earned ? '#f2dfc5' : '#eee4cf';
-    ctx.fillRect(x, y, 422, 100);
+    ctx.fillRect(x, y, 422, 92);
     ctx.strokeStyle = earned ? maroon : '#9e8f73';
     ctx.setLineDash(earned ? [] : [10, 7]);
-    ctx.strokeRect(x, y, 422, 100);
+    ctx.strokeRect(x, y, 422, 92);
     ctx.setLineDash([]);
     if (earned) {
       ctx.strokeStyle = gold;
-      ctx.strokeRect(x + 6, y + 6, 410, 88);
+      ctx.strokeRect(x + 6, y + 6, 410, 80);
     }
     ctx.fillStyle = earned ? maroon : '#635844';
     ctx.font = 'bold 20px Tahoma, Verdana, sans-serif';
-    ctx.fillText(earned ? '✓  EARNED' : 'LOCKED', x + 211, y + 38);
+    ctx.fillText(earned ? '✓  EARNED' : 'LOCKED', x + 211, y + 35);
     ctx.font = 'bold 27px Georgia, serif';
-    ctx.fillText(title, x + 211, y + 74, 392);
+    ctx.fillText(title, x + 211, y + 69, 392);
   });
 
   if (passport.lectureBestMs !== undefined) {
     ctx.fillStyle = maroon;
     ctx.font = 'bold 23px Tahoma, Verdana, sans-serif';
-    ctx.fillText(`LECTURE BEST  ${(passport.lectureBestMs / 1000).toFixed(2)}s`, 540, 1182);
+    ctx.fillText(`LECTURE BEST  ${(passport.lectureBestMs / 1000).toFixed(2)}s`, 540, 1192);
   }
   ctx.fillStyle = maroon;
   ctx.fillRect(90, 1210, 900, 2);

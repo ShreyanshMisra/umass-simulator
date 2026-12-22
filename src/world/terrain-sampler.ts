@@ -110,6 +110,8 @@ export function createTerrainSampler(samples: Float32Array, meta: HeightmapMetad
   }
   return {
     elevations,
+    /** Ground slopes at each grid node, for building meshes without resampling. */
+    slopesX, slopesZ,
     getTerrainHeight(x: number, z: number) { return sampleHeight(elevations, meta, x, z); },
     getTerrainNormal(x: number, z: number) {
       const col = (x - xMin) / stepX, row = (z - zMin) / stepZ;

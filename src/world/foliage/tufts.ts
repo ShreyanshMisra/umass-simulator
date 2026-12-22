@@ -15,17 +15,8 @@ import { patchHorizonFog } from '../../engine/horizon-fog';
 import type { Point, Polygon } from '../geodata';
 import type { TerrainData } from '../load-terrain';
 import { terrainColor } from '../terrain-palette';
-import { roadWidth } from '../terrain-roads';
+import { buildLawnMask } from './lawn-mask';
 import windUrl from './fluffy-wind.webp';
-
-function inside(x: number, z: number, ring: Point[]): boolean {
-  let hit = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [ax, az] = ring[i]!, [bx, bz] = ring[j]!;
-    if ((az > z) !== (bz > z) && x < ax + ((bx - ax) * (z - az)) / (bz - az)) hit = !hit;
-  }
-  return hit;
-}
 
 function hashCell(ix: number, iz: number, salt = 0): number {
   let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(salt, 1274126177);
@@ -85,66 +76,6 @@ function createTuftGeometry(): BufferGeometry {
   geometry.setAttribute('bladeT', new Float32BufferAttribute(bladeT, 1));
   geometry.setIndex(index);
   return geometry;
-}
-
-function buildLawnMask(data: TerrainData, clearings: readonly Point[], hardscape: readonly Polygon[]) {
-  const { xMin, zMin, width, height, stepX, stepZ } = data.campus.metadata;
-  const cell = 2;
-  const cols = Math.ceil(((width - 1) * stepX) / cell) + 1;
-  const rows = Math.ceil(((height - 1) * stepZ) / cell) + 1;
-  const mask = new Uint8Array(cols * rows).fill(1);
-
-  const blockBox = (left: number, top: number, right: number, bottom: number, fn: (col: number, row: number, x: number, z: number) => void) => {
-    const c0 = Math.max(0, Math.floor((left - xMin) / cell));
-    const c1 = Math.min(cols - 1, Math.ceil((right - xMin) / cell));
-    const r0 = Math.max(0, Math.floor((top - zMin) / cell));
-    const r1 = Math.min(rows - 1, Math.ceil((bottom - zMin) / cell));
-    for (let row = r0; row <= r1; row++) {
-      const z = zMin + row * cell;
-      for (let col = c0; col <= c1; col++) fn(col, row, xMin + col * cell, z);
-    }
-  };
-
-  const blockSegment = (a: Point, b: Point, radius: number) => {
-    const dx = b[0] - a[0], dz = b[1] - a[1], lenSq = dx * dx + dz * dz;
-    const rSq = radius * radius;
-    blockBox(Math.min(a[0], b[0]) - radius, Math.min(a[1], b[1]) - radius, Math.max(a[0], b[0]) + radius, Math.max(a[1], b[1]) + radius,
-      (col, row, x, z) => {
-        const t = lenSq ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / lenSq)) : 0;
-        if ((x - a[0] - t * dx) ** 2 + (z - a[1] - t * dz) ** 2 < rSq) mask[row * cols + col] = 0;
-      });
-  };
-
-  const blockPolygon = (poly: Polygon, pad = 0) => {
-    const [outer, ...holes] = poly;
-    if (!outer?.length) return;
-    const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
-    blockBox(Math.min(...xs) - pad, Math.min(...zs) - pad, Math.max(...xs) + pad, Math.max(...zs) + pad, (col, row, x, z) => {
-      if (inside(x, z, outer) && !holes.some(h => inside(x, z, h))) mask[row * cols + col] = 0;
-    });
-    if (pad > 0) for (const ring of poly) ring.forEach((p, i) => blockSegment(p, ring[(i + 1) % ring.length]!, pad));
-  };
-
-  for (const b of [...data.buildings, ...data.zones.landmarkFootprints]) blockPolygon(b.polygon, 2.2);
-  for (const c of data.zones.treeClearings ?? []) blockPolygon(c, 0);
-  for (const shape of hardscape) blockPolygon(shape, 0.55);
-  for (const p of data.roadsPaths.pond) blockPolygon(p, 1.8);
-  for (const field of Object.values(data.zones.athleticFields ?? {})) blockPolygon(field, 1.1);
-  const dt = data.zones.discoveryZones?.find(z => z.id === 'downtown-strip');
-  if (dt) blockPolygon(dt.polygon, 8);
-  for (const r of data.roadsPaths.roads) {
-    const extra = r.kind === 'pedestrian' ? 4.2 : 1.0;
-    const radius = roadWidth(r.kind) / 2 + extra;
-    for (let i = 1; i < r.points.length; i++) blockSegment(r.points[i - 1]!, r.points[i]!, radius);
-  }
-  for (const [cx, cz] of clearings) blockSegment([cx, cz], [cx, cz], 3.4);
-
-  return (x: number, z: number) => {
-    const col = Math.round((x - xMin) / cell);
-    const row = Math.round((z - zMin) / cell);
-    if (col < 0 || col >= cols || row < 0 || row >= rows) return false;
-    return mask[row * cols + col] === 1;
-  };
 }
 
 const STEP = 0.46;

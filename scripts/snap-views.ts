@@ -1,7 +1,7 @@
 /**
- * Roadmap Task 2.3, step 1: capture the six fixed grading views.
+ * Capture the fixed review views.
  *
- *   npm run snap:views                 # all six grading views
+ *   npm run snap:views                 # all the review views
  *   npm run snap:views -- dubois aerial # a subset, or any DEBUG_VIEWS name
  *
  * Starts Vite on a free port, opens each `?debugCam=1&view=<name>` page in

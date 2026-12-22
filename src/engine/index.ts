@@ -1,10 +1,15 @@
 import { createFrameMetrics } from './frame-metrics';
-import { createWordmark } from '../ui/brand';
+import { amherstTimeOfDay } from './amherst-time';
+import { drawPostcard } from '../ui/postcard';
+import { loadPlace, loadTimeChoice, savePlace, saveTimeChoice, TIME_CHOICES, type TimeChoice } from './session';
+import type { createStudents } from '../world/students';
+import { createUCard } from '../world/ucard';
 import { loadSeason, saveSeason, type Season } from './season';
 import { createPvtaBusLoop } from '../world/pvta-bus';
 import { createVendingMachines } from '../world/vending-machines';
 import { COURT_ID } from '../world/landmarks/basketball-layout';
-import { createLectureTrial, LECTURE_START } from '../player/time-trial';
+import type { createLectureTrial } from '../player/time-trial';
+import { LECTURE_START } from '../player/lecture-route';
 import { deliverPostcard } from '../ui/postcard-share';
 import { Mesh, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { createDrunkPass } from './drunk-pass';
@@ -14,11 +19,10 @@ import { createPauseMenu } from '../ui/pause-menu';
 import type { HudStateInput } from '../ui';
 import { createPassport } from '../world/passport';
 import { createDiscovery } from '../world/discovery';
-import { createTodoChecklist, type TodoId } from '../ui/todo-checklist';
 import { createController, UPWARD_SPAWN_PITCH } from '../player/controller';
 import { createBarInteractions } from '../player/bar';
 import { createSportsInteractions } from '../player/sports';
-import { createRecRoom } from '../world/rec-room';
+import type { createRecRoom } from '../world/rec-room';
 import { createNpcSystem } from '../world/npcs';
 import { mountDrunkOverlay } from '../ui/drunk-overlay';
 import { createSoundscape } from '../audio';
@@ -33,6 +37,7 @@ import { LandmarkPhysics } from '../player/landmark-physics';
 import { createBuildings } from '../world/buildings';
 import { createLandmarks, terrainCutouts, toWorld } from '../world/landmarks';
 import { createTerrainSystem } from '../world/terrain';
+import { buildRoadsInWorker } from '../world/road-job';
 import { createSurroundings } from '../world/surroundings';
 import type { LawnMaps } from '../world/terrain-palette';
 import type { TerrainData } from '../world/load-terrain';
@@ -110,7 +115,8 @@ export function createEngine(
 
   let season = previewSeason ?? loadSeason();
   HORIZON_FOG_UNIFORMS.uSnow.value = season === 'winter' ? 1 : 0;
-  let seasonRedraw = false;
+  /** The world stands still behind the map, menu and dialogs. Set when it has to be drawn once more. */
+  let stillRedraw = false;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(58, 1, 0.5, 10000);
@@ -148,10 +154,18 @@ export function createEngine(
     pond?.setSurfaceQuality(profile.surfaceDetail, profile.reflections);
     world?.setSurfaceDetail(profile.surfaceDetail);
     foliage?.setDetail(profile.detailScale);
+    students?.setDetail(isMobileClient() ? 0.6 : profile.detailScale);
     detailScale = profile.detailScale;
     drunkPostEnabled = profile.drunkPost;
     pauseMenu?.syncGraphics();
   }, previewQuality || undefined);
+  // Learn the display's refresh rate while the campus loads, before any frame is judged against it.
+  let lastTick = performance.now(), ticks = 0;
+  requestAnimationFrame(function measure(now) {
+    quality.recordIdle(now - lastTick);
+    lastTick = now;
+    if (!disposed && ++ticks < 72) requestAnimationFrame(measure);
+  });
 
   lighting = createAutumnLighting(renderer, scene, quality.profile.shadowSize);
   applyLightingQuality(quality.profile);
@@ -172,11 +186,12 @@ export function createEngine(
   const sceneActive = () => npcs?.kegStandActive === true || recRoom?.active === true;
   const interactionOpen = () => lecture?.open === true || drunkOverlay?.offerOpen === true;
   let pauseMenu: ReturnType<typeof createPauseMenu> | undefined;
-  let todo: ReturnType<typeof createTodoChecklist> | undefined;
+  let students: ReturnType<typeof createStudents> | undefined;
   const menuOpen = () => pauseMenu?.open === true;
   let intro: ReturnType<typeof createIntro> | undefined;
   let presence: ReturnType<typeof import('../presence/client').connectPresence>;
   const stats = createStatsTracker();
+  const ucard = createUCard();
   const passport = createPassport(title => discovery?.stampEarned(title));
   let disposed = false;
   let title: ReturnType<typeof mountTitle> | undefined;
@@ -186,24 +201,10 @@ export function createEngine(
   let snapRequested = false;
 
   async function capturePostcard(source: HTMLCanvasElement) {
-    const shot = document.createElement('canvas');
-    shot.width = source.width;
-    shot.height = source.height;
-    const ctx = shot.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(source, 0, 0);
-    const scale = Math.max(1, source.height / 720);
-    const pad = Math.round(14 * scale);
-    ctx.font = `bold ${Math.round(13 * scale)}px Tahoma, Verdana, sans-serif`;
-    const logo = createWordmark();
-    try { await logo.decode(); } catch { return; }
-    const width = Math.min(144 * scale, shot.width / 3);
-    const height = width * logo.naturalHeight / logo.naturalWidth;
-    ctx.drawImage(logo, shot.width - pad - width, shot.height - pad - height - 16 * scale, width, height);
-    ctx.fillStyle = '#f4ebd9';
-    ctx.textAlign = 'right';
-    ctx.fillText('AMHERST, MA', shot.width - pad, shot.height - pad);
-    shot.toBlob(blob => {
+    if (player && map) map.update(player.pos.x, player.pos.z, player.state.heading);
+    const place = map?.place(player?.overlook?.id ?? map.nearestPlaceId())?.name ?? 'UMass Amherst';
+    const card = await drawPostcard(source, place, ucard.line);
+    card?.toBlob(blob => {
       if (!blob || disposed) return;
       if (!debugView) passport.award('postcard');
       void deliverPostcard(blob, `umass-simulator-${lighting.timeOfDay}.png`, container);
@@ -236,6 +237,11 @@ export function createEngine(
     map.update(player.pos.x, player.pos.z, player.state.heading);
     map.toggle();
   }
+  function openPassport() {
+    if (!map || !player || introActive() || bar?.blackoutActive) return;
+    if (!mapOpen()) toggleMap();
+    if (mapOpen()) map.togglePassport();
+  }
   function toggleMenu(graphics = false) {
     if (interactionOpen() || sceneActive()) return;
     if (!pauseMenu || !player || introActive() || bar?.blackoutActive || recording || mapOpen()) return;
@@ -251,14 +257,59 @@ export function createEngine(
     HORIZON_FOG_UNIFORMS.uSnow.value = season === 'winter' ? 1 : 0;
     player?.setWinterSnow(season === 'winter');
     if (!busLoop?.riding) player?.update(0);
-    seasonRedraw = true;
-    requestRender();
+    redraw();
   }
 
   function setQuality(mode: QualityMode) {
     quality.setMode(mode);
     menuSync?.syncQualityLabel(quality.label);
-    requestRender();
+    redraw();
+  }
+  /** The chosen light. "Amherst" follows the real sky over campus. */
+  let timeChoice: TimeChoice = 'golden', skyChecked = 0;
+  const timeLabel = () => timeChoice === 'amherst' ? 'Amherst Now' : TIME_LABELS[timeChoice];
+  function setTime(choice: TimeChoice) {
+    timeChoice = choice;
+    lighting.setTimeOfDay(choice === 'amherst' ? amherstTimeOfDay() : choice);
+    students?.setTimeOfDay(lighting.timeOfDay);
+    menuSync?.syncTimeLabel?.(timeLabel());
+    redraw();
+  }
+  function followSky(now: number) {
+    if (timeChoice !== 'amherst' || now - skyChecked < 30_000) return;
+    skyChecked = now;
+    if (amherstTimeOfDay() !== lighting.timeOfDay) setTime('amherst');
+  }
+
+  function rememberPlace() {
+    if (!player || !map || introActive() || debugView || sceneActive() || bar?.blackoutActive) return;
+    const { x, z } = player.pos;
+    map.update(x, z, player.state.heading);
+    const id = player.overlook?.id ?? map.nearestPlaceId();
+    const settled = !player.overlook && !player.airborne && !player.state.ridingBus && !player.railJamActive &&
+      !player.parachuting && !player.state.swimming && !!player.clearSpot(x, z, 0);
+    const [ax, az] = map.place(id)?.anchor ?? [x, z];
+    savePlace(settled ? { id, x, z, heading: player.state.heading } : { id, x: ax, z: az, heading: 0 });
+  }
+  window.addEventListener('pagehide', rememberPlace);
+
+  /** Outside your old front door, looking at the building. */
+  function goHome(onLoad = false) {
+    const { dorm } = ucard;
+    if (!dorm || !home) return;
+    const target = home(dorm.site);
+    if (target) fastTravel(target, onLoad);
+  }
+  let home: ((site: string) => MapTravelTarget | undefined) | undefined;
+  // Activities far from the pond arrive as you walk towards them, not while the campus is loading.
+  const activities: { at: Point; reach: number; load: () => Promise<void> }[] = [];
+  function loadActivities({ x, z }: { x: number; z: number }) {
+    for (let i = activities.length - 1; i >= 0; i--) {
+      const { at, reach, load } = activities[i]!;
+      if (Math.hypot(at[0] - x, at[1] - z) > reach) continue;
+      activities.splice(i, 1);
+      void load().catch(error => console.warn('An activity could not be loaded.', error));
+    }
   }
   let lastStop: MapTravelTarget | undefined;
   function fastTravel(target: MapTravelTarget, fromDeepLink = false) {
@@ -283,6 +334,7 @@ export function createEngine(
       : planFastTravel(destination, landmarks?.arrivals ?? new Map(), player.clearSpot, world.sampler.getTerrainHeight);
     player.teleport(pose.x, pose.z, pose.heading, pose.pitch, pose.overlook);
     if (map?.open) map.toggle();
+    students?.reset();
     discovery?.update(player.pos.x, player.pos.z);
     bar?.update(0);
     lighting.update(player.pos, performance.now() / 1000, true);
@@ -326,9 +378,9 @@ export function createEngine(
     } else if (event.code === 'KeyP' && !introActive() && !mapOpen() && !menuOpen()) {
       event.preventDefault();
       snapPostcard();
-    } else if (todo && event.code === 'KeyL' && !introActive() && !mapOpen() && !menuOpen() && !recording) {
+    } else if (map && event.code === 'KeyL' && !menuOpen() && !recording) {
       event.preventDefault();
-      todo.toggle();
+      openPassport();
     } else if (event.key === 'Escape') {
       if (map?.open) {
         event.preventDefault();
@@ -354,7 +406,12 @@ export function createEngine(
       cancelAnimationFrame(frame);
       frame = 0;
       lastTime = 0;
-    } else requestRender();
+      soundscape.setActive(false);
+      rememberPlace();
+    } else {
+      soundscape.setActive(true);
+      requestRender();
+    }
   }
   document.addEventListener('visibilitychange', visibilityChanged);
   const debugLook = new Vector3();
@@ -399,6 +456,7 @@ export function createEngine(
       let nearestSquared = Infinity;
       for (const fire of pond.fires) nearestSquared = Math.min(nearestSquared, fire.distanceToSquared(focus));
       soundscape.update(focus.y, Math.sqrt(nearestSquared));
+      soundscape.updatePlaces(focus.x, focus.z, lighting.timeOfDay);
     }
     if (!shadersCompiled) {
       // The scene is now posed exactly as the first frame will draw it: compile it, then draw it on the next frame
@@ -454,8 +512,9 @@ export function createEngine(
     if (mapOpen() || menuOpen() || interactionOpen()) {
       metrics.pause();
       lecture?.update(now, false);
-      if (seasonRedraw) {
-        seasonRedraw = false;
+      if (!stillRedraw) quality.recordIdle(dt * 1000);
+      if (stillRedraw) {
+        stillRedraw = false;
         lighting.update(player.pos, seconds);
         draw(player.pos);
       }
@@ -463,7 +522,7 @@ export function createEngine(
       requestRender();
       return;
     }
-    seasonRedraw = false;
+    stillRedraw = false;
     busLoop?.update(dt, player);
     sports?.update(dt);
     npcs?.update(dt, camera.position);
@@ -473,10 +532,12 @@ export function createEngine(
     recRoom?.update(dt);
     npcs?.animateKegStand(dt, camera, () => {
       bar?.drinkKegStand();
-      todo?.complete('keg-stand');
+      passport.award('keg-stand');
     });
     lecture?.update(now);
-    todo?.setSuppressed(sceneActive() || Boolean(bar?.blackoutActive));
+    followSky(now);
+    loadActivities(player.pos);
+    students?.update(dt, player.pos, camera.position);
     if (!bar?.blackoutActive) {
       if (player.overlook?.id === 'du-bois-overlook') passport.award('overlook');
       if (player.state.onPondIce && player.state.character === 'makar') passport.award('skating');
@@ -487,12 +548,6 @@ export function createEngine(
         const text = player.lastTrickCallout.text;
         if (['KICKFLIP!', 'HEELFLIP!', 'POP SHUVIT!', '360 FLIP!'].includes(text)) {
           passport.award('skate');
-        }
-        if (
-          ['KICKFLIP!', 'HEELFLIP!', 'POP SHUVIT!', '360 FLIP!', 'LIP AIR!', 'WALLIE!', 'BIG DROP!'].includes(text) ||
-          text.includes('GRIND') || text.includes('SLIDE') || text.includes('50-50')
-        ) {
-          todo?.complete('skate-trick');
         }
       }
     }
@@ -588,8 +643,12 @@ export function createEngine(
     active.model.visible = true;
     active.resetInput();
     intro.play(gameplayPose(active), () => active.resetInput());
-    todo?.onEnterGame();
     menuSync?.onEnterGame?.(canvas);
+    requestRender();
+  }
+
+  function redraw() {
+    stillRedraw = true;
     requestRender();
   }
 
@@ -604,7 +663,7 @@ export function createEngine(
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    requestRender();
+    redraw();
   }
   const observer = new ResizeObserver(resize);
   observer.observe(container);
@@ -636,15 +695,15 @@ export function createEngine(
     sportCancel: () => sports?.cancelCharge(),
     hop: () => { if (!mapOpen() && !menuOpen() && !introActive()) player?.hop(); },
     cycleTimeOfDay: () => {
-      const tod = lighting.cycleTimeOfDay();
-      requestRender();
-      return TIME_LABELS[tod];
+      setTime(TIME_CHOICES[(TIME_CHOICES.indexOf(timeChoice) + 1) % TIME_CHOICES.length]!);
+      saveTimeChoice(timeChoice);
+      return timeLabel();
     },
-    setTimeOfDay: (tod: TimeOfDay) => { lighting.setTimeOfDay(tod); requestRender(); },
+    setTimeOfDay: (tod: TimeOfDay) => setTime(tod),
     cycleQuality: () => {
       const mode = quality.cycle();
       menuSync?.syncQualityLabel(quality.label);
-      requestRender();
+      redraw();
       return QUALITY_LABELS[mode];
     },
     setQuality,
@@ -661,6 +720,7 @@ export function createEngine(
       stats.markTeleport();
       const spot = player.clearSpot(x, z, 40) ?? [x, z];
       player.teleport(spot[0], spot[1], heading, pitch);
+      students?.reset();
       discovery?.update(spot[0], spot[1]);
       bar?.update(0);
       requestRender();
@@ -672,6 +732,7 @@ export function createEngine(
       busLoop?.clearRide();
       stats.markTeleport();
       player.teleport(x, z, heading, pitch);
+      students?.reset();
       discovery?.update(x, z);
       bar?.update(0);
       requestRender();
@@ -724,12 +785,13 @@ export function createEngine(
       const anisotropy = quality.profile.preset === 'low' ? 1
         : quality.profile.preset === 'medium' ? Math.min(2, maxAniso)
         : Math.min(4, maxAniso);
+      const roads = buildRoadsInWorker({ samples: campus.samples, meta: metadata, roads: roadsPaths.roads, pond: roadsPaths.pond });
       world = createTerrainSystem(campus.samples, metadata, roadsPaths, terrainCutouts(zones), {
         buildings,
         zones,
         size: quality.profile.landCoverSize,
         anisotropy,
-      });
+      }, true);
       if (!await pause()) return;
       ring = createSurroundings(surroundings.samples, surroundings.metadata, metadata, world.sampler);
       const buildingPhysics = new LandmarkPhysics(zones);
@@ -775,19 +837,25 @@ export function createEngine(
           cancel: () => bar?.cancelHold(),
         });
         const ground = world.sampler.getTerrainHeight;
-        if (recAnchor) {
-          recRoom = createRecRoom(recAnchor, ground, player, camera, drunkOverlay, soundscape, container,
-            () => {
-              bar?.drinkShotSki();
-              todo?.complete('shot-ski');
-            });
+        const walker = player, overlay = drunkOverlay;
+        if (recAnchor) activities.push({ at: [recAnchor.x, recAnchor.z], reach: 170, load: async () => {
+          const { createRecRoom } = await import('../world/rec-room');
+          if (disposed) return;
+          recRoom = createRecRoom(recAnchor, ground, walker, camera, overlay, soundscape, container, () => {
+            bar?.drinkShotSki();
+            passport.award('shot-ski');
+          });
           scene.add(recRoom.group);
-        }
+        } });
         const isbOutline = zones.discoveryZones?.find(zone => zone.id === 'isb')?.polygon[0];
-        lecture = createLectureTrial(container, scene, player, ground, isbOutline, () => stats.markTeleport(), ms => {
-          passport.recordLectureFinish(ms);
-          soundscape.playCelebration('hockey');
-        }, () => drunkOverlay?.showDialogue('Calc Student', 'Bold strategy. See you next semester.'));
+        activities.push({ at: [...LECTURE_START], reach: 220, load: async () => {
+          const { createLectureTrial } = await import('../player/time-trial');
+          if (disposed) return;
+          lecture = createLectureTrial(container, scene, walker, ground, isbOutline, () => stats.markTeleport(), ms => {
+            passport.recordLectureFinish(ms);
+            soundscape.playCelebration('hockey');
+          }, () => overlay.showDialogue('Calc Student', 'Bold strategy. See you next semester.'));
+        } });
         const studentSpot = player.clearSpot(LECTURE_START[0] + 2, LECTURE_START[1] + 2, 10) ?? LECTURE_START;
         npcs = createNpcSystem(
           player,
@@ -795,15 +863,12 @@ export function createEngine(
           world.sampler.getTerrainHeight,
           soundscape,
           (speaker, line) => drunkOverlay?.showDialogue(speaker, line),
-          () => {
-            passport.award('pizza');
-            todo?.complete('pizza');
-          },
+          () => passport.award('pizza'),
           () => passport.award('lobster'),
           {
             x: studentSpot[0], z: studentSpot[1],
             open: () => lecture?.offer(),
-            available: () => !lecture?.active && !recording && !bar?.blackoutActive,
+            available: () => !!lecture && !lecture.active && !recording && !bar?.blackoutActive,
           },
           () => {
             if (interactionOpen() || !player || !bar || bar.blackoutActive) return;
@@ -846,7 +911,6 @@ export function createEngine(
                   drunkOverlay?.hideDialogue();
                   player?.startRailJam('ski', summary => {
                     passport.award('rail-jam');
-                    todo?.complete('rail-jam');
                     drunkOverlay?.showDialogue('UMass Rail Jam', summary, 4200);
                   });
                 },
@@ -856,7 +920,6 @@ export function createEngine(
                   drunkOverlay?.hideDialogue();
                   player?.startRailJam('snowboard', summary => {
                     passport.award('rail-jam');
-                    todo?.complete('rail-jam');
                     drunkOverlay?.showDialogue('UMass Rail Jam', summary, 4200);
                   });
                 },
@@ -879,7 +942,16 @@ export function createEngine(
           points => discovery?.showBasket(points),
           () => presence?.sports.slot !== undefined ? presence.sports : undefined,
         );
+        activities.push({ at: [0, 0], reach: Infinity, load: async () => {
+          const { createStudents } = await import('../world/students');
+          if (disposed) return;
+          students = createStudents(roadsPaths.roads, ground, (x, z) => !!walker.clearSpot(x, z, 0));
+          students.setDetail(isMobileClient() ? 0.6 : quality.profile.detailScale);
+          students.setTimeOfDay(lighting.timeOfDay);
+          scene.add(students.mesh);
+        } });
         scene.add(sports.group, npcs.group);
+        const destinations = createDestinations(zones);
         busLoop = createPvtaBusLoop(ground, soundscape, stats.recordBusThanks,
           (speaker, line) => drunkOverlay?.showDialogue(speaker, line, 2700));
         vending = createVendingMachines(player, ground);
@@ -924,25 +996,29 @@ export function createEngine(
               }
             }
             if (player.overlook) {
-              if (player.overlook.id === 'du-bois-overlook') {
+              const { x: deckX, z: deckZ } = player.overlook;
+              // Parachute from the edge of the roof, ride the elevator from the middle.
+              if (player.overlook.id === 'du-bois-overlook' && Math.hypot(player.pos.x - deckX, player.pos.z - deckZ) > 8) {
                 return {
                   action: drunkOverlay?.touch ? 'Parachute off Du Bois 26F' : '[E] Parachute off Du Bois 26F',
-                  detail: 'Glide across campus · A/D to steer',
+                  detail: 'Elevator down at the center of the roof',
                   availableWithBeer: true,
                   trigger: () => {
-                    todo?.complete('parachute');
+                    passport.award('parachute');
                     player?.startParachute(distanceM => {
                       drunkOverlay?.showDialogue('DU BOIS 26F JUMP', `LANDED! Glided ${distanceM} m from Du Bois 26F`, 3200);
                     });
                   },
                 };
               }
+              const lobby = destinations.resolve(player.overlook.id === 'du-bois-overlook' ? 'du-bois' : 'mcguirk-stadium');
               return {
                 action: '[E] Elevator to Ground',
                 detail: player.overlook.name,
+                availableWithBeer: true,
                 trigger: () => {
                   soundscape.playBreakerClunk();
-                  fastTravel({ id: 'mcguirk-stadium', name: 'Warren McGuirk Alumni Stadium', anchor: [-765.5, 1256.1] });
+                  if (lobby) fastTravel(lobby);
                 },
               };
             }
@@ -989,42 +1065,13 @@ export function createEngine(
         );
         scene.add(bar.object, vending.root, busLoop.group);
         discovery = createDiscovery(container, zones.discoveryZones ?? []);
-        const destinations = createDestinations(zones);
-        const cinemaMode = previewOptions.get('cinema') === '1';
-        if (!cinemaMode) {
-          const initialTodo: TodoId[] = [];
-          if (passport.has('rail-jam')) initialTodo.push('rail-jam');
-          if (passport.has('skate')) initialTodo.push('skate-trick');
-          if (passport.has('pizza')) initialTodo.push('pizza');
-          todo = createTodoChecklist(container, {
-            initialDone: initialTodo,
-            onTravel: targetId => {
-              if (targetId === 'mcguirk-tailgate') {
-                const stadium = zones.landmarks.find(l => l.id === 'mcguirk-stadium');
-                if (stadium) {
-                  const [tx, tz] = toWorld(stadium, [8, 90]);
-                  const [ax, az] = toWorld(stadium, [8, 95]);
-                  fastTravel({
-                    id: 'mcguirk-tailgate',
-                    name: 'McGuirk Tailgate',
-                    anchor: [ax, az],
-                    returnHeading: Math.atan2(tx - ax, az - tz),
-                  });
-                  return;
-                }
-                targetId = 'mcguirk-stadium';
-              }
-              const target = destinations.resolve(targetId);
-              if (target) fastTravel(target);
-            },
-          });
-        }
         map = createCampusMap(
           container,
           data,
           destinations,
           discovery.discovered,
           passport,
+          ucard,
           fastTravel,
           inviteFriend,
           (id) => ({
@@ -1034,18 +1081,32 @@ export function createEngine(
           () => lastStop,
           () => playingMultiplayer && mpUrl ? presence?.connected ? 'Online' : 'Offline' : 'Solo',
           ensurePresence,
+          goHome,
         );
         // Apply shareable deep-link (?loc=...&tod=golden|sunset|night) if present on load.
         const deepParams = new URLSearchParams(location.search);
+        home = site => {
+          const landmark = destinations.resolve(site);
+          if (landmark) return landmark;
+          const ring = buildings.find(building => building.name === site)?.polygon[0];
+          if (!ring) return;
+          const middle = ring.reduce(([x, z], point): Point => [x + point[0] / ring.length, z + point[1] / ring.length], [0, 0]);
+          return { id: 'dorm', name: site, anchor: middle };
+        };
         const deepTod = deepParams.get('tod');
-        if (deepTod === 'golden' || deepTod === 'sunset' || deepTod === 'night') {
-          lighting.setTimeOfDay(deepTod);
-          menuSync?.syncTimeLabel?.(TIME_LABELS[deepTod]);
-        }
+        setTime(TIME_CHOICES.find(choice => choice === deepTod) ?? loadTimeChoice() ?? 'golden');
         const deepLoc = deepParams.get('loc')?.toLowerCase();
         if (deepLoc) {
           const resolved = destinations.resolve(deepLoc);
           if (resolved) fastTravel(resolved, true);
+        } else if (ucard.startHere) {
+          goHome(true);
+        } else {
+          const saved = loadPlace(), near = saved && destinations.resolve(saved.id);
+          if (near) {
+            fastTravel(near.id.endsWith('overlook') || near.id === 'mcguirk-press-box' ? near
+              : { ...near, anchor: [saved.x, saved.z], returnHeading: saved.heading }, true);
+          }
         }
         pauseMenu = createPauseMenu(container, {
           getSelectedCharacter: () => player?.state.selectedCharacter ?? 'sam',
@@ -1064,7 +1125,7 @@ export function createEngine(
                 carriedBeers: player.state.carriedBeers,
               });
             }
-            requestRender();
+            redraw();
           },
           isOnBasketballCourt: () => player?.state.onBasketballCourt ?? false,
           isOnFootballField: () => player?.state.onFootballField ?? false,
@@ -1077,12 +1138,13 @@ export function createEngine(
             if (player && player.state.selectedCharacter !== id) stats.recordCharacterSwitch(id);
             player?.setCharacter(id);
             player?.update(0);
-            requestRender();
+            redraw();
           },
           onOpenMap: () => toggleMap(),
           onToggleView: () => {
             player?.toggleView();
-            requestRender();
+            player?.update(0);
+            redraw();
           },
           onToggleRecord: () => toggleRecord(),
           onInvite: inviteFriend,
@@ -1106,6 +1168,9 @@ export function createEngine(
           onClose: () => requestRender(),
         });
       }
+      const drapedRoads = await roads;
+      if (disposed) return;
+      world.addRoads(drapedRoads);
       lighting.invalidateShadows();
       perf.markTerrainReady();
       building = false;
@@ -1126,11 +1191,12 @@ export function createEngine(
       container.removeEventListener('click', unlockAudio);
       soundscape.dispose();
       window.removeEventListener('keydown', mapKey);
+      window.removeEventListener('pagehide', rememberPlace);
       title?.dispose();
       intro?.dispose();
       map?.dispose();
       pauseMenu?.dispose();
-      todo?.dispose();
+      students?.dispose();
       lecture?.dispose();
       discovery?.dispose();
       observer.disconnect();

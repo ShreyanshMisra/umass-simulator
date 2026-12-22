@@ -12,5 +12,7 @@ export const RAIL_JAM_TRAVEL: Point = railJamToWorld(0, 4);
  */
 export const SPOT_ARRIVALS: Record<string, { arrival: Point; look: Point }> = {
   'umass-skate-park': { arrival: [126.8, -688.6], look: [141, -686] },
+  'amherst-rotary': { arrival: [607.5, 791.6], look: [607.5, 782] },
+  'southwest-basketball-court': { arrival: [-314, 640], look: [-314, 656] },
   'southwest-rail-jam': { arrival: railJamToWorld(4.2, 34.4), look: railJamToWorld(0, -10) },
 };

@@ -121,6 +121,9 @@ export function createQualityScaler(
   let resScale = 1.0;
   let frameAcc = 0;
   let frameCount = 0, stableWindows = 0;
+  // Phones in low power mode and some monitors refresh at 30 or 50 Hz. A steady frame there is not a slow one.
+  let refreshMs = 1000 / 60;
+  let idle: number[] = [];
 
   function apply() {
     onApply(profileFor(preset, mobile), resScale);
@@ -135,6 +138,15 @@ export function createQualityScaler(
     apply();
   }
 
+  /** Frame intervals measured while nothing is drawn, which show how fast the display itself refreshes. */
+  function recordIdle(frameMs: number) {
+    if (frameMs <= 0 || frameMs > 200) return;
+    idle.push(frameMs);
+    if (idle.length < 24) return;
+    refreshMs = Math.min(1000 / 24, Math.max(1000 / 60, idle.sort((a, b) => a - b)[8]!));
+    idle = [];
+  }
+
   function recordFrame(frameMs: number) {
     if (mode !== 'auto' || frameMs <= 0 || frameMs > 200) return;
     frameAcc += frameMs;
@@ -143,8 +155,8 @@ export function createQualityScaler(
     const avg = frameAcc / frameCount;
     frameAcc = frameCount = 0;
     // One slow window reduces load. Require four stable windows before recovery.
-    stableWindows = avg < 17.5 ? stableWindows + 1 : 0;
-    if (avg > 19.5) {
+    stableWindows = avg < refreshMs * 1.05 ? stableWindows + 1 : 0;
+    if (avg > refreshMs * 1.17) {
       if (resScale > 0.72) {
         resScale = Math.max(0.7, Math.round((resScale - 0.12) * 100) / 100);
         apply();
@@ -181,6 +193,7 @@ export function createQualityScaler(
       return next;
     },
     recordFrame,
+    recordIdle,
     dispose() {},
   };
 }

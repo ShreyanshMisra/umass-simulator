@@ -74,7 +74,7 @@ test('Extreme adds surface detail and stays selected on slow frames', () => {
   scaler.dispose();
 });
 
-test('buildings chunk spatially at 250 m for finer frustum culling', (t) => {
+test('buildings chunk spatially so whole districts can be frustum culled', (t) => {
   Object.defineProperty(globalThis, 'document', {
     value: {
       createElement() {
@@ -97,11 +97,11 @@ test('buildings chunk spatially at 250 m for finer frustum culling', (t) => {
 
   const buildings: BuildingFootprint[] = [
     { id: 'a', archetype: 'generic_campus', height: 10, polygon: [[[0, 0], [10, 0], [10, 10], [0, 10]]] },
-    { id: 'b', archetype: 'generic_campus', height: 10, polygon: [[[300, 0], [310, 0], [310, 10], [300, 10]]] },
+    { id: 'b', archetype: 'generic_campus', height: 10, polygon: [[[700, 0], [710, 0], [710, 10], [700, 10]]] },
   ];
   const system = createBuildings(buildings, () => 0);
   try {
-    assert.equal(system.group.children.length, 2, 'buildings 300 m apart should land in distinct 250 m chunks');
+    assert.equal(system.group.children.length, 2, 'buildings 700 m apart should land in distinct chunks');
   } finally {
     system.dispose();
   }

@@ -35,8 +35,11 @@ Open the map with **M** or the **Map** button. Choose a destination and press **
 | `F` / `Right-click` | Hold and release to throw a football or shoot a puck |
 | `1` `2` `3` | Bike bell, wave, cheers (PLAY mode) |
 | `M` | Campus Map, Passport, fast travel via labels or All destinations + Go |
-| `P` | Save a postcard PNG |
-| `T` / `Q` / `N` | Time of day / graphics quality / mute |
+| `P` | Save a "Greetings from Amherst" postcard |
+| `T` / `Q` / `N` | Time of day (Golden, Sunset, Night, or Amherst right now) / graphics quality / mute |
+| `L` | Passport: class year, dorm and stamps |
+| `K` | Swap bike and skateboard |
+| `G` | Thank the PVTA driver while riding |
 | `R` | 9:16 recording mode (hides the HUD) |
 | `Esc` | Menu: character, graphics, controls |
 

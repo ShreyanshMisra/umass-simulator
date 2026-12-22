@@ -1,4 +1,7 @@
 export const PASSPORT_STAMPS = [
+  ['keg-stand', 'Tailgate Legend', 'Do a keg stand at the McGuirk tailgate'],
+  ['shot-ski', 'Bottoms Up', 'Take the shot ski at The Rec Room'],
+  ['parachute', 'Leap of Faith', 'Parachute off Du Bois 26F'],
   ['overlook', 'Top of the World', 'Visit the Du Bois 26F Overlook'],
   ['football', 'Minuteman QB', 'Throw a football at McGuirk'],
   ['skating', 'Cale Makar Mode', 'Skate on Campus Pond'],
@@ -15,6 +18,13 @@ export const PASSPORT_STAMPS = [
 ] as const;
 
 export type StampId = (typeof PASSPORT_STAMPS)[number][0];
+
+/** Where to go for a stamp. The rest can be earned anywhere. */
+export const STAMP_PLACES: Partial<Record<StampId, string>> = {
+  'keg-stand': 'mcguirk-tailgate', 'shot-ski': 'rec-room', parachute: 'du-bois-overlook', overlook: 'du-bois-overlook',
+  football: 'mcguirk-stadium', skating: 'campus-pond', skate: 'umass-skate-park', 'rail-jam': 'southwest-rail-jam',
+  pizza: 'antonios', lobster: 'worcester-dining', crest: 'orchard-hill-crest', blackout: 'the-spoke', lecture: 'southwest',
+};
 const STORAGE_KEY = 'umass-experience-passport';
 const isLectureTime = (ms: unknown): ms is number =>
   typeof ms === 'number' && Number.isFinite(ms) && ms > 0 && ms < 60_000;
@@ -46,6 +56,17 @@ export function createPassport(onEarned: (title: string) => void) {
     } catch { /* Storage may be unavailable or corrupted. */ }
   }
   refresh();
+  try {
+    // Stamps ticked off on the old Things to Do list.
+    const done: unknown = JSON.parse(localStorage.getItem('umass-things-to-do') ?? '[]');
+    if (Array.isArray(done)) for (const id of ['keg-stand', 'shot-ski', 'parachute'] as const) {
+      if (!done.includes(id)) continue;
+      earned.add(id);
+      persist(id);
+    }
+    localStorage.removeItem('umass-things-to-do');
+    localStorage.removeItem('umass-todo-collapsed');
+  } catch { /* Nothing to carry over. */ }
 
   function persist(value: StampId | number) {
     try {

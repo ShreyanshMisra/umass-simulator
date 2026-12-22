@@ -3,6 +3,7 @@ import {
   Float32BufferAttribute, Group, InstancedMesh, MeshLambertMaterial, Object3D, PlaneGeometry,
   PointLight, Points, ShaderMaterial, Vector3,
 } from 'three';
+import { patchHorizonFog } from '../engine/horizon-fog';
 import type { Point } from './geodata';
 
 // Open patches on the west, east and north banks, checked against both road widths and footprints.
@@ -12,7 +13,7 @@ const TAU = Math.PI * 2;
 export function createBankFires(ground: (x: number, z: number) => number) {
   const group = new Group();
   const fires = BANKS.map(([x, z]) => new Vector3(x, ground(x, z), z));
-  const surface = new MeshLambertMaterial({ flatShading: true });
+  const surface = patchHorizonFog(new MeshLambertMaterial({ flatShading: true }));
   const stones = new InstancedMesh(new DodecahedronGeometry(1), surface, fires.length * 13);
   const logs = new InstancedMesh(new CylinderGeometry(.125, .16, 1.4, 7), surface, fires.length * 5);
   const clock = { value: 0 };

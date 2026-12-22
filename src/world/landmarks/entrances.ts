@@ -148,9 +148,18 @@ export function openEntrances(kit: LandmarkKit, site: LandmarkSite) {
       kit.wall(-width, 0, -width, -depth, bottom, top, wall);
       kit.wall(width, -depth, width, 0, bottom, top, wall);
       kit.quad([-width, top, 0], [-width, top, -depth], [width, top, -depth], [width, top, 0], wall);
-      const tile = (u: number, v: number): V3 => [u, floor(u, v) + 0.06, v];
-      kit.poly([tile(-width, -depth), tile(-width, approach), tile(width, approach), tile(width, -depth)],
-        { surface: 'pavers', color: 0xb5ac9d }, [0, 1, 0]);
+      // A little proud of the ground, and more so where it is uneven, because the terrain mesh is coarser than its samples.
+      const tile = (u: number, v: number): V3 => {
+        const y = floor(u, v), rough = Math.max(...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => Math.abs(floor(u + a!, v + b!) - y)));
+        return [u, y + 0.08 + 0.3 * rough, v];
+      };
+      // Laid in short courses so the paving follows the ground instead of cutting through it.
+      const courses = 6, run = (depth + approach) / courses;
+      for (let i = 0; i < courses; i++) for (const side of [-width, 0]) {
+        const near = -depth + i * run;
+        kit.poly([tile(side, near), tile(side, near + run), tile(side + width, near + run), tile(side + width, near)],
+          { surface: 'pavers', color: 0xb5ac9d }, [0, 1, 0]);
+      }
       if (room) {
         const { half, back } = room;
         const panel = { surface: 'massTimber', color: 0xc7a889 } as const;

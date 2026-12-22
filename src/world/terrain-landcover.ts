@@ -106,7 +106,7 @@ function paintTrack(ctx: CanvasRenderingContext2D, polygon: Polygon) {
     ctx.lineWidth -= 0.55;
     ctx.stroke(infield);
   }
-  ctx.fillStyle = '#699049';
+  ctx.fillStyle = '#62824b';
   ctx.fill(infield);
   ctx.lineWidth = 0.32;
   ctx.strokeStyle = chalk;
@@ -119,7 +119,7 @@ function paintGarber(ctx: CanvasRenderingContext2D, ring: Point[]) {
   alignPitch(ctx, ring, 56, 110);
   ctx.fillStyle = maroon;
   ctx.fillRect(-31, -58, 62, 116);
-  ctx.fillStyle = '#53a445';
+  ctx.fillStyle = '#4b7a43';
   ctx.fillRect(-28, -55, 56, 110);
   ctx.strokeStyle = chalk;
   ctx.lineWidth = 0.65;
@@ -170,7 +170,7 @@ function paintGarber(ctx: CanvasRenderingContext2D, ring: Point[]) {
 function paintBaseball(ctx: CanvasRenderingContext2D, ring: Point[]) {
   const fence = ringPath(ring);
   ctx.save();
-  ctx.fillStyle = '#5b9146';
+  ctx.fillStyle = '#55834a';
   ctx.fill(fence);
   ctx.clip(fence);
   // Lorden's southernmost corner is behind home. Its two adjoining fence
@@ -191,7 +191,7 @@ function paintBaseball(ctx: CanvasRenderingContext2D, ring: Point[]) {
   ctx.quadraticCurveTo(base * 1.57, -base * 1.57, base * 1.48, 2);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#638f49';
+  ctx.fillStyle = '#5c8149';
   ctx.fillRect(2, -base + 2, base - 4, base - 4);
   ctx.fillStyle = '#ba8459';
   ctx.beginPath();
@@ -249,6 +249,18 @@ export function createAthleticsAtlas(fields: AthleticFields, anisotropy: number)
   });
   return { texture: canvasTexture(canvas, anisotropy), regions };
 }
+
+/** Paved surrounds of the campus core, painted `width / 2` metres out from each outline. */
+export const PLAZAS: Record<string, { fill: string; border: string; width: number }> = {
+  'du-bois': { fill: '#b58d78', border: '#c4b8a6', width: 22 },
+  'student-union': { fill: '#b8947d', border: '#c7bca9', width: 18 },
+  'campus-center': { fill: '#beb5a4', border: '#b38973', width: 18 },
+  'fine-arts-center': { fill: '#c6beb0', border: '#a8a092', width: 20 },
+  'old-chapel': { fill: '#b5ad9c', border: '#9c9383', width: 12 },
+  'goodell-hall': { fill: '#b5ad9c', border: '#9c9383', width: 12 },
+  'mullins-center': { fill: '#b6afa3', border: '#8b8884', width: 26 },
+  'haigis-mall': { fill: '#bfb7a5', border: '#a57c64', width: 8 },
+};
 
 /**
  * Paint a stylized land-cover layer (woodland mulch, parking aprons, campus plazas,
@@ -309,18 +321,8 @@ export function createLandCoverTexture(
     strokePolyline(ctx, road.points, toX, toY);
   }
 
-  const plazaStyle: Record<string, { fill: string; border: string; width: number }> = {
-    'du-bois': { fill: '#b58d78', border: '#c4b8a6', width: 22 },
-    'student-union': { fill: '#b8947d', border: '#c7bca9', width: 18 },
-    'campus-center': { fill: '#beb5a4', border: '#b38973', width: 18 },
-    'fine-arts-center': { fill: '#c6beb0', border: '#a8a092', width: 20 },
-    'old-chapel': { fill: '#b5ad9c', border: '#9c9383', width: 12 },
-    'goodell-hall': { fill: '#b5ad9c', border: '#9c9383', width: 12 },
-    'mullins-center': { fill: '#b6afa3', border: '#8b8884', width: 26 },
-    'haigis-mall': { fill: '#bfb7a5', border: '#a57c64', width: 8 },
-  };
   for (const place of data.zones.discoveryZones ?? []) {
-    const style = plazaStyle[place.id];
+    const style = PLAZAS[place.id];
     if (!style) continue;
     tracePolygon(ctx, place.polygon, toX, toY);
     ctx.strokeStyle = style.border;

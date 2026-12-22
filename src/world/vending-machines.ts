@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patchHorizonFog } from '../engine/horizon-fog';
@@ -60,24 +60,31 @@ export function createVendingMachines(player: ReturnType<typeof createController
   const cabinet = createCabinet(), question = createQuestion();
   const bodyMaterial = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
   const signMaterial = patchHorizonFog(new MeshBasicMaterial({ color: '#c1eaba' }));
+  const machines = new InstancedMesh(cabinet, bodyMaterial, SITES.length), signs = new InstancedMesh(question, signMaterial, SITES.length);
+  const machine = new Object3D();
+  let count = 0;
   const spots = SITES.flatMap(({ x, z, yaw }) => {
     const clear = player.clearSpot(x, z, 13);
     if (!clear) return [];
     const [px, pz] = clear;
     const y = ground(px, pz);
-    const machine = new Group();
     machine.position.set(px, y, pz);
     machine.rotation.y = yaw;
-    machine.add(new Mesh(cabinet, bodyMaterial), new Mesh(question, signMaterial));
-    root.add(machine);
+    machine.updateMatrix();
+    machines.setMatrixAt(count, machine.matrix);
+    signs.setMatrixAt(count++, machine.matrix);
     return [{ x: px, y, z: pz }];
   });
+  machines.count = signs.count = count;
+  root.add(machines, signs);
   return {
     root,
     nearby: () => spots.some(spot => Math.abs(spot.y - player.pos.y) < 1.8 &&
       Math.hypot(spot.x - player.pos.x, spot.z - player.pos.z) <= 2.35),
     dispose() {
       root.clear();
+      machines.dispose();
+      signs.dispose();
       cabinet.dispose();
       question.dispose();
       bodyMaterial.dispose();

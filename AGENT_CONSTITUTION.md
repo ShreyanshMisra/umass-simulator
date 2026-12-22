@@ -1,22 +1,29 @@
 # UMass Simulator Agent Constitution
 
-1. **Peaceful Autumn Exploration Game. Zero Bloat:**
-   - This is a relaxing New England fall exploration game at UMass Amherst.
-   - Do NOT add unrequested RPG stats, shops, chat boxes, tutorials, settings modals, or feature creep.
+This file is the source of truth for what the game is and how it looks. Budgets and the landmark guide are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-2. **Strict Performance Budget (Locked 60 FPS on MacBook Air / Integrated GPU):**
-   - Keep total WebGL draw calls under 120 (target 60–90).
-   - Use `InstancedMesh` for all trees, lampposts, fire-pit logs, bikes, and leaves.
-   - Merge all static OSM background buildings by material/chunk (`BufferGeometryUtils.mergeGeometries`).
-   - ZERO runtime geospatial API calls (no live Overpass/Mapbox/elevation fetches in the browser). All map/elevation data is pre-baked into static files at build time.
-   - Cap `renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))` and use a single directional sun shadow map (`2048x2048` tight player-following frustum).
+## 1. A peaceful fall walk
 
-3. **DO NOT CLOG THE SCREEN (90%+ Pure World):**
-   - Maximum 2–3 tiny HUD elements visible during play (compact drunk meter ONLY when `drunk > 0`, minimal zone toast on entry, tiny bottom-right controls/record hint).
-   - Never cover the viewport with opaque sidebars, persistent quest logs, or floating cards.
+UMass alumni come here to wander campus and feel nostalgic. It is not an RPG. Leave out stats, shops, quest logs, chat, nametags, tutorials and new settings modals unless they were asked for.
 
-4. **Anti-Slop / Niche 2000s Web-Game UI Aesthetic (Mandatory):**
-   - The 3D world looks modern, warm, and gorgeous. The UI, fonts, and overlays MUST look like a beloved niche 2000s indie/web game (2003–2008 Miniclip, early RuneScape, SimCity 4, early console menu energy).
-   - Use proportional Tahoma or Verdana at 11–13px for HUD text, map labels, and controls. Use a bold collegiate serif such as Georgia Bold for the title. Exclude Inter, Instrument Serif, Geist, Plus Jakarta Sans, Space Grotesk, and all monospace fonts, including monospace fallbacks.
-   - Draw rectangular controls with 0–2px corners and a 1–2px bevel, light on the top left and dark on the bottom right. Use UMass maroon (`#881c1c`), aged cream (`#f4ebd9`), and deep forest or charcoal. Avoid pill shapes on buttons, badges, prompts, and labels. Skip Tailwind `rounded-2xl`, frosted-glass cards, neon gradients, and Lucide icon grids.
-   - Keep prompts to 2–5 words, such as `[E] Drink Beer` or `[B] Ride Bike`. Omit promotional welcome text. Use a line break for a location or secondary hint. Never use em dashes in player-facing copy.
+## 2. Smooth on a MacBook Air and a phone
+
+- The target is 60 fps on integrated graphics. The limits are in the [budget table](CONTRIBUTING.md#performance-budgets).
+- Use `InstancedMesh` for anything repeated, and merge static background buildings by material and chunk, because draw calls are what run out first.
+- Bake all map and elevation data at build time. The browser makes no Overpass, Mapbox or elevation requests, so the game works without anyone else's server.
+- Keep the pixel ratio cap at 1.5 and one sun shadow map of at most 2048 x 2048 that follows the player.
+
+## 3. Mostly world, very little screen furniture
+
+- At least 90% of the view is the world during play, with at most 2 to 3 tiny HUD elements. The drunk meter shows only when `drunk > 0`.
+- No opaque sidebars, persistent lists or floating cards over the view.
+- Touch targets are at least 44px and respect `env(safe-area-inset-*)`. Keep the bottom left clear for the thumbstick.
+
+## 4. The UI is a 2003 to 2008 web game
+
+The world looks modern and warm. The UI looks like a beloved niche web game of that era: Miniclip, early RuneScape, SimCity 4. That contrast is where the nostalgia comes from, so a modern default look is wrong here even when it is well made.
+
+- **Type:** Tahoma or Verdana at 11 to 13px for HUD text, map labels and controls. Georgia Bold for titles. No modern web fonts such as Inter or Geist, and no monospace, including as a fallback.
+- **Shape:** rectangles with 0 to 2px corners and a 1 to 2px bevel, light on the top left and dark on the bottom right. No pills, frosted glass, neon gradients or icon grids.
+- **Color:** UMass maroon `#881c1c`, aged cream `#f4ebd9`, and deep forest or charcoal.
+- **Words:** prompts are 2 to 5 words, such as `[E] Drink Beer`. Put a location or second hint on its own line. No promotional welcome text and no em dashes in anything players read.

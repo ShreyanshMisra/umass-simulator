@@ -111,10 +111,15 @@ export function createPvtaBusLoop(
   const busesMesh = new InstancedMesh(body, base, 2);
   const wheelMesh = new InstancedMesh(wheels, base, 8);
   const signs = new InstancedMesh(new PlaneGeometry(2, 0.34), signMaterial, 2);
-  const poles = new InstancedMesh(new BoxGeometry(0.075, 2.65, 0.075), stopMaterial, route.stops.length);
-  const markers = new InstancedMesh(new BoxGeometry(0.72, 0.42, 0.065), stopMaterial, route.stops.length);
+  // Pole and plate share one draw call. The pole takes its colour from the label's blue border.
+  const pole = new BoxGeometry(0.075, 2.65, 0.075).translate(0, 1.325, 0), plate = new BoxGeometry(0.72, 0.42, 0.065).translate(0, 2.48, 0);
+  const poleUv = pole.getAttribute('uv');
+  for (let i = 0; i < poleUv.count; i++) poleUv.setXY(i, 0.01, 0.01);
+  const stops = new InstancedMesh(mergeGeometries([pole, plate])!, stopMaterial, route.stops.length);
+  pole.dispose();
+  plate.dispose();
   for (const mesh of [busesMesh, wheelMesh, signs]) mesh.frustumCulled = false;
-  group.add(busesMesh, wheelMesh, signs, poles, markers);
+  group.add(busesMesh, wheelMesh, signs, stops);
 
   const pose = new Object3D(), detail = new Object3D(), matrix = new Matrix4();
   const curbVector = new Vector3();
@@ -132,13 +137,10 @@ export function createPvtaBusLoop(
     const { x, z, fx, fz } = route.positionAt(distance);
     const px = x - fz * 4.8 + fx * 4, pz = z + fx * 4.8 + fz * 4;
     const y = ground(px, pz);
-    detail.position.set(px, y + 1.325, pz);
+    detail.position.set(px, y, pz);
     detail.rotation.set(0, Math.atan2(fx, fz), 0);
     detail.updateMatrix();
-    poles.setMatrixAt(i, detail.matrix);
-    detail.position.y = y + 2.48;
-    detail.updateMatrix();
-    markers.setMatrixAt(i, detail.matrix);
+    stops.setMatrixAt(i, detail.matrix);
   });
 
   function findCurb(bus: typeof buses[number], player: ReturnType<typeof createController>) {
@@ -267,7 +269,7 @@ export function createPvtaBusLoop(
     },
     dispose() {
       clearRide();
-      for (const mesh of [busesMesh, wheelMesh, signs, poles, markers]) {
+      for (const mesh of [busesMesh, wheelMesh, signs, stops]) {
         mesh.geometry.dispose();
         mesh.dispose();
       }

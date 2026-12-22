@@ -97,6 +97,12 @@ export function entranceArrivals(zones: ZonesData) {
   return arrivals;
 }
 
+/** The paved approach to every entrance, as a line from the threshold outward. */
+export function entranceAprons(zones: ZonesData): [Point, Point][] {
+  return zones.landmarks.flatMap(anchor => (ENTRANCES[anchor.id] ?? []).map(([x, z, yaw]): [Point, Point] =>
+    [toWorld(anchor, [x, z]), toWorld(anchor, [x + 3 * Math.sin(yaw), z + 3 * Math.cos(yaw)])]));
+}
+
 export interface LandmarkSystem {
   group: Group;
   seats: { x: number; y: number; z: number; yaw: number; name: string }[];
@@ -229,7 +235,7 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
 
   function batchChunks() {
     if (disposed || !rawParts.length) return;
-    const chunkSize = 600;
+    const chunkSize = 800;
     const chunks = new Map<string, typeof rawParts>();
     for (const part of rawParts) {
       const key = `${Math.floor(part.x / chunkSize)},${Math.floor(part.z / chunkSize)}`;

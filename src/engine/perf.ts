@@ -22,7 +22,7 @@ export interface BenchResult {
 }
 
 /**
- * Lightweight `?perf=1` profiler + GPU-synced `window.__umassBench(n)` (roadmap Task 6.2).
+ * Lightweight `?perf=1` profiler + GPU-synced `window.__umassBench(n)`.
  * Inactive unless `?perf=1` is present in the URL query string.
  */
 export function createPerfMonitor(

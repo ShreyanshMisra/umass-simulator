@@ -24,6 +24,14 @@ export function createDestinations(zones: ZonesData) {
   for (const { id, name, x, z } of zones.landmarks) {
     if (!targets.has(id)) targets.set(id, { id, name, anchor: [x, z] });
   }
+  // Beside the kegs at the south end of McGuirk, facing Thad.
+  const stadium = zones.landmarks.find(({ id }) => id === 'mcguirk-stadium');
+  if (stadium) {
+    const c = Math.cos(stadium.rotY), s = Math.sin(stadium.rotY), at = (x: number, z: number): Point =>
+      [stadium.x + x * c + z * s, stadium.z - x * s + z * c];
+    const [ax, az] = at(8, 95), [tx, tz] = at(8, 90);
+    targets.set('mcguirk-tailgate', { id: 'mcguirk-tailgate', name: 'McGuirk Tailgate', anchor: [ax, az], returnHeading: Math.atan2(tx - ax, az - tz) });
+  }
   return {
     places,
     resolve(id: string) {

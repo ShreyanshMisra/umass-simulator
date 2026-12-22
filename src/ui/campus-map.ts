@@ -1,4 +1,5 @@
-import { PASSPORT_STAMPS, type Passport } from '../world/passport';
+import { PASSPORT_STAMPS, STAMP_PLACES, type Passport } from '../world/passport';
+import { DORMS, FIRST_CLASS, lastClass, type UCard } from '../world/ucard';
 import { renderPassportCard } from './passport-card';
 import { deliverPostcard } from './postcard-share';
 import type { Point, Polygon } from '../world/geodata';
@@ -48,12 +49,14 @@ export function createCampusMap(
   catalog: Destinations,
   discovered: ReadonlySet<string>,
   experiences: Passport,
+  ucard: UCard,
   onTravel?: (target: MapTravelTarget) => void,
   onInvite?: () => Promise<string>,
   onShareLink?: (nearestId: string) => { url: string; time: string },
   previous?: () => MapTravelTarget | undefined,
   connection?: () => string,
   reconnect?: () => void,
+  onGoHome?: () => void,
 ) {
   const dialog = document.createElement('dialog');
   dialog.className = 'campus-map';
@@ -61,7 +64,7 @@ export function createCampusMap(
   dialog.innerHTML = `<header><h2>Amherst field map</h2><div class="map-header-actions"><button type="button" data-about aria-haspopup="dialog">About</button><button type="button" data-invite>Invite Friend</button><button type="button" data-share title="Preview the selected or nearest place and time">Share Link</button><button type="button" data-close aria-label="Close map">Close ×</button></div></header>
     <nav aria-label="Map sheets"><button type="button" data-sheet="campus">UMass campus</button><button type="button" data-sheet="downtown">Downtown</button><button type="button" data-tab="passport">Passport</button></nav>
     <div class="map-share" hidden><span></span><button type="button">Copy link</button></div>
-    <section class="map-passport" hidden aria-label="Campus Passport"><div class="passport-heading"><h3></h3><button type="button" data-share-passport>[ Share Passport ]</button></div><div class="passport-stamps"></div></section>
+    <section class="map-passport" hidden aria-label="Campus Passport"><div class="passport-card"><strong>UCard</strong><select data-year aria-label="Class year"></select><select data-dorm aria-label="Where did you live?"></select><button type="button" data-home>Go</button><label data-start><input type="checkbox">Start here</label></div><div class="passport-heading"><h3></h3><button type="button" data-share-passport>[ Share Passport ]</button></div><div class="passport-stamps"></div></section>
     <div class="map-picker">
       <select aria-label="Fast travel destination"></select>
       <button type="button" data-go>Go</button>
@@ -349,13 +352,38 @@ export function createCampusMap(
   const share = passport.querySelector<HTMLButtonElement>('[data-share-passport]')!;
   let card: Blob | null = null;
   let cardVersion = '';
+  const year = passport.querySelector<HTMLSelectElement>('[data-year]')!;
+  const dorm = passport.querySelector<HTMLSelectElement>('[data-dorm]')!;
+  const home = passport.querySelector<HTMLButtonElement>('[data-home]')!;
+  const start = passport.querySelector<HTMLElement>('[data-start]')!, startBox = start.querySelector('input')!;
+  year.append(new Option('Class of…', ''));
+  for (let y = lastClass(); y >= FIRST_CLASS; y--) year.append(new Option(`Class of ${y}`, String(y)));
+  dorm.append(new Option('Where did you live?', ''));
+  for (const { area, halls } of DORMS) {
+    const group = document.createElement('optgroup');
+    group.label = area;
+    group.append(...halls.map(({ id, name }) => new Option(name, id)));
+    dorm.append(group);
+  }
+  function syncCard() {
+    year.value = String(ucard.year ?? '');
+    dorm.value = ucard.dorm?.id ?? '';
+    home.hidden = start.hidden = !ucard.dorm;
+    startBox.checked = ucard.startHere;
+  }
+  for (const field of [year, dorm]) field.onkeydown = event => { if (event.key !== 'Escape') event.stopPropagation(); };
+  year.onchange = () => { ucard.setYear(Number(year.value) || undefined); drawPassport(); };
+  dorm.onchange = () => { ucard.setDorm(dorm.value); drawPassport(); };
+  startBox.onchange = () => ucard.setStartHere(startBox.checked);
+  home.onclick = () => onGoHome?.();
   function drawPassport() {
+    syncCard();
     experiences.refresh();
-    const version = PASSPORT_STAMPS.map(([id]) => Number(experiences.has(id))).join('') + '/' + experiences.lectureBestMs;
+    const version = PASSPORT_STAMPS.map(([id]) => Number(experiences.has(id))).join('') + '/' + experiences.lectureBestMs + '/' + ucard.line;
     if (version !== cardVersion) {
       cardVersion = version;
       share.disabled = true;
-      renderPassportCard(experiences, png => {
+      renderPassportCard(experiences, ucard.line, png => {
         if (version !== cardVersion) return;
         card = png;
         share.disabled = !png;
@@ -364,11 +392,15 @@ export function createCampusMap(
     }
     passport.querySelector('h3')!.textContent = `${experiences.count} / ${PASSPORT_STAMPS.length} Stamps Earned`;
     passport.querySelector('.passport-stamps')!.replaceChildren(...PASSPORT_STAMPS.map(([id, title, hint]) => {
-      const stamp = document.createElement('div');
-      const earned = experiences.has(id);
+      const earned = experiences.has(id), spot = onTravel && STAMP_PLACES[id];
+      const stamp = document.createElement(spot ? 'button' : 'div');
       stamp.className = earned ? 'stamp got' : 'stamp';
+      if (spot) {
+        stamp.title = 'Go to ' + catalog.resolve(spot)!.name;
+        stamp.onclick = () => visit(spot);
+      }
       const badge = document.createElement('b');
-      badge.textContent = earned ? '✓ EARNED' : 'LOCKED';
+      badge.textContent = earned ? '✓ EARNED' : spot ? 'GO →' : 'ANYWHERE';
       const name = document.createElement('strong');
       name.textContent = title;
       stamp.append(badge, name);
@@ -430,6 +462,12 @@ export function createCampusMap(
       draw();
     }
   }
+  /** Straight to the Passport, or away from it if it is already showing. */
+  function togglePassport() {
+    if (dialog.open && !passport.hidden) return toggle();
+    if (!dialog.open) toggle();
+    showPassport(true);
+  }
   dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = toggle;
   const shareBtn = dialog.querySelector<HTMLButtonElement>('[data-share]')!;
   const preview = dialog.querySelector<HTMLElement>('.map-share')!;
@@ -453,6 +491,7 @@ export function createCampusMap(
   resize.observe(frame);
   return {
     toggle,
+    togglePassport,
     get open() { return dialog.open; },
     nearestPlaceId,
     place: catalog.resolve,

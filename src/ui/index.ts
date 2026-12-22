@@ -2,6 +2,7 @@ import type { QuarterbackCue } from '../player/quarterback';
 import type { RideType } from '../player/ride-preference';
 import { bindTouchButton } from '../player/touch-controls';
 import { saveQuality } from '../engine/quality';
+import { loadMuted, saveMuted } from '../engine/session';
 
 export interface TerrainUIActions {
   setMuted: (muted: boolean) => void;
@@ -109,22 +110,26 @@ export function mountTerrainUI(container: HTMLElement, actions: TerrainUIActions
   control('M', 'Map', 'Open campus map', actions.toggleMap);
   control('P', 'Snap', 'Save a PNG postcard snapshot [P]', actions.snapPostcard);
   control('R', '9:16', 'Toggle 9:16 recording frame', actions.toggleRecord);
-  const timeBtn = control('T', 'Golden', 'Cycle time of day (Golden, Sunset, Night)', () => {
+  const timeBtn = control('T', 'Golden', 'Cycle time of day (Golden, Sunset, Night, Amherst now)', () => {
     const label = actions.cycleTime();
     if (label) timeBtn.textContent = touch ? label : `[T] ${label}`;
   });
   const qualityBtn = control('Q', 'Auto', 'Open graphics settings. Press Q to cycle presets.', actions.openGraphics);
   qualityBtn.setAttribute('aria-label', 'Graphics settings');
-  let muted = false;
+  let muted = loadMuted();
   const audio = control('N', 'Audio', 'Mute sound', toggleMute);
   audio.setAttribute('aria-label', 'Game audio');
-  audio.setAttribute('aria-pressed', 'true');
   control('ESC', 'Menu', 'Open menu, controls & character select', actions.toggleMenu);
-  function toggleMute() {
-    muted = !muted;
-    actions.setMuted(muted);
+  function syncMute() {
     audio.setAttribute('aria-pressed', String(!muted));
     audio.title = muted ? 'Unmute sound' : 'Mute sound';
+  }
+  syncMute();
+  function toggleMute() {
+    muted = !muted;
+    saveMuted(muted);
+    actions.setMuted(muted);
+    syncMute();
     return muted;
   }
   window.addEventListener('keydown', event => {

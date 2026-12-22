@@ -1,12 +1,13 @@
 import { BoxGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial, type Scene } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { createController } from './controller';
+import { LECTURE_START } from './lecture-route';
 import { resolveStatsBaseUrl } from '../stats/config';
 import type { Point } from '../world/geodata';
 import { ringDistance } from '../world/terrain-sampler';
 import './time-trial.css';
 
-export const LECTURE_START = [-215, 480] as const;
+
 const FINISH = [140, -405] as const;
 const FINISH_MARGIN = 10; // Metres beyond the ISB footprint, matching landmark discovery.
 const LIMIT = 60_000;

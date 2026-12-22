@@ -236,9 +236,9 @@ test('Jinu and Sonny greet on approach and the bartender offers a choice', t => 
       const npc = npcs.npcs().find(candidate => candidate.id === id)!;
       assert.ok(npc, `${speaker} spawns at a standable entrance`);
       player.teleport(npc.x, npc.z, 0);
-      npcs.update(0.1, player.pos);
+      npcs.update(0.2, player.pos);
       const root = npcs.group.getObjectByName(speaker)!;
-      assert.ok(root.children[1]!.rotation.z > 1, `${speaker} waves before interaction`);
+      assert.ok(root.getObjectByName('rightArm')!.rotation.x > 2, `${speaker} waves before interaction`);
       const prompt = npcs.getPrompt(false);
       assert.equal(prompt?.action, `[E] Talk to ${speaker}`);
       prompt!.trigger();

@@ -3,7 +3,7 @@
 //   ASTCENC=/path/to/astcenc-avx2 npm run bake:ortho-ktx2
 //
 // The 2048² aerial costs about 22 MB of GPU memory as RGBA8 with mipmaps.
-// As ASTC 8x8 it stays compressed on the GPU: 1.4 MB with its mipmaps. The client uses it only
+// As ASTC 12x12 it stays compressed on the GPU: 0.6 MB with its mipmaps. The client uses it only
 // when WEBGL_compressed_texture_astc is available and keeps the WebP otherwise.
 //
 // Needs ARM's astcenc (Apache-2.0, not vendored):
@@ -16,10 +16,10 @@ import sharp from 'sharp';
 import { world, writeAtomic } from './files';
 
 const astcenc = process.env.ASTCENC ?? 'astcenc';
-// 8x8 blocks are 2 bits per texel. The photo is blended in at ORTHO_WEIGHT,
-// so this is visually identical on screen at half the size of 6x6.
-const blockW = 8, blockH = 8, blockArg = `${blockW}x${blockH}`;
-const vkFormat = 172; // VK_FORMAT_ASTC_8x8_SRGB_BLOCK. The aerial is sRGB, like the WebP upload.
+// 12x12 blocks are 0.9 bits per texel. The photo is only blended in at ORTHO_WEIGHT,
+// so the extra compression does not show on screen (34 dB before blending).
+const blockW = 12, blockH = 12, blockArg = `${blockW}x${blockH}`;
+const vkFormat = 184; // VK_FORMAT_ASTC_12x12_SRGB_BLOCK. The aerial is sRGB, like the WebP upload.
 
 const { data, info } = await sharp(join(world, 'ground_ortho.webp')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
 

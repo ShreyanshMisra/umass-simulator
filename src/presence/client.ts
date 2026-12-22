@@ -25,6 +25,8 @@ function sample(track: Track, now: number) {
   current.skate = Boolean(to.skate);
   if (to.snowRig) current.snowRig = to.snowRig;
   else delete current.snowRig;
+  if (to.parachuting) current.parachuting = true;
+  else delete current.parachuting;
   current.character = to.character;
   current.seated = to.seated;
   current.swim = Boolean(to.swim);

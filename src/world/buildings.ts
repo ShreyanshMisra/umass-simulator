@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patchHorizonFog } from '../engine/horizon-fog';
 import { emitStructure } from './open-structures';
 import type { LandmarkPhysics } from '../player/landmark-physics';
-import { buildingAtlas } from './building-atlas';
+import { ATLAS_ROWS, buildingAtlas } from './building-atlas';
 import type { BuildingFootprint, Point, RoofStyle } from './geodata';
 
 type Ground = (x:number,z:number)=>number;
@@ -27,25 +27,36 @@ interface RuntimeRule {
   stairTowerSlot?: boolean;
   stepCenterGym?: boolean;
   maxHeight?: number;
+  /** Tall slate roof with closely spaced dormers. */
+  steep?: boolean;
+  /** White lantern over the middle of the roof. */
+  cupola?: boolean;
+  /** Multiplies the wall texture, for painted siding. */
+  paint?: readonly [number, number, number];
 }
 
+/** Lifts the clapboard and stone tiles to painted white trim. */
+const WHITE = new Color(1.3, 1.4, 1.55);
+
 const RUNTIME_RULES: readonly [RegExp, RuntimeRule][] = [
-  [/^bartlett hall$/i, { wall: 0, roofStyle: 'flat', pitched: false, floors: 3, bayStep: 5.0, cornice: true }],
-  [/^morrill ii$/i, { wall: 0, roofStyle: 'flat', pitched: false, floors: 3, bayStep: 4.0, cornice: true }],
-  [/^morrill iv (north|south)$/i, { wall: 13, roofStyle: 'flat', pitched: false, bayStep: 3.6 }],
-  [/^engineering laboratory ii$/i, { wall: 13, roofStyle: 'flat', pitched: false, floors: 4, bayStep: 4.6 }],
+  [/^bartlett hall$/i, { wall: 16, roofStyle: 'flat', pitched: false, floors: 3, bayStep: 5.0, cornice: true }],
+  [/^morrill ii$/i, { wall: 16, roofStyle: 'flat', pitched: false, floors: 3, bayStep: 4.6, cornice: true }],
+  [/^morrill iv (north|south)$/i, { wall: 16, roofStyle: 'flat', pitched: false, bayStep: 4.8, cornice: true }],
+  [/^engineering laboratory ii$/i, { wall: 16, roofStyle: 'flat', pitched: false, floors: 4, bayStep: 5.2, cornice: true }],
   [/^studio arts building$/i, { wall: 0, roofStyle: 'flat', pitched: false, floors: 2, groundPlinth: false, cornice: true, bayStep: 3.4 }],
   [/^marston hall$/i, { wall: 0, roofStyle: 'flat', pitched: false, floors: 3, beltBand: true, cornice: true }],
   [/^goessmann laboratory$/i, { wall: 10, roofStyle: 'flat', pitched: false, floors: 4, bayStep: 3.6, cornice: true }],
   [/^machmer hall$/i, { wall: 10, roofStyle: 'flat', pitched: false, lowerBrickBand: true, cornice: true }],
-  [/^university health services$/i, { wall: 13, roofStyle: 'flat', pitched: false, floors: 1, steppedUpper: true, groundColonnade: true, bayStep: 4.2 }],
+  [/^university health services$/i, { wall: 16, roofStyle: 'flat', pitched: false, floors: 1, steppedUpper: true, cornice: true, bayStep: 4.8 }],
   [/^butterfield hall$/i, { wall: 0, roofStyle: 'pitched_slate', pitched: true, gambrel: true, dormers: true, chimneys: true }],
-  [/^chadbourne hall$/i, { wall: 0, roofStyle: 'pitched_slate', pitched: true, dormers: true }],
+  [/^(baker|chadbourne|greenough) hall$/i, { wall: 0, roofStyle: 'pitched_slate', pitched: true, dormers: true, chimneys: true }],
+  [/^van meter hall$/i, { wall: 0, roofStyle: 'pitched_slate', pitched: true, dormers: true, cupola: true }],
   [/^knowlton hall$/i, { wall: 0, roofStyle: 'pitched_slate', pitched: true, dormers: true }],
-  [/^lewis hall$/i, { wall: 0, roofStyle: 'pitched_slate', pitched: true, dormers: true }],
-  [/^(wheeler|gorman) hall$/i, { wall: 0, roofStyle: 'pitched_slate', pitched: true, floors: 4 }],
-  [/^north [a-d]$/i, { wall: 8, roofStyle: 'pitched_slate', pitched: true, dormers: true, bayStep: 3.8 }],
-  [/^furcolo hall$/i, { wall: 4, roofStyle: 'pitched_slate', pitched: true, dormers: true, chimneys: true, bayStep: 4.0 }],
+  [/^lewis hall$/i, { wall: 0, roofStyle: 'pitched_slate', pitched: true, dormers: true, cupola: true }],
+  [/^wheeler hall$/i, { wall: 0, roofStyle: 'flat', pitched: false, floors: 4, beltBand: true, cornice: true }],
+  [/^gorman hall$/i, { wall: 17, roofStyle: 'flat', pitched: false, floors: 4, cornice: true, bayStep: 4.2 }],
+  [/^north [a-d]$/i, { wall: 0, roofStyle: 'pitched_slate', pitched: true, dormers: true, steep: true, bayStep: 3.8 }],
+  [/^furcolo hall$/i, { wall: 4, roofStyle: 'pitched_slate', pitched: true, chimneys: true, floors: 2, bayStep: 4.0, paint: [1.16, 1.26, 1.42] }],
   [/^totman gym$/i, { wall: 0, roofStyle: 'flat', pitched: false, floors: 2, maxHeight: 8.6, groundColonnade: true, stepCenterGym: true, cornice: true, bayStep: 4.0 }],
   [/^thoreau hall$/i, { wall: 13, roofStyle: 'flat', pitched: false, groundColonnade: true, stairTowerSlot: true, cornice: true, bayStep: 3.3 }],
 ];
@@ -169,6 +180,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
   const clearance = b.structure ? emitStructure(b,base,high,ground,vertex,glass) : undefined;
   if (b.structure && b.structure.kind !== 'passage') return finish();
   const rule = resolveRule(b);
+  if (rule.paint) tint.setRGB(...rule.paint);
   const area=Math.abs(ShapeUtils.area(outer));
   const dorm=['central_ohill_dorm','northeast_brick','southwest_lowrise'].includes(b.archetype);
   const small=/^(shed|garage|garages|outbuilding|hut)$/.test(b.use??'') || (area<52 && b.use==='yes');
@@ -208,7 +220,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
       let maxD = 0;
       for (const tri of wingTris) for (const pt of tri) maxD = Math.max(maxD, minDistToRings(pt.x, pt.y, rings));
       wingHalf = Math.min(8.5, Math.max(4.0, maxD * 0.95));
-      rise = Math.min(wingHalf * 0.58, b.height * 0.34, 4.8);
+      rise = rule.steep ? Math.min(wingHalf * 0.95, 6.4) : Math.min(wingHalf * 0.58, b.height * 0.34, 4.8);
       eave = roof - rise;
     } else {
       rise = rule.gambrel ? Math.min(half * 0.55, b.height * 0.35, 5.2) : Math.min(half * 0.5, b.height * 0.32, 5);
@@ -230,7 +242,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
     return roof - rise * d;
   };
 
-  function addBox(cx:number, cz:number, halfA:number, halfW:number, y0:number, y1:number, sideRow:number, topRow:number, shade=1) {
+  function addBox(cx:number, cz:number, halfA:number, halfW:number, y0:number, y1:number, sideRow:number, topRow:number, shade=1, color=tint) {
     const corners = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{
       const a = cx + u! * halfA, w = cz + v! * halfW;
       return new Vector2(axisX * a - axisZ * w, axisZ * a + axisX * w);
@@ -241,7 +253,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
       const uSpan = Math.max(1, Math.round(len / 3));
       const vSpan = Math.max(1, Math.round((y1 - y0) / 3.25));
       for(const [pt,y,u,v] of [[p,y0,0,0],[p,y1,0,vSpan],[q,y1,uSpan,vSpan],[p,y0,0,0],[q,y1,uSpan,vSpan],[q,y0,uSpan,0]] as const)
-        vertex(pt,y,u,v,sideRow,shade);
+        vertex(pt,y,u,v,sideRow,shade,color);
     }
     for(const i of [0,2,1,0,3,2]) vertex(corners[i]!,y1,0.5,0.5,topRow,shade);
   }
@@ -260,7 +272,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
       if (!fits) continue;
       // The uphill edge at UHS sits above the nominal first story.
       eave = Math.max(floor + 4.6, high + 2.8);
-      addBox(stepA, ridge, halfA, halfW, eave - 0.2, eave + 4, 13, 6);
+      addBox(stepA, ridge, halfA, halfW, eave - 0.2, eave + 4, wall, 6);
       addBox(stepA, ridge, halfA + 0.05, halfW + 0.05, eave + 4, eave + 4.4, 7, 6);
       break;
     }
@@ -350,6 +362,24 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
     }
   }
 
+  if (pitched && rule.cupola) {
+    // On the highest part of the roof near the middle, well inside the walls.
+    let best: Vector2 | undefined, score = -Infinity;
+    for (let i = -6; i <= 6; i++) for (let j = -4; j <= 4; j++) {
+      const along = (i / 6) * span * 0.3, across = (j / 4) * half * 0.8;
+      const a = midAlong + along, w = ridge + across, pt = new Vector2(axisX * a - axisZ * w, axisZ * a + axisX * w);
+      const inset = minDistToRings(pt.x, pt.y, rings);
+      if (inset < 2.4 || !pointInRings(pt.x, pt.y, rings)) continue;
+      const value = roofY(pt) * 6 - Math.hypot(along, across);
+      if (value > score) [best, score] = [pt, value];
+    }
+    if (best) {
+      const ca = axisX * best.x + axisZ * best.y, cw = widthCoord(best), y = roofY(best);
+      for (const [size, lo, hi, side] of [[1.7, -0.8, 1.3, 7], [1.2, 1.3, 3.7, 4], [1.45, 3.7, 4.0, 7], [0.85, 4.0, 4.8, 15], [0.4, 4.8, 5.6, 15], [0.07, 5.6, 7.2, 7]] as const)
+        addBox(ca, cw, size, size, y + lo, y + hi, side, side === 7 ? 7 : 15, 1, WHITE);
+    }
+  }
+
   if (pitched && rule.dormers) {
     if (!useMultiWingRoof && span > 20) {
       const count = Math.min(5, Math.max(2, Math.floor(span / 11)));
@@ -360,7 +390,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
           const pt = new Vector2(axisX * ca - axisZ * cw, axisZ * ca + axisX * cw);
           if (pointInRings(pt.x, pt.y, rings)) {
             const baseY = roofY(pt) - 0.3;
-            addBox(ca, cw, 1.0, 1.05, baseY, baseY + 1.6, wall, roofRow);
+            addBox(ca, cw, 0.95, 1.05, baseY, baseY + 1.75, 4, roofRow, 1, WHITE);
           }
         }
       }
@@ -372,7 +402,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
         if (len < 16) continue;
         const edx = (q.x - p.x) / len, edz = (q.y - p.y) / len;
         const inX = -edz, inZ = edx; // outer is positive area -> inward normal
-        const count = Math.min(4, Math.floor(len / 12));
+        const count = rule.steep ? Math.floor(len / 7.6) : Math.min(4, Math.floor(len / 12));
         for (let k = 0; k < count; k++) {
           const t = (k + 0.5) / count;
           const mx = p.x + edx * len * t + inX * 2.2;
@@ -382,7 +412,7 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
           const ca = axisX * mx + axisZ * mz;
           const cw = widthCoord(pt);
           const baseY = roofY(pt) - 0.3;
-          addBox(ca, cw, 1.0, 1.0, baseY, baseY + 1.65, wall, roofRow);
+          addBox(ca, cw, 0.95, 0.95, baseY, baseY + (rule.steep ? 2.3 : 1.75), 4, roofRow, 1, WHITE);
         }
       }
     }
@@ -495,8 +525,8 @@ export function buildingGeometry(b: BuildingFootprint, ground: Ground, glass?: n
         band(firstTop, b0, 13, 1);
         band(b0, b1, 7, 1);
         band(b1, wallTop, wall, Math.max(1, floors - 1));
-      } else if ((isSylvan && bays >= 4 && edgeLen < 22) || (rule.stairTowerSlot && bays >= 5 && edgeLen >= 16)) {
-        // Vertical plain concrete stair-tower slot (Sylvan end walls or Thoreau Hall facade core)
+      } else if (rule.stairTowerSlot && bays >= 5 && edgeLen >= 16) {
+        // Vertical plain concrete stair-tower slot (Thoreau Hall facade core)
         const midBay = Math.floor(bays / 2);
         const uFloors = Math.max(1, floors);
         for (let k = 0; k < bays; k++) {
@@ -527,24 +557,25 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
     shader.vertexShader='attribute float atlasRow; varying float vAtlasRow;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vAtlasRow=atlasRow;');
     shader.fragmentShader='varying float vAtlasRow;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',
-        'vec2 tileUV=vec2(vMapUv.x,(15.0-vAtlasRow+mix(0.00390625,0.99609375,fract(vMapUv.y)))/16.0); diffuseColor*=textureGrad(map,tileUV,dFdx(vMapUv)*vec2(1.,0.0625),dFdy(vMapUv)*vec2(1.,0.0625));')
+        'vec2 tileUV=vec2(vMapUv.x,(LAST_ROW-vAtlasRow+mix(0.00390625,0.99609375,fract(vMapUv.y)))/ROW_COUNT); diffuseColor*=textureGrad(map,tileUV,dFdx(vMapUv)/vec2(1.,ROW_COUNT),dFdy(vMapUv)/vec2(1.,ROW_COUNT));'
+          .replaceAll('LAST_ROW',(ATLAS_ROWS-1).toFixed(1)).replaceAll('ROW_COUNT',ATLAS_ROWS.toFixed(1)))
       .replace('#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         float rowId = floor(vAtlasRow + 0.5);
-        bool hasWindows = (rowId < 4.5) || (rowId > 7.5 && rowId < 13.5);
+        bool hasWindows = (rowId < 4.5) || (rowId > 7.5 && rowId < 13.5) || rowId > 15.5;
         vec2 cell = floor(vMapUv);
         vec2 f = fract(vMapUv);
         float wx = rowId < 0.5 ? 0.28 : rowId < 1.5 ? 0.195 : rowId < 2.5 ? 0.156 : rowId < 3.5 ? 0.109 :
-          rowId < 4.5 ? 0.297 : rowId < 8.5 ? 0.141 : rowId < 9.5 ? 0.188 : rowId < 10.5 ? 0.172 :
-          rowId < 11.5 ? 0.039 : rowId < 12.5 ? 0.266 : 0.180;
+          rowId < 4.5 ? 0.297 : rowId < 8.5 ? 0.141 : rowId < 9.5 ? 0.352 : rowId < 10.5 ? 0.172 :
+          rowId < 11.5 ? 0.039 : rowId < 12.5 ? 0.266 : rowId < 13.5 ? 0.180 : rowId < 16.5 ? 0.156 : 0.234;
         float wy0 = rowId < 0.5 ? 0.25 : rowId < 1.5 ? 0.242 : rowId < 2.5 ? 0.21 : rowId < 3.5 ? 0.078 :
-          rowId < 4.5 ? 0.234 : rowId < 8.5 ? 0.156 : rowId < 9.5 ? 0.281 : rowId < 10.5 ? 0.172 :
-          rowId < 11.5 ? 0.109 : rowId < 12.5 ? 0.141 : 0.273;
+          rowId < 4.5 ? 0.234 : rowId < 8.5 ? 0.156 : rowId < 9.5 ? 0.344 : rowId < 10.5 ? 0.172 :
+          rowId < 11.5 ? 0.109 : rowId < 12.5 ? 0.141 : rowId < 13.5 ? 0.273 : rowId < 16.5 ? 0.391 : 0.344;
         float wy1 = rowId < 0.5 ? 0.805 : rowId < 1.5 ? 0.805 : rowId < 2.5 ? 0.78 : rowId < 3.5 ? 0.766 :
-          rowId < 4.5 ? 0.781 : rowId < 8.5 ? 0.859 : rowId < 9.5 ? 0.813 : rowId < 10.5 ? 0.844 :
-          rowId < 11.5 ? 0.891 : rowId < 12.5 ? 0.859 : 0.805;
+          rowId < 4.5 ? 0.781 : rowId < 8.5 ? 0.859 : rowId < 9.5 ? 0.703 : rowId < 10.5 ? 0.844 :
+          rowId < 11.5 ? 0.891 : rowId < 12.5 ? 0.859 : rowId < 13.5 ? 0.805 : rowId < 16.5 ? 0.734 : 0.750;
         float inGlass = hasWindows ? step(wx, f.x) * step(f.x, 1.0 - wx) * step(wy0, f.y) * step(f.y, wy1) : 0.0;
-        float pierGap = (rowId > 0.5 && rowId < 1.5) ? 0.117 : (rowId > 8.5 && rowId < 9.5) || (rowId > 12.5) ? 0.125 :
+        float pierGap = (rowId > 0.5 && rowId < 1.5) ? 0.117 : (rowId > 12.5 && rowId < 13.5) ? 0.125 :
           (rowId > 9.5 && rowId < 10.5) ? 0.062 : (rowId > 2.5 && rowId < 3.5) ? 0.047 : 0.020;
         float glassMask = inGlass * step(pierGap, abs(f.x - 0.5));
         vec3 pbrN = normalize(vec3(dot(normal, viewMatrix[0].xyz), dot(normal, viewMatrix[1].xyz), dot(normal, viewMatrix[2].xyz)));
@@ -574,8 +605,8 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
   const chunks=new Map<string,BufferGeometry[]>();
   const originX=Math.min(...buildings.map(b=>b.polygon[0]![0]![0]));
   const originZ=Math.min(...buildings.map(b=>b.polygon[0]![0]![1]));
-  // Group the expanded west strip into the existing aerial-view draw budget.
-  const chunkSize=300;
+  // Large enough that a long view stays inside the draw-call budget, small enough to skip what is behind you.
+  const chunkSize=640;
   for(const b of buildings){
     const [x,z]=b.polygon[0]![0]! as Point;
     const key=Math.floor((x-originX)/chunkSize)+','+Math.floor((z-originZ)/chunkSize);

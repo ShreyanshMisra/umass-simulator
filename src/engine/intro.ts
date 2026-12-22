@@ -1,5 +1,5 @@
 /**
- * Cinematic attract loop and the entry move into play (roadmap Task 5.1).
+ * Cinematic attract loop and the entry move into play.
  *
  * Four slow shots, each with its own camera and look-at endpoints. Heights are
  * metres above the terrain so the shots survive a terrain rebake. Shots

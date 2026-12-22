@@ -15,6 +15,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AudioSystem } from '../audio';
+import { patchHorizonFog } from '../engine/horizon-fog';
 import type { DrunkOverlay } from '../ui/drunk-overlay';
 import type { LandmarkAnchor } from '../world/geodata';
 import type { V3 } from '../world/landmarks/kit';
@@ -156,7 +157,7 @@ export function createBarInteractions(
   const state = player.state;
   const spots: Spot[] = [];
   const maxCoolers = CAMPUS_COOLERS.length + Object.keys(BARS).length + Number(Boolean(tailgateCooler));
-  const coolers = new InstancedMesh(createCoolerGeometry(), new MeshLambertMaterial({ vertexColors: true }), maxCoolers);
+  const coolers = new InstancedMesh(createCoolerGeometry(), patchHorizonFog(new MeshLambertMaterial({ vertexColors: true })), maxCoolers);
   coolers.name = 'Beer coolers';
   coolers.castShadow = coolers.receiveShadow = true;
   coolers.frustumCulled = false;

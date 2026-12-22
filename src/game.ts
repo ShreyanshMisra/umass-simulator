@@ -57,6 +57,7 @@ export function bootGame(container: HTMLElement): () => void {
         isMuted: ui.isMuted,
       });
       ui.setQualityLabel(engine.qualityLabel());
+      engine.soundscape.setMuted(ui.isMuted());
       ui.setProgress(0.06, 'Downloading UMass terrain...');
       phase = 'download';
       const data = await loadTerrainData(controller.signal, (frac, label) => {
@@ -133,7 +134,6 @@ export function bootGame(container: HTMLElement): () => void {
         setCharacter: active.setCharacter,
         setTimeOfDay: (tod: Parameters<typeof active.setTimeOfDay>[0]) => {
           active.setTimeOfDay(tod);
-          ui.setTimeLabel(tod === 'golden' ? 'Golden' : tod === 'sunset' ? 'Sunset' : 'Night');
         },
         markers: () => active.landmarkMarkers(),
         playerState: () => active.playerState(),

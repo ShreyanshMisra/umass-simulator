@@ -2,6 +2,8 @@ import { RepeatWrapping, SRGBColorSpace, Texture, TextureLoader } from 'three';
 import lawnColor from './foliage/lawn-color.webp';
 import lawnNormal from './foliage/lawn-normal.webp';
 import lawnLitter from './foliage/leaf-litter.webp';
+import { worldFiles } from 'virtual:world-files';
+import { HEIGHT_FORMAT, unpackHeights } from './height-codec';
 import { ktx2Texture } from './ktx2';
 import type { LawnMaps } from './terrain-palette';
 import type { BuildingFootprint, HeightmapMetadata, RoadsPathsData, ZonesData } from './geodata';
@@ -25,7 +27,7 @@ export interface TerrainData {
 export type LoadProgress = (fraction: number, label: string) => void;
 
 const FILE_WEIGHTS: Record<string, number> = {
-  'heightmap.bin': 1_050_000,
+  'heightmap.bin': 525_000,
   'roads-paths.json': 495_000,
   'buildings.json': 407_000,
   'tree-canopy.json': 107_000,
@@ -35,11 +37,13 @@ const FILE_WEIGHTS: Record<string, number> = {
   'surroundings.json': 500,
 };
 
+/** Where a baked world file is served: a content-hashed asset in builds, the raw file in development. */
+const worldUrl = (file: string) => new URL(import.meta.env.BASE_URL + (worldFiles[file] ?? 'world/' + file), document.baseURI);
+
 export async function loadTerrainData(
   signal: AbortSignal,
   onProgress?: LoadProgress,
 ): Promise<TerrainData> {
-  const base = new URL(import.meta.env.BASE_URL + 'world/', document.baseURI);
   const loaded = new Map<string, number>();
   const totals = new Map<string, number>(Object.entries(FILE_WEIGHTS));
 
@@ -56,7 +60,7 @@ export async function loadTerrainData(
   }
 
   async function fetchOnce(file: string): Promise<Response> {
-    const response = await fetch(new URL(file, base), { signal });
+    const response = await fetch(worldUrl(file), { signal });
     if (!response.ok) throw new Error(`Failed to load ${file} (${response.status}).`);
     return response;
   }
@@ -122,9 +126,11 @@ export async function loadTerrainData(
       assetBuffer(name + '.bin', label),
     ]);
     const { width, height, stepX, stepZ, xMin, zMin } = metadata;
-    if (metadata.format !== 'float32-le-north-to-south' || !Number.isInteger(width) || !Number.isInteger(height) ||
+    const packed = metadata.format === HEIGHT_FORMAT;
+    if ((!packed && metadata.format !== 'float32-le-north-to-south') || !Number.isInteger(width) || !Number.isInteger(height) ||
         width < 2 || height < 2 || !(stepX > 0 && stepZ > 0) || ![xMin, zMin, stepX, stepZ].every(Number.isFinite) ||
-        bytes.byteLength !== width * height * 4) throw new Error(`Invalid ${name} dimensions or format.`);
+        bytes.byteLength !== width * height * (packed ? 2 : 4)) throw new Error(`Invalid ${name} dimensions or format.`);
+    if (packed) return { samples: unpackHeights(new Uint8Array(bytes), width), metadata };
     const view = new DataView(bytes);
     const samples = new Float32Array(width * height);
     for (let i = 0; i < samples.length; i++) {
@@ -136,7 +142,7 @@ export async function loadTerrainData(
   }
 
   async function loadCanopy(): Promise<CanopyTree[]> {
-    const response = await fetch(new URL('tree-canopy.json', base), { signal });
+    const response = await fetch(worldUrl('tree-canopy.json'), { signal });
     if (response.status === 404) {
       loaded.set('tree-canopy.json', FILE_WEIGHTS['tree-canopy.json']!);
       report('Loading canopy...');
@@ -167,13 +173,13 @@ export async function loadTerrainData(
 
 /**
  * The baked MassGIS aerial for the ground shader, or undefined when it is not present.
- * With `astc`, the GPU-compressed KTX2 is tried first (about 1.4 MB of GPU memory instead
+ * With `astc`, the GPU-compressed KTX2 is tried first (about 0.6 MB of GPU memory instead
  * of 22 MB) and the WebP is the fallback.
  */
 export async function loadGroundOrtho(signal: AbortSignal, anisotropy = 4, astc = false): Promise<Texture | undefined> {
   if (astc) {
     try {
-      const response = await fetch(new URL(import.meta.env.BASE_URL + 'world/ground_ortho.ktx2', document.baseURI), { signal });
+      const response = await fetch(worldUrl('ground_ortho.ktx2'), { signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return ktx2Texture(await response.arrayBuffer(), anisotropy);
     } catch (error) {
@@ -181,9 +187,8 @@ export async function loadGroundOrtho(signal: AbortSignal, anisotropy = 4, astc 
       console.warn('Compressed ground aerial unavailable; using the WebP.', error);
     }
   }
-  const url = new URL(import.meta.env.BASE_URL + 'world/ground_ortho.webp', document.baseURI);
   try {
-    const response = await fetch(url, { signal });
+    const response = await fetch(worldUrl('ground_ortho.webp'), { signal });
     if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return undefined;
     const blob = await response.blob();
     let texture: Texture;

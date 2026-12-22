@@ -269,7 +269,7 @@ body.stats-mode { display: block; }
 }
 .stats-board dd {
   margin: 4px 0 0;
-  font: bold 20px 'Courier New', monospace;
+  font: bold 20px Verdana, Tahoma, sans-serif;
   color: #ffd583;
   overflow-wrap: anywhere;
 }
@@ -281,7 +281,7 @@ body.stats-mode { display: block; }
   flex-wrap: wrap;
 }
 .stats-activity output, .stats-ranks b {
-  font: bold 12px 'Courier New', monospace;
+  font: bold 12px Verdana, Tahoma, sans-serif;
   color: #ffd583;
 }
 .stats-bars {
@@ -311,7 +311,7 @@ body.stats-mode { display: block; }
   position: absolute;
   left: 0;
   top: 100%;
-  font: 11px/20px monospace;
+  font: 11px/20px Tahoma, Verdana, sans-serif;
 }
 .stats-ranks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .stats-ranks h2 { margin-bottom: 0; color: #f4ebd9; }

@@ -32,7 +32,7 @@ test('Bartlett facade ends before the cornice', () => {
   const g = buildingGeometry(b, () => 0);
   const p = g.getAttribute('position'), rows = g.getAttribute('atlasRow');
   const brick = [];
-  for (let i = 0; i < p.count; i++) if (rows.getX(i) === 0) brick.push(p.getY(i));
+  for (let i = 0; i < p.count; i++) if (rows.getX(i) === 16) brick.push(p.getY(i));
   assert.ok(Math.abs(Math.max(...brick) - (b.height - 0.45)) < 0.001);
   assert.ok(edgeHeights(b).has(b.height));
   g.dispose();

@@ -290,7 +290,7 @@ body:has(dialog[open]) .touch-stick { display: none; }
   border-color: #c9b593 #2b0b0b #2b0b0b #c9b593;
 }
 
-/* Beer and drunk loop (Task 4.3) */
+/* Beer and drunk loop */
 .drunk-vignette, .blackout {
   position: absolute;
   inset: 0;
@@ -388,7 +388,7 @@ body:has(dialog[open]) .touch-stick { display: none; }
 .npc-dialogue strong { color: #ffde6b; font-size: 11px; letter-spacing: 0.4px; }
 body.recording .npc-dialogue { display: none; }
 
-/* 9:16 recording mode (Task 6.1) */
+/* 9:16 recording mode */
 body.recording #app {
   width: min(100vw, calc(100dvh * 9 / 16));
   height: min(100dvh, calc(100vw * 16 / 9));
@@ -429,7 +429,7 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
   .rec-hint { animation: none; }
 }
 
-/* ?perf=1 diagnostics overlay (Task 6.2) */
+/* ?perf=1 diagnostics overlay */
 .perf-hud {
   position: absolute;
   top: 8px;
@@ -446,7 +446,7 @@ button.rec-hint { pointer-events: auto; animation: none; min-height: 44px; botto
 }
 .perf-hud[hidden] { display: none; }
 
-/* WebGL context loss fallback (Task 6.2 / checklist) */
+/* WebGL context loss fallback */
 .context-lost {
   position: absolute;
   inset: 0;

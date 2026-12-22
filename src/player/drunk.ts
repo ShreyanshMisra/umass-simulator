@@ -1,5 +1,5 @@
 /**
- * Drunk curve (roadmap Task 4.3). Pure functions, no DOM or Three.js, so the
+ * Drunk curve. Pure functions, no DOM or Three.js, so the
  * thresholds can be unit tested. `level` is a percentage from 0 to 100.
  */
 

@@ -1,6 +1,6 @@
 # Contributing to UMass Simulator
 
-Thanks for helping build the campus. The easiest way in is a landmark: pick a building, make it recognizable, open a PR. Read [AGENT_CONSTITUTION.md](AGENT_CONSTITUTION.md) first. It is short and it is the source of truth for the rules below.
+Thanks for helping build the campus. The easiest way in is a landmark: pick a building, make it recognizable, open a PR. Read [AGENT_CONSTITUTION.md](AGENT_CONSTITUTION.md) first. It is short and it is the source of truth for how the game looks and feels.
 
 ## Setup
 
@@ -38,24 +38,16 @@ CI checks the landmark geometry. Run `npm run build` followed by `npm run check:
 | Triangles per landmark | under 4,000 (McGuirk 5,500, Garber 3,500, Rail Jam 7,000) |
 | Draw calls per landmark | at most 2 (all landmarks share one atlas pair) |
 | Draw calls in a play view | under 100 in play, under 115 for each fixed debug view |
-| Pixel ratio | capped, never raise it |
+| Pixel ratio | capped at 1.5 |
 | Repeated props | `InstancedMesh` |
 | Static background buildings | merged by material and chunk |
 | Geospatial data | baked offline into `public/world/`. **No** runtime OSM, Overpass, Mapbox, or elevation calls. |
 
 Mobile is about 70% of traffic, so test on a phone-sized viewport and keep an eye on download size.
 
-## UI rules (2000s indie web game)
+## UI rules
 
-The world looks modern and warm. The UI looks like a beloved niche 2003 to 2008 web game.
-
-- Tahoma or Verdana at 11 to 13px for HUD text, and Georgia Bold for titles. No Inter, Geist, or any monospace font.
-- Rectangular controls with 0 to 2px corners and a 1 to 2px bevel (light top-left, dark bottom-right). No pill shapes, frosted glass, neon gradients, or icon grids.
-- UMass maroon `#881c1c`, aged cream `#f4ebd9`, and deep forest or charcoal.
-- Prompts are 2 to 5 words: `[E] Drink Beer`, `[B] Ride Bike`. No em dashes in player-facing text.
-- Keep 90% or more of the screen as pure world. At most 2 to 3 tiny HUD elements during play.
-- **No chat, no nametags, no tutorials, no shops, no quest logs, and no new settings modals.** This is a peaceful fall walk, not an RPG.
-- Touch devices get big targets (44px), respect `env(safe-area-inset-*)`, and keep the bottom-left clear for the thumbstick.
+The look, the wording and what we leave out are in [AGENT_CONSTITUTION.md](AGENT_CONSTITUTION.md). The short version: a 2000s web game with beveled maroon and cream boxes, and almost nothing on screen during play.
 
 ## Before you open a PR
 

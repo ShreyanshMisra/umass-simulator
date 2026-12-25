@@ -44,7 +44,7 @@ export function createBasketball(
   const deck = basketballDeck((x, z) => ground(...toWorld(anchor, [x, z])));
   const rimY = deck + RIM_HEIGHT;
   const rack = toWorld(anchor, [...BASKETBALL_RACK]);
-  const mesh = new InstancedMesh(createBallGeometry(), patchHorizonFog(new MeshLambertMaterial({ vertexColors: true })), POOL_SIZE + RACK_BALLS);
+  const mesh = new InstancedMesh(createBallGeometry(), patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.72 }), POOL_SIZE + RACK_BALLS);
   mesh.name = 'Southwest basketballs';
   mesh.position.set(anchor.x, 0, anchor.z);
   mesh.rotation.y = anchor.rotY;

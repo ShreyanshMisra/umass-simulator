@@ -354,7 +354,7 @@ export function createPerson(look: Look, material: Material) {
   mesh.updateMatrixWorld(true);
   mesh.bind(new Skeleton(JOINTS.map(name => bones[name])));
   mesh.boundingSphere = new Sphere(new Vector3(0, 0.95, 0), 1.5);
-  mesh.castShadow = mesh.receiveShadow = false;
+  mesh.receiveShadow = true;
   // World code points people along +Z; the figure itself faces -Z like the player avatar.
   mesh.rotation.y = Math.PI;
   const root = new Group();

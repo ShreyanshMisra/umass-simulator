@@ -94,13 +94,13 @@ export function createStudents(
         transformed.y += abs(sin(stride.x)) * 0.022 * stride.y;`);
   };
   material.customProgramCacheKey = () => 'students';
-  patchHorizonFog(material);
+  patchHorizonFog(material, { rough: 0.84 });
   const mesh = new InstancedMesh(geometry, material, MAX_STUDENTS);
   mesh.name = 'Students between classes';
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   mesh.count = 0;
   mesh.frustumCulled = false;
-  mesh.castShadow = mesh.receiveShadow = false;
+  mesh.receiveShadow = true;
 
   interface Walker {
     from: number; to: number; along: number; pace: number; x: number; z: number; heading: number; height: number;

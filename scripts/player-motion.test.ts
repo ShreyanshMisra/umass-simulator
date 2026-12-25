@@ -70,7 +70,7 @@ test('walking, jogging, double-tap sprinting, cycling cruise/sprint, hops, braki
         const fwdDot = player.state.velocity.x * Math.sin(player.state.heading)
           - player.state.velocity.z * Math.cos(player.state.heading);
         assert.ok(fwdDot < -0.5, 'reverse velocity points backward');
-        for (const child of player.model.children) assert.equal(child.receiveShadow, false);
+        assert.ok(player.model.children.some(child => child.receiveShadow), 'buildings and trees shade the player');
         key('keyup', 'KeyS');
         key('keydown', 'KeyV');
         player.update(1 / 60);

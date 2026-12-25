@@ -174,7 +174,7 @@ export function createNpcSystem(
 ) {
   const group = new Group();
   group.name = 'Campus NPCs';
-  const material = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
+  const material = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.8 });
   const lobsterTableGeo = createTableGeometry('lobster');
   const pizzaTableGeo = createTableGeometry('pizza');
   const npcs: NpcInstance[] = [];
@@ -273,7 +273,7 @@ export function createNpcSystem(
     root.rotation.y = spot.yaw;
 
     const tableMesh = new Mesh(kind === 'lobster' ? lobsterTableGeo : pizzaTableGeo, material);
-    tableMesh.castShadow = tableMesh.receiveShadow = false;
+    tableMesh.receiveShadow = true;
     const vendor = addPerson(kind === 'lobster' ? anchor.id as LookId : 'pizza');
     vendor.root.position.set(0, 0, -0.78);
     root.add(tableMesh, vendor.root);

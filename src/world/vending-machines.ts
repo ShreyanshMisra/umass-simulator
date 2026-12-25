@@ -58,7 +58,7 @@ export function createVendingMachines(player: ReturnType<typeof createController
   const root = new Group();
   root.name = 'Mystery vending machines';
   const cabinet = createCabinet(), question = createQuestion();
-  const bodyMaterial = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
+  const bodyMaterial = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.32 });
   const signMaterial = patchHorizonFog(new MeshBasicMaterial({ color: '#c1eaba' }));
   const machines = new InstancedMesh(cabinet, bodyMaterial, SITES.length), signs = new InstancedMesh(question, signMaterial, SITES.length);
   const machine = new Object3D();

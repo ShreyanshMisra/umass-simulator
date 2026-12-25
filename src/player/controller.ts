@@ -117,6 +117,7 @@ export function createController(
     trail = createPlayerTrail(),
     mcguirkRing = zones.athleticFields?.mcguirk?.[0],
     pos = new Vector3();
+  avatar.carried.value = 1;
   // Spawn on clear ground south of the pond, facing Old Chapel.
   let placed = false;
   for (let z = -16; !placed && z <= 32; z += 2)
@@ -1401,6 +1402,7 @@ export function createController(
       }
     },
     model: avatar.model,
+    shadowLimbs: avatar.shadowLimbs,
     poseAtRecRoom: avatar.poseAtRecRoom,
     trailMesh: trail.mesh,
     update,

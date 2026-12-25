@@ -1,7 +1,9 @@
 import { isMobileClient } from '../engine/quality';
 import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshLambertMaterial, Object3D, TorusGeometry, type Scene } from 'three';
+import { patchHorizonFog } from '../engine/horizon-fog';
 import { createAvatar } from '../player/avatar';
 import { createPlayerTrail } from '../player/effects-trail';
+import type { Body } from '../engine/figure-shadows';
 import type { CharacterId } from '../player';
 import { RAIL_JAM_COURSE, railJamToLocal } from '../player/rail-jam-course';
 import { MAX_VISIBLE } from './protocol.js';
@@ -12,7 +14,7 @@ export interface Pose {
 }
 
 export function createAvatars(scene: Scene) {
-  const material = new MeshLambertMaterial();
+  const material = patchHorizonFog(new MeshLambertMaterial(), { rough: 0.8 });
   const parts = new InstancedMesh(new BoxGeometry(), material, MAX_VISIBLE * 14);
   const wheels = new InstancedMesh(new TorusGeometry(0.33, 0.035, 4, 12), material, MAX_VISIBLE * 2);
   for (const mesh of [parts, wheels]) {
@@ -35,6 +37,7 @@ export function createAvatars(scene: Scene) {
   const mobile = isMobileClient();
   const pool: ReturnType<typeof createAvatar>[] = [];
   const active = new Set<number>();
+  const bodies: Body[] = [];
   const archCooldown = new Map<number, number>();
   const remoteTrail = createPlayerTrail();
   remoteTrail.mesh.visible = false;
@@ -52,15 +55,19 @@ export function createAvatars(scene: Scene) {
   }
 
   return {
+    /** Everyone drawn this frame, for their shadows. */
+    bodies: bodies as readonly Body[],
     begin() {
       const now = performance.now();
       frameDt = lastFrameMs ? Math.min(0.05, (now - lastFrameMs) / 1000) : 0;
       lastFrameMs = now;
       active.clear();
+      bodies.length = 0;
       parts.count = wheels.count = 0;
     },
     add(p: Pose, id: number, detailed: boolean, strideAmp: number, distanceSq = 0) {
       const swim = Boolean(p.swim);
+      if (!swim) bodies.push([p.x, p.y, p.z, p.seated ? 1.2 : 1.7]);
       const skate = Boolean(p.skate);
       const snowRig = p.snowRig;
       const parachuting = Boolean(p.parachuting);

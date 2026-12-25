@@ -1,5 +1,6 @@
-import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial, TorusGeometry } from 'three';
+import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial, TorusGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { patchHorizonFog } from '../engine/horizon-fog';
 import { rimHeight, stations } from '../player/shot-ski';
 
 /** One rigid mesh, origin on the rim axis. +Z faces the camera. */
@@ -31,7 +32,7 @@ export function buildShotSki() {
     add(new TorusGeometry(0.057, 0.006, 6, 24).rotateX(Math.PI / 2), 0xfff9ed, x, 0);
     add(new CylinderGeometry(0.052, 0.052, 0.002, 20), 0x502124, x, -0.002);
   }
-  const mesh = new Mesh(mergeGeometries(parts), new MeshBasicMaterial({ vertexColors: true }));
+  const mesh = new Mesh(mergeGeometries(parts), patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.24 }));
   parts.forEach(g => g.dispose());
   mesh.visible = false;
   return mesh;

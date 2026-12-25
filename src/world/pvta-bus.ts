@@ -90,6 +90,7 @@ export function createPvtaBusLoop(
   const group = new Group();
   group.name = 'Rideable PVTA loop';
   const { body, wheels } = createPvtaGeometry();
+  const rideCarried = { value: 0 };
   const base = new MeshLambertMaterial({ vertexColors: true });
   base.onBeforeCompile = shader => {
     shader.uniforms.uBusNight = HORIZON_FOG_UNIFORMS.uNight;
@@ -102,11 +103,13 @@ export function createPvtaBusLoop(
     );
   };
   base.customProgramCacheKey = () => 'pvta-lamps';
-  patchHorizonFog(base);
+  patchHorizonFog(base, { rough: 0.34, carried: rideCarried });
   const headsign = labelTexture('B43 / 30 / 31', false);
   const stopLabel = labelTexture('PVTA STOP', true);
   const signMaterial = patchHorizonFog(new MeshBasicMaterial({ map: headsign ?? null, color: headsign ? '#fff' : '#ff9e32', toneMapped: false }));
-  const stopMaterial = patchHorizonFog(new MeshLambertMaterial({ map: stopLabel ?? null }));
+  // LEDs, a little brighter than white paper so they glow.
+  signMaterial.color.multiplyScalar(1.7);
+  const stopMaterial = patchHorizonFog(new MeshLambertMaterial({ map: stopLabel ?? null }), { rough: 0.45 });
 
   const busesMesh = new InstancedMesh(body, base, 2);
   const wheelMesh = new InstancedMesh(wheels, base, 8);
@@ -155,6 +158,7 @@ export function createPvtaBusLoop(
 
   function update(dt: number, player?: ReturnType<typeof createController>) {
     elapsed += dt;
+    rideCarried.value = rider ? 1 : 0;
     const clock = nowSeconds() % route.cycle;
     if (rider && player && !player.state.ridingBus) clearRide();
     let detailsChanged = false;

@@ -12,6 +12,9 @@ export const QUALITY_LABELS: Record<QualityMode, string> = {
 
 export type SurfaceDetail = 0 | 1 | 2 | 3;
 
+/** 0 draws straight to the canvas. 1 adds temporal anti-aliasing and bloom. 2 adds occlusion, light shafts and motion blur. */
+export type PostTier = 0 | 1 | 2;
+
 export interface QualityProfile {
   preset: QualityPreset;
   maxPixels: number;
@@ -23,6 +26,9 @@ export interface QualityProfile {
   drunkPost: boolean;
   detailScale: number;
   landCoverSize: number;
+  post: PostTier;
+  /** Size the world is drawn at before the temporal filter brings it up to full size. */
+  renderScale: number;
 }
 
 const STORAGE_KEY = 'umass_quality';
@@ -59,6 +65,8 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
       drunkPost: false,
       detailScale: 0.45,
       landCoverSize: 1024,
+      post: mobile ? 0 : 1,
+      renderScale: mobile ? 1 : 0.8,
     };
   }
   if (preset === 'medium') {
@@ -73,6 +81,8 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
       drunkPost: true,
       detailScale: 0.72,
       landCoverSize: mobile ? 1024 : 2048,
+      post: 1,
+      renderScale: 0.8,
     };
   }
   if (preset === 'extreme') {
@@ -87,6 +97,8 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
       drunkPost: true,
       detailScale: 1.35,
       landCoverSize: mobile ? 1024 : 2048,
+      post: 2,
+      renderScale: 1,
     };
   }
   return {
@@ -100,6 +112,8 @@ export function profileFor(preset: QualityPreset, mobile = isMobileClient()): Qu
     drunkPost: true,
     detailScale: 1.0,
     landCoverSize: mobile ? 1024 : 2048,
+    post: 2,
+    renderScale: 0.85,
   };
 }
 

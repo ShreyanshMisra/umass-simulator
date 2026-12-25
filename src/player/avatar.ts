@@ -13,7 +13,10 @@ import {
   SphereGeometry,
   TorusGeometry,
   Vector3,
+  Vector4,
 } from 'three';
+import type { FigureLimbs } from '../engine/figure-shadows';
+import { FIGURE_LIMBS } from '../engine/surface-shading';
 import { HORIZON_FOG_GLSL, HORIZON_FOG_UNIFORMS, patchHorizonFog } from '../engine/horizon-fog';
 import { createCharacterBadges } from './character-badges';
 import type { CharacterId } from './index';
@@ -136,7 +139,9 @@ export function createAvatar(footballUniform?: { number: number; skin: string },
   wheels[0]!.position.set(0, 0.35, 0.56);
   wheels[1]!.position.y = 0.35;
 
-  const material = patchHorizonFog(new MeshLambertMaterial());
+  /** 1 for the player: the camera follows them, so they hold still on screen while the world streams past. */
+  const carried = { value: 0 };
+  const material = patchHorizonFog(new MeshLambertMaterial(), { rough: 0.8, carried });
   const geometries = [
     new SphereGeometry(1, 12, 10),
     new CylinderGeometry(1, 1, 1, 8),
@@ -835,12 +840,11 @@ export function createAvatar(footballUniform?: { number: number; skin: string },
   // Body, equipment and bicycle all share these four shadow-free batches.
   const meshes = parts.map((items, i) => {
     const mesh = new InstancedMesh(geometries[i]!, material, items.length);
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     return mesh;
   });
-  const badges = friend ? undefined : createCharacterBadges(footballUniform?.number);
+  const badges = friend ? undefined : createCharacterBadges(footballUniform?.number, carried);
   const iceGeometry = new CircleGeometry(2.5, 32);
   iceGeometry.rotateX(-Math.PI / 2);
   const iceMaterial = new ShaderMaterial({
@@ -1501,8 +1505,48 @@ export function createAvatar(footballUniform?: { number: number; skin: string },
     previousChar = character;
   }
 
+  const limbs: FigureLimbs = {
+    count: 0, axle: new Vector3(), wheels: [],
+    from: Array.from({ length: FIGURE_LIMBS }, () => new Vector4()), to: Array.from({ length: FIGURE_LIMBS }, () => new Vector4()),
+  };
+  const limbEnd = new Vector3();
+  /** The posed body as capsules in world space, for its shadow. */
+  function shadowLimbs(): FigureLimbs {
+    limbs.count = limbs.wheels.length = 0;
+    if (!model.visible) return limbs;
+    model.updateMatrix();
+    const place = (out: Vector4, joint: Object3D, y: number, z: number, radius: number) => {
+      limbEnd.set(0, y, z).applyMatrix4(joint.matrixWorld).applyMatrix4(model.matrix);
+      return out.set(limbEnd.x, limbEnd.y, limbEnd.z, radius * 0.91);
+    };
+    const limb = (joint: Object3D, y0: number, z0: number, tip: Object3D, y1: number, z1: number, radius: number) => {
+      const i = limbs.count++;
+      place(limbs.from[i]!, joint, y0, z0, radius);
+      place(limbs.to[i]!, tip, y1, z1, radius);
+    };
+    limb(torso, 0.04, 0, torso, 0.36, 0, 0.165);
+    limb(headGroup, 0.06, 0, headGroup, 0.15, 0, 0.135);
+    for (const side of [0, 1]) {
+      limb(legs[side]!, 0, 0, shins[side]!, 0, 0, 0.082);
+      limb(shins[side]!, 0, 0, shins[side]!, -0.42, -0.03, 0.072);
+      limb(arms[side]!, 0, 0, forearms[side]!, 0, 0, 0.062);
+      limb(forearms[side]!, 0, 0, forearms[side]!, -0.29, 0, 0.052);
+    }
+    if (previousMode) {
+      limb(wheels[0]!, 0, 0, bars, 0.62, 0, 0.026);
+      limb(bars, 0.35, 0, bars, 0.95, 0, 0.026);
+      limbs.wheels = wheels.map(wheel => place(new Vector4(), wheel, 0, 0, 0.32));
+      limbs.axle.set(1, 0, 0).transformDirection(bike.matrixWorld).transformDirection(model.matrix);
+    } else if (previousSkate) limb(boardSpinGroup, 0, -0.34, boardSpinGroup, 0, 0.34, 0.07);
+    else if (previousSnow) limb(body, 0.06, -0.7, body, 0.06, 0.7, 0.05);
+    if (previousParachute) limb(parachuteGroup, 2.6, -0.4, parachuteGroup, 2.6, 0.4, 1.5);
+    return limbs;
+  }
+
   return {
     model,
+    carried,
+    shadowLimbs,
     sampleJointTip(target: Vector3) {
       if (!previousJoint || !model.visible) return false;
       model.updateMatrix();

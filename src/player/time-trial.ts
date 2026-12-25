@@ -1,5 +1,6 @@
-import { BoxGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial, type Scene } from 'three';
+import { BoxGeometry, Color, Float32BufferAttribute, Mesh, MeshLambertMaterial, type Scene } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { patchHorizonFog } from '../engine/horizon-fog';
 import type { createController } from './controller';
 import { LECTURE_START } from './lecture-route';
 import { resolveStatsBaseUrl } from '../stats/config';
@@ -30,7 +31,8 @@ function createFinishArch(ground: (x: number, z: number) => number) {
   });
   const geometry = mergeGeometries(geometries);
   geometries.forEach(part => part.dispose());
-  const material = new MeshStandardMaterial({ vertexColors: true, emissive: '#b85721', emissiveIntensity: 0.52 });
+  const material = patchHorizonFog(
+    new MeshLambertMaterial({ vertexColors: true, emissive: '#b85721', emissiveIntensity: 0.52 }), { rough: 0.5 });
   const mesh = new Mesh(geometry, material);
   mesh.position.set(FINISH[0], ground(...FINISH), FINISH[1]);
   mesh.rotation.y = -0.38;

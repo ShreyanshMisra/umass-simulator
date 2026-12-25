@@ -162,7 +162,7 @@ export function createGrassTufts(
         );
   };
   material.customProgramCacheKey = () => 'grass-tufts-v2';
-  patchHorizonFog(material);
+  patchHorizonFog(material, { rough: 0.8, leaf: 0.7 });
 
   const geometry = createTuftGeometry();
   const mesh = new InstancedMesh(geometry, material, MAX_TUFTS);

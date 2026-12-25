@@ -251,10 +251,9 @@ export function createSportsInteractions(
   // 1. McGuirk sideline football carts
   const carts: CartSpot[] = [];
   const cartGeo = createCartGeometry();
-  const cartMat = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
+  const cartMat = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.44 });
   const cartMesh = new InstancedMesh(cartGeo, cartMat, 2);
-  cartMesh.castShadow = false;
-  cartMesh.receiveShadow = false;
+  cartMesh.receiveShadow = true;
   cartMesh.frustumCulled = false;
   if (mcguirkAnchor) {
     const pose = new Object3D();
@@ -277,10 +276,9 @@ export function createSportsInteractions(
 
   // 2. Thrown football pool + ground shadow ring pool
   const ballGeo = createFootballGeometry();
-  const ballMat = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
+  const ballMat = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.58 });
   const ballMesh = new InstancedMesh(ballGeo, ballMat, MAX_BALLS + 2);
-  ballMesh.castShadow = false;
-  ballMesh.receiveShadow = false;
+  ballMesh.receiveShadow = true;
   ballMesh.frustumCulled = false;
   ballMesh.count = 0;
   ballMesh.visible = false;
@@ -305,10 +303,9 @@ export function createSportsInteractions(
 
   // 2b. Thrown lobster pool (no catching; disappears immediately on any impact)
   const lobsterGeo = createLobsterGeometry();
-  const lobsterMat = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
+  const lobsterMat = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.3 });
   const lobsterMesh = new InstancedMesh(lobsterGeo, lobsterMat, MAX_LOBSTERS);
-  lobsterMesh.castShadow = false;
-  lobsterMesh.receiveShadow = false;
+  lobsterMesh.receiveShadow = true;
   lobsterMesh.frustumCulled = false;
   lobsterMesh.count = 0;
   lobsterMesh.visible = false;
@@ -322,15 +319,15 @@ export function createSportsInteractions(
   // 3. Campus Pond hockey goals (placed on west & east sides of central pond)
   const pondGoals: HockeyGoal[] = [];
   const goalGeo = createGoalGeometry();
-  const goalMat = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
+  const goalMat = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.4 });
   const goalMesh = new InstancedMesh(goalGeo, goalMat, 2);
-  goalMesh.castShadow = false;
-  goalMesh.receiveShadow = false;
+  goalMesh.receiveShadow = true;
   goalMesh.frustumCulled = false;
   goalMesh.visible = false;
 
   const lampGeo = new SphereGeometry(0.11, 10, 8);
   const lampMat = new MeshBasicMaterial({ color: '#ff2b2b' });
+  lampMat.color.multiplyScalar(4);
   const lampMesh = new InstancedMesh(lampGeo, lampMat, 2);
   lampMesh.frustumCulled = false;
   lampMesh.visible = false;
@@ -345,10 +342,9 @@ export function createSportsInteractions(
 
   // 4. Sliding hockey puck pool
   const puckGeo = new CylinderGeometry(0.085, 0.085, 0.036, 12);
-  const puckMat = patchHorizonFog(new MeshLambertMaterial({ color: '#15171a' }));
+  const puckMat = patchHorizonFog(new MeshLambertMaterial({ color: '#15171a' }), { rough: 0.36 });
   const puckMesh = new InstancedMesh(puckGeo, puckMat, MAX_PUCKS + 1);
-  puckMesh.castShadow = false;
-  puckMesh.receiveShadow = false;
+  puckMesh.receiveShadow = true;
   puckMesh.frustumCulled = false;
   puckMesh.count = 0;
   puckMesh.visible = false;

@@ -6,6 +6,7 @@
 !/docs/engineering-audit.md
 !AGENT_CONSTITUTION.md
 !/CLAUDE.md
+!/AGENTS.md
 !/.claude/skills/**/*.md
 !/.github/**/*.md
 

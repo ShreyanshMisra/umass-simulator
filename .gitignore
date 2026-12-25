@@ -96,3 +96,10 @@ server/data/
 !/data/README.md
 !/data/osm-*.json.gz
 /browser-results/
+
+# Secrets, logs and local agent files
+*.p8
+.venv/
+.vercel/
+.claude/worktrees/
+.codex/

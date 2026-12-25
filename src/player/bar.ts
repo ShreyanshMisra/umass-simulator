@@ -157,7 +157,7 @@ export function createBarInteractions(
   const state = player.state;
   const spots: Spot[] = [];
   const maxCoolers = CAMPUS_COOLERS.length + Object.keys(BARS).length + Number(Boolean(tailgateCooler));
-  const coolers = new InstancedMesh(createCoolerGeometry(), patchHorizonFog(new MeshLambertMaterial({ vertexColors: true })), maxCoolers);
+  const coolers = new InstancedMesh(createCoolerGeometry(), patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.38 }), maxCoolers);
   coolers.name = 'Beer coolers';
   coolers.castShadow = coolers.receiveShadow = true;
   coolers.frustumCulled = false;

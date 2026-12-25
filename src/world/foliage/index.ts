@@ -42,6 +42,7 @@ export function createFoliage(
     time = { value: 0 },
     random = autumnRandom(1017);
   const material = new MeshLambertMaterial({ vertexColors: true });
+  material.customProgramCacheKey = () => 'forest';
   material.onBeforeCompile = (s) => {
     s.uniforms.autumnTime = time;
     s.vertexShader =
@@ -67,7 +68,7 @@ export function createFoliage(
  ${WINTER_CANOPY_FRAGMENT}`,
     );
   };
-  patchHorizonFog(material);
+  patchHorizonFog(material, { rough: 0.78, leaf: 0.5 });
   const allClearings = [...clearings, ...propClearings, ...SOUTHWEST_CHERRY_BLOSSOMS];
   const trees = forestSites(data, allClearings).map((site) => {
     const pick = random();
@@ -218,7 +219,7 @@ export function createFoliage(
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(.17, .22, .30) * uSnow;');
   };
   leafMaterial.customProgramCacheKey = () => 'scanned-falling-leaves';
-  patchHorizonFog(leafMaterial);
+  patchHorizonFog(leafMaterial, { rough: 0.7, leaf: 1 });
   const leafGeometry = new PlaneGeometry(0.21, 0.19);
   const leafCount = 540;
   const variants = new Float32Array(leafCount), leafSizes = new Float32Array(leafCount);

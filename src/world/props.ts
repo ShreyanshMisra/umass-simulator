@@ -194,7 +194,7 @@ export function createStreetProps(data: TerrainData, ground: (x: number, z: numb
         '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.0, 0.78, 0.42) * vPropGlow * (0.12 + uNightGlow * 2.2);');
   };
   material.customProgramCacheKey = () => 'street-props';
-  patchHorizonFog(material);
+  patchHorizonFog(material, { rough: 0.56, grain: 0.35 });
 
   const lampPos: [number, number, number][] = [];
   const used: Point[] = [];

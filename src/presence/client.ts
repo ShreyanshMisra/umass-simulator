@@ -193,6 +193,7 @@ export function connectPresence(url: string, scene: Scene, visitId?: string) {
       avatars?.end();
       icons.end();
     },
+    get bodies() { return avatars?.bodies ?? []; },
     /** Silent ambient reaction shown above your avatar for 1.5 s. Returns false if throttled. */
     react(id: ReactionId) {
       const now = performance.now();

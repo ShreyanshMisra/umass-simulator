@@ -104,6 +104,8 @@ export function entranceAprons(zones: ZonesData): [Point, Point][] {
 }
 
 export interface LandmarkSystem {
+  /** The painted tiles, for their normal and roughness maps. */
+  surface: ReturnType<typeof createLandmarkMaterials>['surface'];
   group: Group;
   seats: { x: number; y: number; z: number; yaw: number; name: string }[];
   arrivals: Map<string, Point>;
@@ -284,6 +286,7 @@ export function createLandmarks(zones: ZonesData, ground: Ground, standInMateria
 
   return {
     group,
+    surface: materials.surface,
     markers, seats, arrivals,
     physics,
     update(cameraPos: Vector3) {

@@ -1,6 +1,6 @@
 import {
   BufferGeometry, DataTexture, Float32BufferAttribute, FramebufferTexture, Frustum, Group, LinearFilter,
-  Matrix4, Mesh, RedFormat, ShaderMaterial, ShapeUtils, Vector2, Vector3,
+  Matrix4, Mesh, RedFormat, ShaderMaterial, ShapeUtils, UnsignedByteType, Vector2, Vector3,
 } from 'three';
 import type { SurfaceDetail } from '../engine/quality';
 import { HORIZON_FOG_GLSL, HORIZON_FOG_UNIFORMS } from '../engine/horizon-fog';
@@ -104,18 +104,55 @@ function createWater(data: TerrainData, ground: (x: number, z: number) => number
         return direction * (cos(phase) + .22 * cos(phase * 2.0)) * height * fade;
       }
 
+      uniform float uDirect, uFrameNoise, uEnvReady;
+      vec3 campusLight(vec2 uv) {
+        vec4 c = texture2D(campus, uv);
+        return uDirect > .5 ? sRGBTransferEOTF(c).rgb : min(c.rgb, 6.);
+      }
+      // The HDR picture keeps view depth in its alpha.
+      float depthAt(vec2 uv) { return abs(texelFetch(campus, ivec2(uv / frameTexel), 0).a); }
+
       vec3 sceneReflection(vec2 uv, float roughness) {
         vec2 spread = frameTexel * (7.0 + roughness * 17.0);
-        vec3 value = sRGBTransferEOTF(texture2D(campus, uv)).rgb * .35;
-        value += sRGBTransferEOTF(texture2D(campus, uv + spread * vec2(.95,.33))).rgb * .23;
-        value += sRGBTransferEOTF(texture2D(campus, uv - spread * vec2(.70,.42))).rgb * .23;
+        vec3 value = campusLight(uv) * .35;
+        value += campusLight(uv + spread * vec2(.95,.33)) * .23;
+        value += campusLight(uv - spread * vec2(.70,.42)) * .23;
         if (surfaceDetail > 1.5) {
-          value += sRGBTransferEOTF(texture2D(campus, uv + spread * vec2(.16,-.81))).rgb * .095;
-          value += sRGBTransferEOTF(texture2D(campus, uv + spread * vec2(-.17,.95))).rgb * .095;
+          value += campusLight(uv + spread * vec2(.16,-.81)) * .095;
+          value += campusLight(uv + spread * vec2(-.17,.95)) * .095;
         } else {
-          value += sRGBTransferEOTF(texture2D(campus, uv)).rgb * .19;
+          value += campusLight(uv) * .19;
         }
         return value;
+      }
+
+      // Follow a mirrored ray across the picture until it meets something: x, y where it hit, z how far to trust it.
+      vec3 traceBank(vec3 from, vec3 ray) {
+        ray.y = max(ray.y, .012);
+        float reach = .7, before = 0.;
+        float seed = fract(52.9829189 * fract(dot(gl_FragCoord.xy + uFrameNoise * 5.588238, vec2(.06711056, .00583715))));
+        reach *= .75 + .5 * seed;
+        for (int i = 0; i < 18; i++) {
+          vec4 clip = viewProjection * vec4(from + ray * reach, 1.);
+          if (clip.w < .5) break;
+          vec2 uv = clip.xy / clip.w * .5 + .5;
+          if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) break;
+          float gap = clip.w - depthAt(uv);
+          if (gap > 0. && gap < (reach - before) * 1.4 + .8) {
+            float near = before, far = reach;
+            for (int j = 0; j < 4; j++) {
+              float middle = .5 * (near + far);
+              clip = viewProjection * vec4(from + ray * middle, 1.);
+              uv = clip.xy / clip.w * .5 + .5;
+              if (clip.w > depthAt(uv)) far = middle; else near = middle;
+            }
+            vec2 edge = min(uv, 1. - uv);
+            return vec3(uv, smoothstep(0., .09, min(edge.x, edge.y)));
+          }
+          before = reach;
+          reach *= 1.42;
+        }
+        return vec3(0.);
       }
 
       void main() {
@@ -132,11 +169,16 @@ function createWater(data: TerrainData, ground: (x: number, z: number) => number
           float facing = clamp(dot(normal, eye), 0., 1.);
           vec3 reflection = mix(horizonFogColor(ray), skyBlue, smoothstep(-.05, .62, ray.y));
           if (captured > 0.) {
-            vec4 clip = viewProjection * vec4(world + ray * 65., 1.);
-            vec2 uv = clip.xy / max(.001, clip.w) * .5 + .5;
-            vec2 edge = min(uv, 1. - uv);
-            float captureWeight = smoothstep(.02, .16, min(edge.x, edge.y)) * step(.001, clip.w);
-            reflection = mix(reflection, sceneReflection(clamp(uv, .02, .98), .72), captureWeight * .30);
+            if (uDirect < .5) {
+              vec3 hit = traceBank(world, ray);
+              reflection = mix(reflection, sceneReflection(clamp(hit.xy, .02, .98), .5), hit.z * .8);
+            } else {
+              vec4 clip = viewProjection * vec4(world + ray * 65., 1.);
+              vec2 uv = clip.xy / max(.001, clip.w) * .5 + .5;
+              vec2 edge = min(uv, 1. - uv);
+              float captureWeight = smoothstep(.02, .16, min(edge.x, edge.y)) * step(.001, clip.w);
+              reflection = mix(reflection, sceneReflection(clamp(uv, .02, .98), .72), captureWeight * .30);
+            }
           }
           float seam = abs(sin(dot(p, vec2(.46, .22)) + .6 * sin(p.y * .37)));
           float fracture = (1. - smoothstep(.015, .076 + pixel * .2, seam)) *
@@ -180,21 +222,27 @@ function createWater(data: TerrainData, ground: (x: number, z: number) => number
         vec3 sky = mix(horizonFogColor(ray), skyBlue, smoothstep(-.08, .58, ray.y));
         sky *= vec3(.75, .88, .92);
 
-        // Ripples borrow a soft hint of the visible bank from the existing framebuffer.
-        // The sky reflection remains continuous as buildings leave the view.
+        // The bank stands in the water where the picture already shows it. Where it leaves the view the sky takes over.
         vec3 reflection = sky;
         if (captured > .0) {
-          vec2 origin = (p - shoreCenter) / shoreRadii;
-          vec2 direction = ray.xz / shoreRadii;
-          float a = max(dot(direction, direction), .000001);
-          float b = dot(origin, direction);
-          float shore = (-b + sqrt(max(0., b*b + a*(1. - dot(origin,origin))))) / a;
-          vec4 clip = viewProjection * vec4(world + ray * clamp(shore, 4., 420.), 1.);
-          vec2 uv = clip.xy / max(.001, clip.w) * .5 + .5;
-          vec2 edge = min(uv, 1. - uv);
-          float onScreen = smoothstep(.015, .14, min(edge.x, edge.y)) * step(.001, clip.w);
-          float bankWeight = onScreen * mix(.29, .47, smoothstep(.25, .78, 1.0 - facing));
-          if (bankWeight > .001) reflection = mix(sky, sceneReflection(clamp(uv, .021, .979), .58 + breeze*.21), bankWeight);
+          if (uDirect < .5) {
+            // Long waves tilt the mirror; the finest ripples only soften it.
+            vec3 calm = reflect(-eye, normalize(vec3(-slope.x * .55, 1., -slope.y * .55)));
+            vec3 hit = traceBank(world, calm);
+            if (hit.z > 0.) reflection = mix(sky, sceneReflection(clamp(hit.xy, .004, .996), .05 + breeze * .1) * vec3(.86,.93,.93), hit.z);
+          } else {
+            vec2 origin = (p - shoreCenter) / shoreRadii;
+            vec2 direction = ray.xz / shoreRadii;
+            float a = max(dot(direction, direction), .000001);
+            float b = dot(origin, direction);
+            float shore = (-b + sqrt(max(0., b*b + a*(1. - dot(origin,origin))))) / a;
+            vec4 clip = viewProjection * vec4(world + ray * clamp(shore, 4., 420.), 1.);
+            vec2 uv = clip.xy / max(.001, clip.w) * .5 + .5;
+            vec2 edge = min(uv, 1. - uv);
+            float onScreen = smoothstep(.015, .14, min(edge.x, edge.y)) * step(.001, clip.w);
+            float bankWeight = onScreen * mix(.29, .47, smoothstep(.25, .78, 1.0 - facing));
+            if (bankWeight > .001) reflection = mix(sky, sceneReflection(clamp(uv, .021, .979), .58 + breeze*.21), bankWeight);
+          }
         }
 
         vec3 deep = mix(vec3(.025,.077,.076), vec3(.008,.022,.044), waterNight);
@@ -240,18 +288,22 @@ function createWater(data: TerrainData, ground: (x: number, z: number) => number
       material.uniforms.captured!.value = 0;
       return;
     }
-    renderer.getDrawingBufferSize(size);
-    if (!frame || size.x !== frame.image.width || size.y !== frame.image.height) {
+    const target = renderer.getRenderTarget();
+    if (target) size.set(target.width, target.height);
+    else renderer.getDrawingBufferSize(size);
+    const type = target?.texture.type ?? UnsignedByteType;
+    if (!frame || size.x !== frame.image.width || size.y !== frame.image.height || type !== frame.type) {
       frame?.dispose();
       frame = new FramebufferTexture(size.x, size.y);
+      frame.type = type;
       frame.minFilter = frame.magFilter = LinearFilter;
       material.uniforms.frameTexel!.value.set(1 / size.x, 1 / size.y);
       material.uniforms.campus!.value = frame;
       lastCapture = -Infinity;
     }
     const capturedView = material.uniforms.viewProjection!.value as Matrix4;
-    // A stationary view reuses the pixels between four foliage refreshes per second.
-    if (!capturedView.equals(cameraMatrix) || time.value - lastCapture >= .25 || time.value === 0) {
+    // On the canvas a stationary view reuses the pixels between four foliage refreshes per second.
+    if (target || !capturedView.equals(cameraMatrix) || time.value - lastCapture >= .25 || time.value === 0) {
       renderer.copyFramebufferToTexture(frame);
       capturedView.copy(cameraMatrix);
       material.uniforms.captured!.value = 1;

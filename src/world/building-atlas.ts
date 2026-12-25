@@ -1,3 +1,4 @@
+import type { TileRelief } from '../engine/surface-maps';
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
 
 /**
@@ -27,6 +28,14 @@ import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
 
 const CELL = 128;
 export const ATLAS_ROWS = 18;
+
+const brick: TileRelief = { height: 'brick', depth: 0.5, rough: 0.86 };
+const plain = (rough: number, depth = 0.9): TileRelief => ({ height: 'tone', depth, rough });
+/** How each row stands out in relief, and how rough it is. */
+export const ATLAS_RELIEF: readonly TileRelief[] = [
+  brick, brick, plain(0.8), brick, plain(0.6, 1.4), plain(0.8), plain(0.95), plain(0.86), brick, brick,
+  plain(0.82, 1.2), plain(0.38), plain(0.44, 0.8), brick, plain(0.36), plain(0.7, 1.4), brick, plain(0.8, 1.2),
+];
 
 function rng(seed: number) {
   return () => {

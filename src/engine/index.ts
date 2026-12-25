@@ -13,6 +13,9 @@ import { LECTURE_START } from '../player/lecture-route';
 import { deliverPostcard } from '../ui/postcard-share';
 import { Mesh, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture } from 'three';
 import { createDrunkPass } from './drunk-pass';
+import { updateFigureShadows, type Body } from './figure-shadows';
+import { createRenderPipeline, STILL_FRAMES } from './render-pipeline';
+import { createSurfaceMaps } from './surface-maps';
 import { createCampusMap } from '../ui/campus-map';
 import { createDestinations, previousStop, viewpointUrl, type MapTravelTarget } from '../world/destinations';
 import { createPauseMenu } from '../ui/pause-menu';
@@ -65,13 +68,8 @@ export interface EngineMenuSync {
 }
 
 export function createRenderer(): WebGLRenderer {
-  const antialias = !isMobileClient();
-  try {
-    return new WebGLRenderer({ antialias });
-  } catch (error) {
-    if (!antialias) throw error;
-    return new WebGLRenderer({ antialias: false, powerPreference: 'default' });
-  }
+  // The render pipeline smooths edges over time, so the canvas needs no multisampling of its own.
+  return new WebGLRenderer({ antialias: false });
 }
 
 export function createEngine(
@@ -95,8 +93,10 @@ export function createEngine(
   };
   const handleContextRestored = () => {
     onContextLost?.(false);
-    lighting.invalidateShadows();
-    requestRender();
+    surfaceMaps.rebake();
+    pipeline.restore();
+    lighting.restore();
+    redraw();
   };
   canvas.addEventListener('webglcontextlost', handleContextLost);
   canvas.addEventListener('webglcontextrestored', handleContextRestored);
@@ -115,12 +115,14 @@ export function createEngine(
 
   let season = previewSeason ?? loadSeason();
   HORIZON_FOG_UNIFORMS.uSnow.value = season === 'winter' ? 1 : 0;
-  /** The world stands still behind the map, menu and dialogs. Set when it has to be drawn once more. */
-  let stillRedraw = false;
+  /** The world stands still behind the map, menu and dialogs. Frames left to draw until its picture has settled. */
+  let stillFrames = 0;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(58, 1, 0.5, 10000);
-  const perf = createPerfMonitor(container, renderer, () => renderer.render(scene, camera));
+  const pipeline = createRenderPipeline(renderer, scene, camera);
+  const surfaceMaps = createSurfaceMaps(renderer);
+  const perf = createPerfMonitor(container, renderer, () => pipeline.render());
 
   let world: ReturnType<typeof createTerrainSystem> | undefined;
   let metadata: HeightmapMetadata | undefined;
@@ -144,6 +146,8 @@ export function createEngine(
   function applyLightingQuality(profile: QualityProfile) {
     const spec = profile.preset === 'low' ? 0 : profile.preset === 'medium' ? 1 : 2;
     HORIZON_FOG_UNIFORMS.uSpecQuality.value = spec;
+    pipeline.configure({ tier: profile.post, scale: profile.renderScale });
+    lighting?.setReflections(spec > 0);
     lighting?.setShadowQuality(profile.shadowSize, profile.shadowStride, isMobileClient() || spec < 2 ? 5 : 3.5);
   }
   const quality = createQualityScaler((profile, resScale) => {
@@ -428,10 +432,17 @@ export function createEngine(
   const firstFrame = new Promise<void>(resolve => { resolveFirstFrame = resolve; });
   function precompileShaders() {
     try {
-      renderer.compile(scene, camera);
+      pipeline.compile();
     } catch (error) {
       console.warn('Shader precompile failed; compiling on the first frame.', error);
     }
+  }
+
+  /** Everyone near enough to need a shadow, except the player, whose limbs each cast one. */
+  function* bodies(): Generator<Body> {
+    for (const { x, y, z, kind } of npcs?.npcs() ?? []) yield [x, y, z, kind === 'reindeer' ? 1.5 : 1.7];
+    for (const { active, x, z } of students?.walkers ?? []) if (active && world) yield [x, world.sampler.getTerrainHeight(x, z), z, 1.7];
+    yield* presence?.bodies ?? [];
   }
 
   const focus = new Vector3();
@@ -467,8 +478,15 @@ export function createEngine(
       requestRender();
       return;
     }
-    renderer.render(scene, camera);
-    resolveFirstFrame();
+    updateFigureShadows(player?.shadowLimbs(), bodies(), focus);
+    lighting.prepare();
+    // The world is drawn a little differently each frame until a still view has settled.
+    pipeline.render(stillFrames && STILL_FRAMES + 1 - stillFrames);
+    if (stillFrames && --stillFrames && pipeline.active) requestRender();
+    else {
+      stillFrames = 0;
+      resolveFirstFrame();
+    }
     if (player && drunkPostEnabled) drunkPass.draw(player.state.drunkLevel, seconds);
     if (snapRequested) {
       snapRequested = false;
@@ -491,6 +509,9 @@ export function createEngine(
       camera.position.set(px, ground(px, pz) + ph, pz);
       camera.lookAt(debugLook.set(lx, ground(lx, lz) + lh, lz));
       lighting.update(debugLook.set(lx, ground(lx, lz), lz), 0);
+      // A fixed view draws until it is clean, then stops.
+      if (animatePreview) stillFrames = 0;
+      else stillFrames ||= STILL_FRAMES;
       draw(debugLook);
       return;
     }
@@ -512,9 +533,8 @@ export function createEngine(
     if (mapOpen() || menuOpen() || interactionOpen()) {
       metrics.pause();
       lecture?.update(now, false);
-      if (!stillRedraw) quality.recordIdle(dt * 1000);
-      if (stillRedraw) {
-        stillRedraw = false;
+      if (!stillFrames) quality.recordIdle(dt * 1000);
+      else {
         lighting.update(player.pos, seconds);
         draw(player.pos);
       }
@@ -522,7 +542,7 @@ export function createEngine(
       requestRender();
       return;
     }
-    stillRedraw = false;
+    stillFrames = 0;
     busLoop?.update(dt, player);
     sports?.update(dt);
     npcs?.update(dt, camera.position);
@@ -648,7 +668,7 @@ export function createEngine(
   }
 
   function redraw() {
-    stillRedraw = true;
+    stillFrames = STILL_FRAMES;
     requestRender();
   }
 
@@ -758,7 +778,7 @@ export function createEngine(
       groundOrtho?.dispose();
       groundOrtho = texture;
       world.setGroundOrtho(texture);
-      requestRender();
+      redraw();
     },
     setLawnMaps(maps: LawnMaps) {
       if (disposed) {
@@ -768,7 +788,7 @@ export function createEngine(
       if (lawnMaps) Object.values(lawnMaps).forEach(texture => texture.dispose());
       lawnMaps = maps;
       world?.setLawnMaps(maps);
-      requestRender();
+      redraw();
     },
     /**
      * Builds the world. It yields to the browser between the big phases (same calls, same order), so the boot screen
@@ -798,8 +818,10 @@ export function createEngine(
       architecture = createBuildings(buildings, world.sampler.getTerrainHeight, anisotropy, buildingPhysics);
       landmarks = createLandmarks(zones, world.sampler.getTerrainHeight, architecture.material, () => {
         lighting.invalidateShadows();
-        requestRender();
+        redraw();
       }, anisotropy, buildingPhysics);
+      surfaceMaps.add(architecture.surface);
+      surfaceMaps.add(landmarks.surface);
       if (!await pause()) return;
       pond = createPond(data, world.sampler.getTerrainHeight);
       pond.setSurfaceQuality(quality.profile.surfaceDetail, quality.profile.reflections);
@@ -1174,7 +1196,7 @@ export function createEngine(
       lighting.invalidateShadows();
       perf.markTerrainReady();
       building = false;
-      requestRender();
+      redraw();
     },
     dispose() {
       disposed = true;
@@ -1228,6 +1250,8 @@ export function createEngine(
         }
       });
       lighting.dispose();
+      pipeline.dispose();
+      surfaceMaps.dispose();
       drunkPass.dispose();
       renderer.dispose();
       canvas.remove();

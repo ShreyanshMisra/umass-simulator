@@ -139,7 +139,7 @@ export function createPondGeese(
     });
   }
 
-  const material = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }));
+  const material = patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.9 });
   const bodyGeo = createGooseBodyGeometry();
   const wingGeo = createWingGeometry();
   const bodies = new InstancedMesh(bodyGeo, material, Math.max(1, geese.length));

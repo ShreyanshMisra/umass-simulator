@@ -13,12 +13,12 @@ const TAU = Math.PI * 2;
 export function createBankFires(ground: (x: number, z: number) => number) {
   const group = new Group();
   const fires = BANKS.map(([x, z]) => new Vector3(x, ground(x, z), z));
-  const surface = patchHorizonFog(new MeshLambertMaterial({ flatShading: true }));
+  const surface = patchHorizonFog(new MeshLambertMaterial({ flatShading: true }), { rough: 0.92, grain: 0.7 });
   const stones = new InstancedMesh(new DodecahedronGeometry(1), surface, fires.length * 13);
   const logs = new InstancedMesh(new CylinderGeometry(.125, .16, 1.4, 7), surface, fires.length * 5);
   const clock = { value: 0 };
   const flameMaterial = new ShaderMaterial({
-    transparent: true, depthWrite: false, toneMapped: false,
+    transparent: true, depthWrite: false, toneMapped: true,
     uniforms: { time: clock },
     vertexShader: `
       uniform float time;
@@ -46,7 +46,8 @@ export function createBankFires(ground: (x: number, z: number) => number) {
         float core = (1. - smoothstep(.03, .67, abs(x) + y * .83));
         float alpha = body * smoothstep(0., .10, y) * (1. - smoothstep(.9, 1., y));
         if (alpha < .025) discard;
-        gl_FragColor = vec4(mix(vec3(1., .13, .012), vec3(1., .84, .31), core), alpha);
+        gl_FragColor = vec4(mix(vec3(2.6, .30, .025), vec3(4.6, 3.1, .95), core), alpha);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });
@@ -108,7 +109,7 @@ export function createBankFires(ground: (x: number, z: number) => number) {
   emberGeometry.computeBoundingSphere();
   emberGeometry.boundingSphere!.radius += 4;
   const emberMaterial = new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
+    transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: true,
     uniforms: { time: clock, viewportHeight: { value: 700 } },
     vertexShader: `
       attribute vec2 seed;
@@ -128,13 +129,16 @@ export function createBankFires(ground: (x: number, z: number) => number) {
       varying float light;
       void main() {
         float disc = 1. - smoothstep(.15, .5, length(gl_PointCoord - .5));
-        gl_FragColor = vec4(1., .36, .043, disc * light);
+        gl_FragColor = vec4(5., 1.6, .19, disc * light);
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });
   const embers = new Points(emberGeometry, emberMaterial);
   embers.name = 'Rising pond fire embers';
-  embers.onBeforeRender = renderer => { emberMaterial.uniforms.viewportHeight!.value = renderer.domElement.height; };
+  embers.onBeforeRender = renderer => {
+    emberMaterial.uniforms.viewportHeight!.value = renderer.getRenderTarget()?.height ?? renderer.domElement.height;
+  };
   const lights = [new PointLight('#ff7929', 0, 15), new PointLight('#ff7929', 0, 15)];
   group.add(stones, logs, flames, embers, ...lights);
   const nearest = [...fires];

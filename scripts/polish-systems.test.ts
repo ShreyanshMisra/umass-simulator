@@ -6,7 +6,7 @@ import { computeEffectiveDpr, createQualityScaler, profileFor } from '../src/eng
 import { createBuildings } from '../src/world/buildings';
 import type { BuildingFootprint } from '../src/world/geodata';
 
-test('atmosphere presets drive shared uniforms and patch twoTone + horizon fog onto lambert shaders', () => {
+test('atmosphere presets drive shared uniforms and patch shared shading + horizon fog onto lambert shaders', () => {
   const golden = applyAtmospherePreset('golden');
   assert.equal(golden.night, 0);
   assert.equal(HORIZON_FOG_UNIFORMS.uNight.value, 0);
@@ -32,7 +32,7 @@ test('atmosphere presets drive shared uniforms and patch twoTone + horizon fog o
     uniforms: UniformsUtils.clone(ShaderLib.lambert.uniforms),
   } as unknown as WebGLProgramParametersWithUniforms;
   mat.onBeforeCompile(shader, undefined as never);
-  assert.match(shader.fragmentShader, /twoTone\(/);
+  assert.match(shader.fragmentShader, /shadeSurface\(/);
   assert.match(shader.fragmentShader, /applyHorizonFog\(/);
   assert.ok('uSunTint' in shader.uniforms && 'uFogHorizon' in shader.uniforms);
   assert.equal(shader.uniforms.uSnow, HORIZON_FOG_UNIFORMS.uSnow);

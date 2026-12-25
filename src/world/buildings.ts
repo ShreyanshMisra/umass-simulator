@@ -1,9 +1,10 @@
-import { DoubleSide, Matrix4, MeshBasicMaterial, BufferGeometry, Color, Float32BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, ShapeUtils, Vector2, type Vector3 } from 'three';
+import { DoubleSide, Matrix4, BufferGeometry, Color, Float32BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, ShapeUtils, Vector2, type Texture, type Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patchHorizonFog } from '../engine/horizon-fog';
 import { emitStructure } from './open-structures';
 import type { LandmarkPhysics } from '../player/landmark-physics';
-import { ATLAS_ROWS, buildingAtlas } from './building-atlas';
+import type { SurfaceAtlas } from '../engine/surface-maps';
+import { ATLAS_RELIEF, ATLAS_ROWS, buildingAtlas } from './building-atlas';
 import type { BuildingFootprint, Point, RoofStyle } from './geodata';
 
 type Ground = (x:number,z:number)=>number;
@@ -552,12 +553,15 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
   texture.minFilter = LinearMipmapLinearFilter;
   texture.magFilter = LinearFilter;
   texture.anisotropy = anisotropy;
+  const surface={value:null as Texture|null};
   const material=new MeshLambertMaterial({map:texture,vertexColors:true});
+  material.customProgramCacheKey=()=>'buildings';
   material.onBeforeCompile=shader=>{
     shader.vertexShader='attribute float atlasRow; varying float vAtlasRow;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vAtlasRow=atlasRow;');
-    shader.fragmentShader='varying float vAtlasRow;\n'+shader.fragmentShader
+    Object.assign(shader.uniforms,{uSurfaceMap:surface});
+    shader.fragmentShader='varying float vAtlasRow; uniform sampler2D uSurfaceMap;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',
-        'vec2 tileUV=vec2(vMapUv.x,(LAST_ROW-vAtlasRow+mix(0.00390625,0.99609375,fract(vMapUv.y)))/ROW_COUNT); diffuseColor*=textureGrad(map,tileUV,dFdx(vMapUv)/vec2(1.,ROW_COUNT),dFdy(vMapUv)/vec2(1.,ROW_COUNT));'
+        'vec2 tileUV=vec2(vMapUv.x,(LAST_ROW-vAtlasRow+mix(0.00390625,0.99609375,fract(vMapUv.y)))/ROW_COUNT); vec2 tileDx=dFdx(vMapUv)/vec2(1.,ROW_COUNT),tileDy=dFdy(vMapUv)/vec2(1.,ROW_COUNT); diffuseColor*=textureGrad(map,tileUV,tileDx,tileDy);'
           .replaceAll('LAST_ROW',(ATLAS_ROWS-1).toFixed(1)).replaceAll('ROW_COUNT',ATLAS_ROWS.toFixed(1)))
       .replace('#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
@@ -578,17 +582,19 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
         float pierGap = (rowId > 0.5 && rowId < 1.5) ? 0.117 : (rowId > 12.5 && rowId < 13.5) ? 0.125 :
           (rowId > 9.5 && rowId < 10.5) ? 0.062 : (rowId > 2.5 && rowId < 3.5) ? 0.047 : 0.020;
         float glassMask = inGlass * step(pierGap, abs(f.x - 0.5));
-        vec3 pbrN = normalize(vec3(dot(normal, viewMatrix[0].xyz), dot(normal, viewMatrix[1].xyz), dot(normal, viewMatrix[2].xyz)));
-        vec3 pbrV = normalize(cameraPosition - vFogWorldPos);
-        if (glassMask > 0.01) {
-          float gGloss = (rowId > 10.5 && rowId < 12.5) || (rowId > 7.5 && rowId < 8.5) || (rowId > 2.5 && rowId < 3.5) ? 0.84 : 0.68;
-          umassSpecAccum += pbrGlassMetal(pbrN, pbrV, gGloss, 0.08, vec3(0.75, 0.86, 0.96)) * glassMask;
-        } else if (abs(rowId - 12.0) < 0.1) {
-          umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.34, 0.55, vec3(0.95, 0.65, 0.45));
-        } else if (abs(rowId - 14.0) < 0.1) {
-          umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.38, 0.65, vec3(0.88, 0.90, 0.92));
-        } else if (abs(rowId - 11.0) < 0.1) {
-          umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.28, 0.45, vec3(0.35, 0.40, 0.46));
+        if (uSpecQuality > 0.5) {
+          if (glassMask > 0.5) {
+            // Real panes never sit perfectly flush, so each catches a slightly different piece of sky.
+            vec2 lean = fract(sin(vec2(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14))) + rowId) * 43758.5) - 0.5;
+            normal = normalize(normal + mat3(viewMatrix) * vec3(lean.x, lean.y * 0.6, -lean.x) * 0.035);
+            umassSurface = UmassSurface(0.07, 0.0, 1.0, 0.09, 0.0);
+          } else {
+            vec4 relief = textureGrad(uSurfaceMap, tileUV, tileDx, tileDy);
+            normal = umassTilt(normal, -vViewPosition, vMapUv, relief.rg * 2.0 - 1.0);
+            umassSurface.rough = relief.b;
+            umassSurface.cavity = relief.a;
+            umassSurface.metal = abs(rowId - 12.0) < 0.1 ? 0.45 : abs(rowId - 14.0) < 0.1 ? 0.6 : abs(rowId - 11.0) < 0.1 ? 0.4 : 0.0;
+          }
         }
         if (uNight > 0.01 && glassMask > 0.01) {
           float h = fract(dot(cell + vec2(rowId * 7.0, 3.0), vec2(0.3183099, 0.3678794)));
@@ -597,10 +603,13 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
           float litChance = (rowId > 2.5 && rowId < 3.5) ? step(0.08, h) * 1.15 :
             modern > 0.5 ? step(0.24, h) * (0.55 + 0.45 * fract(h * 11.0)) :
             step(0.34, h) * (0.45 + 0.55 * fract(h * 13.0));
-          totalEmissiveRadiance += vec3(1.0, 0.76, 0.38) * glassMask * litChance * uNight * 0.95;
+          // Ceiling light pools at the top of the room, and some of the curtains are drawn.
+          float room = mix(0.55, 1.45, smoothstep(wy0, wy1, f.y)) * mix(1.0, 0.62, step(0.72, fract(h * 29.0)));
+          vec3 lamp = mix(vec3(1.0, 0.70, 0.33), vec3(1.0, 0.86, 0.62), fract(h * 47.0));
+          totalEmissiveRadiance += lamp * glassMask * litChance * room * uNight * 1.25;
         }`);
   };
-  patchHorizonFog(material, 'roof');
+  patchHorizonFog(material, { snow: 'roof', receiver: true });
   const glass: number[] = [], identity = new Matrix4();
   const chunks=new Map<string,BufferGeometry[]>();
   const originX=Math.min(...buildings.map(b=>b.polygon[0]![0]![0]));
@@ -615,10 +624,11 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
     if (b.structure) physics?.addLandmark('structure/'+b.id, identity, part, undefined, true);
     chunks.get(key)!.push(part);
   }
-  const paneMaterial = new MeshBasicMaterial({color:0x87bfd3, transparent:true, opacity:0.32, depthWrite:false, side:DoubleSide});
+  const paneMaterial = patchHorizonFog(new MeshLambertMaterial({color:0x87bfd3, transparent:true, opacity:0.32, depthWrite:false, side:DoubleSide}), { rough: 0.05 });
   paneMaterial.forceSinglePass = true;
   if (glass.length) {
     const panes = new BufferGeometry().setAttribute('position',new Float32BufferAttribute(glass,3));
+    panes.computeVertexNormals();
     group.add(new Mesh(panes,paneMaterial));
   }
   const chunkEntries:{mesh:Mesh;cx:number;cz:number;maxDistSq:number}[]=[];
@@ -635,6 +645,8 @@ export function createBuildings(buildings: BuildingFootprint[], ground: Ground, 
   return {
     group,
     material,
+    /** The painted facades and how their relief is read, for the normal and roughness maps. */
+    surface: { map: texture, columns: 1, rows: ATLAS_ROWS, relief: ATLAS_RELIEF, surface } satisfies SurfaceAtlas,
     update(cameraPosition: Vector3) {
       const overview = cameraPosition.y > 140;
       for (const chunk of chunkEntries) {

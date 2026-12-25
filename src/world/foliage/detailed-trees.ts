@@ -97,7 +97,8 @@ function loadDetailedTrees(
 
     shader.fragmentShader = WINTER_CANOPY_VARYINGS + 'varying float vCanopy;\n' + shader.fragmentShader
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
- ${WINTER_CANOPY_FRAGMENT}`)
+ ${WINTER_CANOPY_FRAGMENT}
+ umassSurface.leaf = clamp(vCanopy, 0.0, 1.0);`)
       .replace(
       '#include <lights_fragment_end>',
       `#include <lights_fragment_end>
@@ -118,7 +119,7 @@ function loadDetailedTrees(
     );
   };
   material.customProgramCacheKey = () => 'campus-leaf-surface';
-  patchHorizonFog(material);
+  patchHorizonFog(material, { rough: 0.72 });
   const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map, alphaTest: material.alphaTest, side: DoubleSide });
   const geometryAssets: BufferGeometry[] = [];
   const batches: { species: DetailedSpecies; mesh: InstancedMesh; active: Map<TreeInstance, Matrix4> }[] = [];

@@ -173,6 +173,12 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
       float grainWeight = mix(1.0, 0.28, paved);
       diffuseColor.rgb *= 1.0 + grainWeight * (0.12 * grassNoise(vGroundXZ * 0.43)
                               + 0.11 * grassNoise(vGroundXZ * vec2(3.5, 5.0)));
+      if (uSpecQuality > 0.5 && paved > 0.02) {
+        vec4 grit = umassGrain(vFogWorldPos, vec3(0.0, 1.0, 0.0));
+        float close = 1.0 - smoothstep(14.0, 70.0, length(cameraPosition - vFogWorldPos));
+        diffuseColor.rgb *= 1.0 + paved * ((grit.x - 0.5) * 0.5 * close + (grit.y - 0.5) * 0.36);
+      }
+      umassSurface.rough = mix(mix(0.92, 0.84, paved), 0.72, uSnow);
       float lawnWeight = 0.0;
       float lawnDistance = 9999.0;
       ${ortho ? `
@@ -239,7 +245,7 @@ export function createGroundMaterial(ortho?: GroundOrthoRegion) {
   };
   // Core and far-ring materials share onBeforeCompile source but differ in shader.
   material.customProgramCacheKey = () => ortho ? 'ground-ortho' : 'ground';
-  patchHorizonFog(material);
+  patchHorizonFog(material, { rough: 0.92, receiver: Boolean(ortho) });
   return Object.assign(material, {
     /** Supply the decoded aerial texture (north row first, no Y flip). */
     setOrtho(texture: Texture) {

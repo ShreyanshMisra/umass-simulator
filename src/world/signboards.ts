@@ -170,10 +170,10 @@ export function createSignboards(ground: (x: number, z: number) => number) {
     face(width, height, center, depth, index, true);
   });
 
-  const structure = new Mesh(mergeGeometries(frames), patchHorizonFog(new MeshLambertMaterial({ vertexColors: true })));
+  const structure = new Mesh(mergeGeometries(frames), patchHorizonFog(new MeshLambertMaterial({ vertexColors: true }), { rough: 0.46, metal: 0.25 }));
   structure.castShadow = true;
   structure.receiveShadow = true;
-  const graphics = new Mesh(mergeGeometries(faces), patchHorizonFog(new MeshLambertMaterial({ map: atlas, emissive: '#222021', emissiveMap: atlas, emissiveIntensity: 0.30 })));
+  const graphics = new Mesh(mergeGeometries(faces), patchHorizonFog(new MeshLambertMaterial({ map: atlas, emissive: '#222021', emissiveMap: atlas, emissiveIntensity: 0.30 }), { rough: 0.42 }));
   graphics.receiveShadow = true;
   group.add(structure, graphics);
   for (const part of [...frames, ...faces]) part.dispose();

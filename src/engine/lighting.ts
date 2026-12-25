@@ -1,8 +1,9 @@
 import {
-  ACESFilmicToneMapping, BackSide, BoxGeometry, DataTexture, DirectionalLight,
-  HemisphereLight, LinearFilter, Mesh, PCFSoftShadowMap, RepeatWrapping, RGBAFormat, ShaderMaterial, Vector3,
-  type Scene, type WebGLRenderer,
+  ACESFilmicToneMapping, BackSide, BoxGeometry, Color, DataTexture, DepthTexture, DirectionalLight,
+  LessEqualCompare, LinearFilter, Mesh, NearestFilter, PCFShadowMap, RepeatWrapping, RGBAFormat, ShaderMaterial,
+  UnsignedIntType, Vector3, WebGLRenderTarget, type Scene, type WebGLRenderer,
 } from 'three';
+import { ambientHarmonics, createEnvironment, groundRadiance } from './environment';
 import { applyAtmospherePreset, HORIZON_FOG_UNIFORMS, TIME_LABELS, TIME_ORDER, type TimeOfDay } from './horizon-fog';
 
 const SHADOW_RADIUS = 96;
@@ -78,6 +79,10 @@ function createSky() {
       night: HORIZON_FOG_UNIFORMS.uNight,
       clouds: { value: cloudTexture },
       cloudTime,
+      // 1 while the sky is captured for reflections: ground below the horizon, no sun disc.
+      envCapture: { value: 0 },
+      envGround: { value: new Color() },
+      direct: HORIZON_FOG_UNIFORMS.uDirect,
     },
     vertexShader: `
       varying vec3 vRay;
@@ -90,8 +95,8 @@ function createSky() {
     fragmentShader: `
       #include <common>
       #include <dithering_pars_fragment>
-      uniform vec3 horizonCool, horizonSun, lowSky, zenith, sunlight, toSun;
-      uniform float night, cloudTime;
+      uniform vec3 horizonCool, horizonSun, lowSky, zenith, sunlight, toSun, envGround;
+      uniform float night, cloudTime, envCapture, direct;
       uniform sampler2D clouds;
       varying vec3 vRay;
       void main() {
@@ -135,11 +140,13 @@ function createSky() {
         // Solar disc (warm bright in daytime, soft pale moon disc at night).
         float edge = max(fwidth(angle), 0.000001);
         float disc = 1.0 - smoothstep(0.00016 - edge, 0.00016 + edge, angle);
-        vec3 discColor = mix(sunlight * 6.5, vec3(1.15, 1.22, 1.45), night);
-        gl_FragColor = vec4(mix(sky, discColor, disc), 1.0);
+        vec3 discColor = mix(sunlight * 18.0, vec3(1.9, 2.0, 2.3), night);
+        sky = mix(sky, discColor, disc * (1.0 - envCapture));
+        gl_FragColor = vec4(mix(sky, envGround, envCapture * (1.0 - smoothstep(-0.06, 0.02, ray.y))), 9999.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-        #include <dithering_fragment>
+        // The pipeline dithers the finished picture itself.
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, dithering(gl_FragColor.rgb), direct);
       }
     `,
   });
@@ -150,6 +157,20 @@ function createSky() {
   return { sky, cloudTime, cloudTexture };
 }
 
+/**
+ * The sun's shadow map with its depth kept as a comparison texture. The GPU then filters four depths per sample,
+ * which is smoother and several times cheaper than comparing them one by one in the shader.
+ */
+function createShadowTarget(size: number): WebGLRenderTarget {
+  const depthTexture = new DepthTexture(size, size, UnsignedIntType);
+  depthTexture.compareFunction = LessEqualCompare;
+  depthTexture.minFilter = depthTexture.magFilter = LinearFilter;
+  const target = new WebGLRenderTarget(size, size, { minFilter: NearestFilter, magFilter: NearestFilter, depthTexture });
+  target.texture.name = 'Sun shadow';
+  HORIZON_FOG_UNIFORMS.uSunShadow.value = depthTexture;
+  return target;
+}
+
 export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, initialShadowSize = 2048) {
   const previousFog = scene.fog;
   const previousToneMapping = renderer.toneMapping;
@@ -158,7 +179,7 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
   const previousShadows = { enabled: shadowMap.enabled, type: shadowMap.type };
 
   const { sky, cloudTime, cloudTexture } = createSky();
-  const fill = new HemisphereLight('#d8eaff', '#b49277', 1.0);
+  const environment = createEnvironment(renderer, sky.material);
   const sun = new DirectionalLight('#ffdaab', 1.0);
   sun.name = 'Late afternoon sun';
   sun.castShadow = true;
@@ -173,12 +194,13 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
   sun.shadow.bias = initialShadowSize <= 1024 ? -0.00032 : -0.00018;
   sun.shadow.normalBias = initialShadowSize <= 1024 ? 0.075 : 0.055;
   sun.shadow.autoUpdate = false;
+  sun.shadow.map = createShadowTarget(shadowSize);
 
   scene.fog = null;
-  scene.add(sky, fill, sun, sun.target);
+  scene.add(sky, sun, sun.target);
   renderer.toneMapping = ACESFilmicToneMapping;
   shadowMap.enabled = true;
-  shadowMap.type = PCFSoftShadowMap;
+  shadowMap.type = PCFShadowMap;
 
   let currentTime: TimeOfDay = 'golden';
   let shadowUpdates = 0;
@@ -226,8 +248,9 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
     const preset = applyAtmospherePreset(tod);
     renderer.toneMappingExposure = preset.exposure;
     sun.color.set(preset.sunTint);
-    fill.color.set(preset.skyMid);
-    fill.groundColor.set(preset.bounce);
+    ambientHarmonics(preset).forEach((c, i) => HORIZON_FOG_UNIFORMS.uAmbient.value[i]!.copy(c));
+    groundRadiance(preset, sky.material.uniforms.envGround!.value as Color);
+    environment.invalidate();
     syncStadiumLights();
     syncShadowBasis();
     lastFocus.set(Infinity, Infinity, Infinity);
@@ -243,7 +266,7 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
     shadowSize = size;
     sun.shadow.mapSize.set(size, size);
     sun.shadow.map?.dispose();
-    sun.shadow.map = null;
+    sun.shadow.map = createShadowTarget(size);
     invalidateShadows();
   }
 
@@ -282,9 +305,19 @@ export function createAutumnLighting(renderer: WebGLRenderer, scene: Scene, init
     isStadiumLit,
     toggleStadiumLights,
     setShadowQuality,
+    setReflections: environment.setEnabled,
+    /** Bring the reflections up to date before a frame. */
+    prepare: environment.capture,
+    /** The browser took the graphics context away and gave it back: redraw what only lived on the GPU. */
+    restore() {
+      environment.invalidate();
+      invalidateShadows();
+    },
     get shadowUpdates() { return shadowUpdates; },
     dispose(): void {
-      scene.remove(sky, fill, sun, sun.target);
+      scene.remove(sky, sun, sun.target);
+      environment.dispose();
+      HORIZON_FOG_UNIFORMS.uSunShadow.value = null;
       sky.geometry.dispose();
       sky.material.dispose();
       cloudTexture.dispose();

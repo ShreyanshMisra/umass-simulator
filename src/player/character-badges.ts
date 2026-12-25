@@ -25,8 +25,7 @@ function makePlane(material: MeshLambertMaterial, u0: number, v0: number, u1: nu
   uv.setXY(3, u1, v0);
   uv.needsUpdate = true;
   const mesh = new Mesh(geo, material);
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
+  mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   mesh.matrixAutoUpdate = false;
   return mesh;
@@ -36,7 +35,7 @@ function makePlane(material: MeshLambertMaterial, u0: number, v0: number, u1: nu
  * Shared single-atlas decal badges (jersey names/numbers, UMass helmet script, NASA patches).
  * Returns null cleanly when running in headless Node unit tests without a DOM.
  */
-export function createCharacterBadges(footballNumber = 13): CharacterBadgeSet | null {
+export function createCharacterBadges(footballNumber = 13, carried = { value: 0 }): CharacterBadgeSet | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -114,7 +113,7 @@ export function createCharacterBadges(footballNumber = 13): CharacterBadgeSet | 
   texture.colorSpace = SRGBColorSpace;
   texture.needsUpdate = true;
 
-  const material = patchHorizonFog(new MeshLambertMaterial({ map: texture }));
+  const material = patchHorizonFog(new MeshLambertMaterial({ map: texture }), { rough: 0.75, carried });
 
   const makarBack = makePlane(material, 0, 0.5, 0.5, 1, 0.28, 0.30);
   const makarFront = makePlane(material, 0.5, 0.5, 1, 1, 0.24, 0.26);

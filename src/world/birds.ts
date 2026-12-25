@@ -7,6 +7,7 @@ import {
   MeshBasicMaterial,
   Object3D,
 } from 'three';
+import { patchHorizonFog } from '../engine/horizon-fog';
 
 interface FlockBird {
   cx: number;
@@ -80,6 +81,7 @@ export function createSkyBirds() {
       );
   };
   material.customProgramCacheKey = () => 'sky-birds';
+  patchHorizonFog(material);
 
   const geometry = createBirdGeometry();
   const mesh = new InstancedMesh(geometry, material, birds.length);

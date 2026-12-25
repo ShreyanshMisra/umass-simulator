@@ -1,6 +1,7 @@
 import {
   CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MeshLambertMaterial, RepeatWrapping, SRGBColorSpace, type Texture,
 } from 'three';
+import type { SurfaceAtlas, TileRelief } from '../../engine/surface-maps';
 import { patchHorizonFog } from '../../engine/horizon-fog';
 import { DECALS, DECAL_SHEET, type Decal } from './kit';
 
@@ -805,17 +806,29 @@ function paintDecals(): HTMLCanvasElement {
 
 // ---------------------------------------------------------------- materials
 
-function patchSurface(material: MeshLambertMaterial, tiled: boolean) {
+const brick: TileRelief = { height: 'brick', depth: 0.5, rough: 0.86 };
+const tone = (rough: number, depth = 0.9): TileRelief => ({ height: 'tone', depth, rough });
+/** How each of the 32 tiles stands out in relief, in tile order, and how rough it is. */
+const RELIEF: readonly TileRelief[] = [
+  brick, tone(0.78, 1.1), tone(0.84), tone(0.7, 1.4), tone(0.8, 1.2), tone(0.6), brick, tone(0.6, 1.4),
+  tone(0.8), tone(0.36), tone(0.5), tone(0.7), brick, tone(0.3), tone(0.78), tone(0.9, 0.7),
+  brick, tone(0.8), tone(0.4, 0.7), tone(0.62, 1.1), tone(0.36), brick, tone(0.94, 0.4), tone(0.94, 0.4),
+  brick, tone(0.76, 1.2), tone(0.4), tone(0.4), tone(0.8), tone(0.8), tone(0.8), tone(0.8),
+];
+
+function patchSurface(material: MeshLambertMaterial, tiled: boolean, surfaceMap: { value: Texture | null }) {
   material.onBeforeCompile = shader => {
+    shader.uniforms.uSurfaceMap = surfaceMap;
     shader.vertexShader = 'attribute vec2 surface;\nvarying vec2 vSurface;\n' +
       shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vSurface = surface;');
-    let fragment = 'varying vec2 vSurface;\n' + shader.fragmentShader;
+    let fragment = 'varying vec2 vSurface;\nuniform sampler2D uSurfaceMap;\n' + shader.fragmentShader;
     if (tiled) {
       fragment = fragment.replace('#include <map_fragment>', `
         float tileId = floor(vSurface.x + 0.5);
         vec2 cell = vec2(mod(tileId, 8.0), 3.0 - floor(tileId / 8.0));
         vec2 tileUV = (cell + mix(vec2(0.0078125), vec2(0.9921875), fract(vMapUv))) * vec2(0.125, 0.25);
-        diffuseColor *= textureGrad(map, tileUV, dFdx(vMapUv) * vec2(0.125, 0.25), dFdy(vMapUv) * vec2(0.125, 0.25));
+        vec2 tileDx = dFdx(vMapUv) * vec2(0.125, 0.25), tileDy = dFdy(vMapUv) * vec2(0.125, 0.25);
+        diffuseColor *= textureGrad(map, tileUV, tileDx, tileDy);
       `);
     }
     shader.fragmentShader = fragment.replace('#include <emissivemap_fragment>',
@@ -839,37 +852,38 @@ function patchSurface(material: MeshLambertMaterial, tiled: boolean) {
            } else if (abs(tid - 5.0) < 0.1 || abs(tid - 10.0) < 0.1 || abs(tid - 11.0) < 0.1 || abs(tid - 16.0) < 0.1 || abs(tid - 17.0) < 0.1) {
              winMask *= step(0.018, abs(wf.x - 0.5));
            }
-           vec3 pbrN = normalize(vec3(dot(normal, viewMatrix[0].xyz), dot(normal, viewMatrix[1].xyz), dot(normal, viewMatrix[2].xyz)));
-           vec3 pbrV = normalize(cameraPosition - vFogWorldPos);
-           if (winMask > 0.01) {
-             float fullGlass = step(abs(tid - 13.0), 0.1) + step(abs(tid - 27.0), 0.1) + step(abs(tid - 18.0), 0.1);
-             float gGloss = (abs(tid - 13.0) < 0.1 && vSurface.y < 0.0) ? 0.90 : fullGlass > 0.5 ? 0.84 : 0.72;
-             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, gGloss, 0.08, vec3(0.76, 0.87, 0.96)) * winMask;
-           } else if (abs(tid - 18.0) < 0.1) {
-             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.36, 0.58, vec3(0.94, 0.64, 0.44));
-           } else if (abs(tid - 9.0) < 0.1) {
-             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.36, 0.62, vec3(0.88, 0.90, 0.92));
-           } else if (abs(tid - 20.0) < 0.1) {
-             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.32, 0.52, vec3(0.45, 0.50, 0.56));
-           } else if (abs(tid - 26.0) < 0.1) {
-             umassSpecAccum += pbrGlassMetal(pbrN, pbrV, 0.24, 0.45, vec3(0.82, 0.85, 0.88));
+           if (uSpecQuality > 0.5) {
+             if (winMask > 0.5) {
+               vec2 pane = floor(vMapUv);
+               vec2 lean = fract(sin(vec2(dot(pane, vec2(12.99, 78.23)), dot(pane, vec2(39.35, 11.14))) + tid) * 43758.5) - 0.5;
+               normal = normalize(normal + mat3(viewMatrix) * vec3(lean.x, lean.y * 0.6, -lean.x) * 0.03);
+               umassSurface = UmassSurface(0.06, 0.0, 1.0, abs(tid - 13.0) < 0.1 && vSurface.y < 0.0 ? 0.14 : 0.09, 0.0);
+             } else {
+               vec4 relief = textureGrad(uSurfaceMap, tileUV, tileDx, tileDy);
+               normal = umassTilt(normal, -vViewPosition, vMapUv, relief.rg * 2.0 - 1.0);
+               umassSurface.rough = relief.b;
+               umassSurface.cavity = relief.a;
+               umassSurface.metal = abs(tid - 18.0) < 0.1 || abs(tid - 9.0) < 0.1 ? 0.55 : abs(tid - 20.0) < 0.1 ? 0.5 : abs(tid - 26.0) < 0.1 ? 0.45 : 0.0;
+             }
            }
            float isFlood = step(2.5, -vSurface.y);
            float floodOn = vFogWorldPos.z > 700.0 ? uStadiumLights.x : uStadiumLights.y;
            float nightWindow = max(-vSurface.y, 0.0) * uNight * (1.0 - step(abs(tid - 13.0), 0.1)) * (1.0 - isFlood);
            float floodGlow = isFlood * floodOn * (2.2 + uNight * 2.6);
            totalEmissiveRadiance += diffuseColor.rgb * (max(vSurface.y, 0.0) * (1.0 + uNight * 1.1) + nightWindow + floodGlow)
-             + vec3(1.0, 0.78, 0.42) * winMask * uNight * 0.48;`
+             + vec3(1.0, 0.76, 0.40) * winMask * uNight * 0.55 * mix(0.6, 1.4, wf.y);`
         : `#include <emissivemap_fragment>
            totalEmissiveRadiance += diffuseColor.rgb * (vSurface.y * (1.0 + uNight * 1.3) + uNight * 0.12);`);
   };
   material.customProgramCacheKey = () => tiled ? 'landmark-tiled' : 'landmark-decal';
-  patchHorizonFog(material, tiled ? 'raised-roof' : undefined);
+  patchHorizonFog(material, { receiver: true, ...(tiled ? { snow: 'raised-roof' } : { rough: 0.62 }) });
 }
 
 export interface LandmarkMaterials {
   surfaces: MeshLambertMaterial;
   decals: MeshLambertMaterial;
+  /** The painted tiles and how their relief is read, for the normal and roughness maps. */
+  surface: SurfaceAtlas;
   dispose(): void;
 }
 
@@ -886,15 +900,18 @@ export function createLandmarkMaterials(anisotropy = 4): LandmarkMaterials {
     textures.push(t);
     return t;
   };
-  const surfaces = new MeshLambertMaterial({ map: texture(paintSurfaces(), true), vertexColors: true });
-  patchSurface(surfaces, true);
+  const surfaceMap = { value: null as Texture | null };
+  const tiles = texture(paintSurfaces(), true);
+  const surfaces = new MeshLambertMaterial({ map: tiles, vertexColors: true });
+  patchSurface(surfaces, true, surfaceMap);
   const decals = new MeshLambertMaterial({
     map: texture(paintDecals(), false), vertexColors: true, alphaTest: 0.4,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
   });
-  patchSurface(decals, false);
+  patchSurface(decals, false, surfaceMap);
   return {
     surfaces, decals,
+    surface: { map: tiles, columns: 8, rows: 4, relief: RELIEF, surface: surfaceMap },
     dispose() { surfaces.dispose(); decals.dispose(); textures.forEach(t => t.dispose()); },
   };
 }

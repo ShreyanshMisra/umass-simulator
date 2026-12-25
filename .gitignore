@@ -6,6 +6,7 @@
 !/docs/engineering-audit.md
 !AGENT_CONSTITUTION.md
 !/CLAUDE.md
+!/AGENTS.md
 !/.claude/skills/**/*.md
 !/.github/**/*.md
 
@@ -95,3 +96,10 @@ server/data/
 !/data/README.md
 !/data/osm-*.json.gz
 /browser-results/
+
+# Secrets, logs and local agent files
+*.p8
+.venv/
+.vercel/
+.claude/worktrees/
+.codex/
